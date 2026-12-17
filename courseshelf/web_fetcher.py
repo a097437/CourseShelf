@@ -1,7 +1,8 @@
-"""課程網頁自動辨識（標題、繪師／講師、官方封面圖）與 Windows 內建瀏覽器無頭截圖模組。"""
+"""課程網頁深度自動辨識（標題、繪師、分類標籤、價格、字幕、素材與封面）及去頂部導覽列無頭截圖模組。"""
 
 from __future__ import annotations
 
+import base64
 from html.parser import HTMLParser
 import io
 import json
@@ -9,15 +10,18 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
+import struct
 import subprocess
 import tempfile
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from PIL import Image, UnidentifiedImageError
 
-from courseshelf.models import CURRENCY_PREFIXES, WebPageMetadata
+from courseshelf.models import CURRENCY_PREFIXES, CurrencyCode, SubtitleType, WebPageMetadata
 from courseshelf.url_parser import parse_course_url
 
 _USER_AGENT = (
@@ -32,21 +36,96 @@ _MIN_COVER_WIDTH = 120
 _MIN_COVER_HEIGHT = 80
 
 _SITE_SUFFIX_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\s*[\|\-–—·•_]\s*(?:Coloso(?:\s*(?:Global|Japan|Korea|台灣|日本|韓國))?)\s*$", re.I),
+    re.compile(r"\s*[\|\-–—·•_]\s*(?:Coloso\.?(?:\s*(?:Global|Japan|Korea|台灣|日本|韓國))?)\s*$", re.I),
     re.compile(r"\s*[\|\-–—·•_]\s*(?:CLASS101(?:\+|Plus)?)\s*$", re.I),
     re.compile(r"\s*[\|\-–—·•_]\s*(?:Wingfox|翼狐网|翼狐網)\s*$", re.I),
     re.compile(r"\s*[\|\-–—·•_]\s*(?:Udemy|Palmie|パルミー|Gumroad|BOOTH|Domestika|Hahow|PressPlay)\s*$", re.I),
     re.compile(r"\s*[\|\-–—·•_]\s*(?:哔哩哔哩|bilibili|嗶哩嗶哩|虎课网|藍鉛筆|蓝铅笔).*$", re.I),
 )
 
+_GENERIC_LOGO_URL_RE = re.compile(
+    r"(?:"
+    r"coloso-opengraph"
+    r"|/opengraph\.(?:png|jpe?g|webp|gif)"
+    r"|(?:^|[/_-])(?:default[-_]?og|og[-_]?default|common[-_]?og|share[-_]?default|default[-_]?share)"
+    r"|(?:^|[/_-])(?:site[-_]?logo|brand[-_]?logo|header[-_]?logo|footer[-_]?logo)"
+    r"|/logo\.(?:png|jpe?g|webp|svg|gif)"
+    r"|(?:^|[/_-])(?:favicon|apple-touch-icon)"
+    r")",
+    re.IGNORECASE,
+)
+
+_BRAND_ONLY_TITLES: frozenset[str] = frozenset(
+    {
+        "coloso",
+        "coloso.",
+        "class101",
+        "wingfox",
+        "udemy",
+        "palmie",
+        "domestika",
+        "hahow",
+        "gumroad",
+        "booth",
+    }
+)
+
+_IGNORED_BREADCRUMB_LABELS: frozenset[str] = frozenset(
+    {
+        "home",
+        "首頁",
+        "首页",
+        "ホーム",
+        "홈",
+        "all",
+        "全部",
+        "全部課程",
+        "所有課程",
+        "查看全部",
+        "courses",
+        "course",
+        "products",
+        "product",
+        "catalog",
+        "category",
+        "categories",
+        "課程",
+        "课程",
+        "講座",
+        "coloso",
+        "coloso.",
+        "class101",
+        "wingfox",
+        "udemy",
+    }
+)
+
 _ARTIST_TEXT_PATTERNS: tuple[re.Pattern[str], ...] = (
+    # 1. 中文職稱後緊接英文／羅馬拼音名字（遇到後續中文敘述自動斷開，不黏連「學習如何...」）
     re.compile(
-        r"(?:插[畫画]師|插[畫画]家|[繪绘][師师]|[畫画][師师]|原[畫画][師师]|概念藝[術术]家|動畫[師师]|3D[藝艺][術术]家|講師|讲师|老師|老师|作者)\s*[:：]?\s*([A-Za-z0-9_\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af][A-Za-z0-9_\-\s\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]{0,28}?)(?=\s*(?:的|老師|老师|所|親授|亲授|[\|\-–—:：,，。!！?？\)\）\]】]|$))"
+        r"(?:插[畫画]師|插[畫画]家|[繪绘][師师]|[畫画][師师]|原[畫画][師师]|概念藝[術术]家|動畫[師师]|3D[藝艺][術术]家|講師|讲师|老師|老师|作者)"
+        r"[\s:：,，]*"
+        r"([A-Za-z][A-Za-z0-9_.\-]{0,28}(?:\s+[A-Za-z0-9_.\-]{1,20}){0,2})"
     ),
+    # 2. 英文職稱後接名字（支援 "Illustrator Houkiboshi" 與 "Illustrator, Houkiboshi"）
     re.compile(
-        r"(?:Illustrator|Concept\s+Artist|Character\s+Artist|3D\s+Artist|Animator|Artist|Instructor|Creator)\s+([A-Za-z0-9][A-Za-z0-9_.\- ]{0,28}?)(?='s\b|\s*[\|\-–—:,]|$)",
+        r"(?:3D\s+Character\s+Artist|Environment\s+Artist|Background\s+Artist|Character\s+Artist"
+        r"|Concept\s+Artist|Graphic\s+Designer|Motion\s+Designer|Game\s+Designer|Art\s+Director"
+        r"|2D\s+Animator|3D\s+Animator|3D\s+Artist|VFX\s+Artist|Live2D\s+Artist"
+        r"|Illustrator|Animator|Artist|Instructor|Creator|Lecturer)"
+        r"[\s,，:：]+"
+        r"([A-Za-z0-9\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af][A-Za-z0-9_.\-\s\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]{0,28}?)"
+        r"(?='s\b|\s*[\|\-–—:：,，。!！?？\)\）\]】]|$)",
         re.IGNORECASE,
     ),
+    # 3. 中文職稱後接中日韓名字（遇到常見動詞／助詞即停住）
+    re.compile(
+        r"(?:插[畫画]師|插[畫画]家|[繪绘][師师]|[畫画][師师]|原[畫画][師师]|概念藝[術术]家|動畫[師师]|3D[藝艺][術术]家|講師|讲师|老師|老师|作者)"
+        r"\s*[:：]?\s*"
+        r"([A-Za-z0-9_\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af][A-Za-z0-9_\-\s\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]{0,22}?)"
+        r"(?=\s*(?:的|老師|老师|所|親授|亲授|帶來|带来|教你|帶你|带你|學習|学习|分享|解析|傳授|传授|課程|课程|線上|线上|[\|\-–—:：,，。!！?？\)\）\]】]|$))"
+    ),
+    # 4. by Creator
     re.compile(
         r"\bby\s+([A-Za-z0-9\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af][A-Za-z0-9_.\-\s\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]{0,28}?)(?:\s*[\|\-–—,\)\]]|$)",
         re.IGNORECASE,
@@ -68,6 +147,7 @@ _NEXT_INSTRUCTOR_KEYS: frozenset[str] = frozenset(
 
 _NEXT_TITLE_KEYS: frozenset[str] = frozenset(
     {
+        "publictitle",
         "coursetitle",
         "producttitle",
         "classtitle",
@@ -76,6 +156,123 @@ _NEXT_TITLE_KEYS: frozenset[str] = frozenset(
     }
 )
 
+_ASSETS_HINT_RE = re.compile(
+    r"(?:提供\s*PSD\s*檔|未合併的分層\s*PSD|附贈?\s*(?:筆刷|畫筆|工程檔|專案檔|素材|範例檔)"
+    r"|筆刷指南|\.(?:psd|clip|abr|sut|blend|hip|spp|c4d|zpr)\b)",
+    re.IGNORECASE,
+)
+
+_TEXT_PRICE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?:NT\$|NTD|TWD)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)", re.I), CurrencyCode.TWD.value),
+    (re.compile(r"(?:US\$|USD)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)", re.I), CurrencyCode.USD.value),
+    (re.compile(r"(?:CNY|RMB|人民幣)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)", re.I), CurrencyCode.CNY.value),
+    (re.compile(r"(?:JPY|JP¥)\s*([0-9][0-9,]*)", re.I), CurrencyCode.JPY.value),
+    (re.compile(r"([0-9][0-9,]{2,})\s*円"), CurrencyCode.JPY.value),
+    (re.compile(r"(?:KRW|₩)\s*([0-9][0-9,]*)", re.I), CurrencyCode.KRW.value),
+    (re.compile(r"([0-9][0-9,]{3,})\s*원"), CurrencyCode.KRW.value),
+)
+
+# 無頭瀏覽器截圖前執行的 DOM 清理與裁切量測腳本：
+# 1. 隱藏頂部網站導覽列（header / sticky navbar），只保留純淨的課程主視覺橫幅
+# 2. 隱藏插畫師／講師名稱下方的圖示列、關鍵字膠囊、購買面板與分享按鈕
+# 3. 隱藏 Cookie 同意橫幅、全螢幕黑幕遮罩（modal-dialog）與行銷推播彈窗（Braze 等）
+# 4. 自動對齊主視覺頂端並回傳精準裁切高度（剛好停在插畫師名稱下方留白處）
+_PREPARE_CLEAN_HERO_JS = r"""
+(() => {
+  const style = document.createElement('style');
+  style.textContent = `
+    section.modal-dialog,
+    [data-testid="modal-dialog"],
+    .ab-iam-root,
+    #onetrust-consent-sdk,
+    #CybotCookiebotDialog,
+    .fc-consent-root,
+    [class*="cookie-banner"],
+    [class*="CookieBanner"],
+    [id*="cookie-banner"],
+    body > header,
+    #__next > header,
+    #__nuxt > header,
+    #app > header,
+    header[class*="header"],
+    header[class*="Header"],
+    header[class*="gnb"],
+    header[class*="Gnb"],
+    nav[class*="navbar"],
+    nav[class*="Navbar"],
+    [role="banner"],
+    [data-testid*="header"],
+    .site-header,
+    .global-header,
+    .catalog-cover__meta,
+    #purchase-panel-trigger,
+    .catalog-keyword,
+    [data-testid="intl.product.cover.keyword-list"],
+    .catalog-panel,
+    .catalog-cover__caption-heading button {
+      display: none !important;
+      opacity: 0 !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+    html, body, main {
+      margin-top: 0 !important;
+      padding-top: 0 !important;
+      overflow: auto !important;
+    }
+  `;
+  document.documentElement.appendChild(style);
+
+  const vw = window.innerWidth || 1280;
+  for (const el of Array.from(document.querySelectorAll('header, nav, div'))) {
+    const st = window.getComputedStyle(el);
+    if (st.position === 'fixed' || st.position === 'sticky') {
+      const r = el.getBoundingClientRect();
+      if (r.top <= 10 && r.height > 0 && r.height <= 180 && r.width >= vw * 0.55) {
+        el.style.setProperty('display', 'none', 'important');
+      }
+      if (r.bottom >= (window.innerHeight - 10) && r.height > 0 && r.height <= 220 && r.width >= vw * 0.55) {
+        el.style.setProperty('display', 'none', 'important');
+      }
+    }
+  }
+
+  window.scrollTo(0, 0);
+
+  const hero = document.querySelector('figure.catalog-cover, .catalog-cover, main > *:first-child, main');
+  if (hero) {
+    const r = hero.getBoundingClientRect();
+    if (r.top > 2 && r.top <= 220) {
+      window.scrollBy(0, Math.round(r.top));
+    }
+  }
+
+  const creatorEl = document.querySelector(
+    '[data-testid="intl.product.cover.creator-name"], ' +
+    '.catalog-cover__caption [class*="baseText"], ' +
+    '.catalog-cover__creator, ' +
+    '.catalog-cover__sub-title'
+  );
+  if (creatorEl) {
+    const row = creatorEl.parentElement || creatorEl;
+    const cr = row.getBoundingClientRect();
+    if (cr.bottom > 160 && cr.bottom <= 780) {
+      return { cropHeight: Math.round(cr.bottom + 24) };
+    }
+  }
+
+  const coverImg = document.querySelector('.catalog-cover__image');
+  if (coverImg) {
+    const ir = coverImg.getBoundingClientRect();
+    if (ir.bottom > 200 && ir.bottom <= 780) {
+      return { cropHeight: Math.round(ir.bottom + 12) };
+    }
+  }
+
+  return { cropHeight: 720 };
+})()
+"""
+
 
 def _is_http_url(url: str) -> bool:
     try:
@@ -83,6 +280,18 @@ def _is_http_url(url: str) -> bool:
     except ValueError:
         return False
     return parts.scheme.lower() in ("http", "https") and bool(parts.hostname)
+
+
+def is_generic_logo_image_url(image_url: str) -> bool:
+    """判斷圖片網址是否為網站通用預設 Logo（例如 coloso-opengraph.png），避免誤當成課程封面。"""
+    cleaned = (image_url or "").strip()
+    if not cleaned:
+        return True
+    try:
+        path_and_query = urlsplit(cleaned).path
+    except ValueError:
+        path_and_query = cleaned
+    return bool(_GENERIC_LOGO_URL_RE.search(path_and_query))
 
 
 def _clean_whitespace(text: str) -> str:
@@ -103,18 +312,21 @@ def _clean_page_title(raw_title: str, site_name: str = "") -> str:
             cleaned = re.sub(rf"\s*[\|\-–—·•]\s*{escaped}\s*$", "", title, flags=re.IGNORECASE).strip()
             if cleaned:
                 title = cleaned
+    if title.casefold() in _BRAND_ONLY_TITLES:
+        return ""
     return title
 
 
-def _extract_artist_from_text(text: str) -> str:
+def extract_artist_from_text(text: str) -> str:
+    """從文字段落辨識繪師／講師名稱。"""
     cleaned = _clean_whitespace(text)
     if not cleaned:
         return ""
     for pattern in _ARTIST_TEXT_PATTERNS:
         m = pattern.search(cleaned)
         if m:
-            candidate = _clean_whitespace(m.group(1)).strip(" -–—|:：'\"()（）[]【】")
-            if 1 <= len(candidate) <= 32:
+            candidate = _clean_whitespace(m.group(1)).strip(" -–—|:：,'\"()（）[]【】")
+            if 1 <= len(candidate) <= 32 and candidate.casefold() not in _BRAND_ONLY_TITLES:
                 return candidate
     return ""
 
@@ -137,26 +349,84 @@ def _parse_float_price(value: object) -> float | None:
         return None
 
 
+def extract_price_from_text(text: str) -> tuple[float | None, str]:
+    """從文字中擷取明確帶有幣別標記的價格（例如 'USD 180.00'、'NT$ 3,200'）。"""
+    cleaned = _clean_whitespace(text)
+    if not cleaned:
+        return None, ""
+    for pattern, currency in _TEXT_PRICE_PATTERNS:
+        m = pattern.search(cleaned)
+        if m:
+            val = _parse_float_price(m.group(1))
+            if val is not None and val > 0:
+                return val, currency
+    return None, ""
+
+
+def _dedup_clean_tags(candidates: list[str], *, title: str = "", max_tags: int = 3) -> tuple[str, ...]:
+    out: list[str] = []
+    seen: set[str] = set()
+    title_cf = title.strip().casefold()
+    for raw in candidates:
+        tag = _clean_whitespace(raw).strip("#＞>/\\|｜,，")
+        if not tag or len(tag) > 24:
+            continue
+        cf = tag.casefold()
+        if cf in _IGNORED_BREADCRUMB_LABELS or cf in _BRAND_ONLY_TITLES:
+            continue
+        if title_cf and cf == title_cf:
+            continue
+        if cf not in seen:
+            seen.add(cf)
+            out.append(tag)
+            if len(out) >= max_tags:
+                break
+    return tuple(out)
+
+
 class _CourseMetaHTMLParser(HTMLParser):
-    """輕量級 HTML 中繼資料解析器（og/twitter meta、title、h1、JSON-LD、__NEXT_DATA__）。"""
+    """HTML 中繼資料與關鍵課程區塊解析器（og/twitter meta、主視覺標題／繪師／分類、JSON-LD、Next.js）。"""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.meta: dict[str, str] = {}
         self.title_parts: list[str] = []
-        self.h1_parts: list[str] = []
+        self.h1_candidates: list[str] = []
+        self.hero_title_parts: list[str] = []
+        self.hero_creator_parts: list[str] = []
+        self.category_nav_links: list[str] = []
+        self.price_texts: list[str] = []
         self.json_ld_blocks: list[str] = []
         self.next_data_blocks: list[str] = []
+        self.next_f_scripts: list[str] = []
 
         self._in_title = False
         self._in_h1 = False
-        self._h1_done = False
-        self._script_mode: str = ""  # "jsonld" | "nextdata" | ""
+        self._h1_buf: list[str] = []
+        self._in_hero_title = False
+        self._hero_title_tag = ""
+        self._in_hero_creator = False
+        self._hero_creator_tag = ""
+        self._cat_nav_depth = 0
+        self._in_cat_link = False
+        self._cat_link_buf: list[str] = []
+        self._in_price_tag = False
+        self._price_tag_name = ""
+        self._price_buf: list[str] = []
+        self._script_mode: str = ""  # "jsonld" | "nextdata" | "inline" | ""
         self._script_buf: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         tag_l = tag.lower()
         attr_map = {k.lower(): (v or "") for k, v in attrs}
+        cls = attr_map.get("class", "")
+        testid = attr_map.get("data-testid", "")
+
+        if self._cat_nav_depth > 0:
+            self._cat_nav_depth += 1
+            if tag_l == "a":
+                self._in_cat_link = True
+                self._cat_link_buf = []
 
         if tag_l == "meta":
             key = (attr_map.get("property") or attr_map.get("name") or "").strip().lower()
@@ -165,17 +435,41 @@ class _CourseMetaHTMLParser(HTMLParser):
                 self.meta[key] = content
         elif tag_l == "title":
             self._in_title = True
-        elif tag_l == "h1" and not self._h1_done:
+        elif tag_l == "h1" and len(self.h1_candidates) < 4:
             self._in_h1 = True
+            self._h1_buf = []
+        elif tag_l == "nav" and "catalog-category" in cls and self._cat_nav_depth == 0:
+            self._cat_nav_depth = 1
         elif tag_l == "script":
             stype = attr_map.get("type", "").strip().lower()
             sid = attr_map.get("id", "").strip()
+            src = attr_map.get("src", "").strip()
             if "ld+json" in stype:
                 self._script_mode = "jsonld"
                 self._script_buf = []
             elif sid == "__NEXT_DATA__":
                 self._script_mode = "nextdata"
                 self._script_buf = []
+            elif not src and stype in ("", "text/javascript", "application/javascript"):
+                self._script_mode = "inline"
+                self._script_buf = []
+
+        if not self.hero_title_parts and not self._in_hero_title:
+            if testid == "intl.product.cover.title" or "catalog-cover__caption-title" in cls:
+                self._in_hero_title = True
+                self._hero_title_tag = tag_l
+
+        if not self.hero_creator_parts and not self._in_hero_creator:
+            if testid == "intl.product.cover.creator-name":
+                self._in_hero_creator = True
+                self._hero_creator_tag = tag_l
+
+        if not self._in_price_tag and (
+            "sale-price__view" in cls or "default-price__view" in cls
+        ):
+            self._in_price_tag = True
+            self._price_tag_name = tag_l
+            self._price_buf = []
 
     def handle_endtag(self, tag: str) -> None:
         tag_l = tag.lower()
@@ -183,23 +477,57 @@ class _CourseMetaHTMLParser(HTMLParser):
             self._in_title = False
         elif tag_l == "h1" and self._in_h1:
             self._in_h1 = False
-            self._h1_done = True
-        elif tag_l == "script" and self._script_mode:
+            txt = _clean_whitespace("".join(self._h1_buf))
+            if txt and txt.casefold() not in _BRAND_ONLY_TITLES:
+                self.h1_candidates.append(txt)
+            self._h1_buf = []
+
+        if self._in_hero_title and tag_l == self._hero_title_tag:
+            self._in_hero_title = False
+        if self._in_hero_creator and tag_l == self._hero_creator_tag:
+            self._in_hero_creator = False
+        if self._in_price_tag and tag_l == self._price_tag_name:
+            self._in_price_tag = False
+            ptxt = _clean_whitespace("".join(self._price_buf))
+            if ptxt:
+                self.price_texts.append(ptxt)
+            self._price_buf = []
+
+        if self._cat_nav_depth > 0:
+            if tag_l == "a" and self._in_cat_link:
+                self._in_cat_link = False
+                ctxt = _clean_whitespace("".join(self._cat_link_buf))
+                if ctxt:
+                    self.category_nav_links.append(ctxt)
+                self._cat_link_buf = []
+            self._cat_nav_depth -= 1
+
+        if tag_l == "script" and self._script_mode:
             raw = "".join(self._script_buf).strip()
             if raw:
                 if self._script_mode == "jsonld":
                     self.json_ld_blocks.append(raw)
                 elif self._script_mode == "nextdata":
                     self.next_data_blocks.append(raw)
+                elif self._script_mode == "inline" and "self.__next_f.push" in raw:
+                    self.next_f_scripts.append(raw)
             self._script_mode = ""
             self._script_buf = []
 
     def handle_data(self, data: str) -> None:
         if self._in_title:
             self.title_parts.append(data)
-        elif self._in_h1:
-            self.h1_parts.append(data)
-        elif self._script_mode:
+        if self._in_h1:
+            self._h1_buf.append(data)
+        if self._in_hero_title:
+            self.hero_title_parts.append(data)
+        if self._in_hero_creator:
+            self.hero_creator_parts.append(data)
+        if self._in_cat_link:
+            self._cat_link_buf.append(data)
+        if self._in_price_tag:
+            self._price_buf.append(data)
+        if self._script_mode:
             self._script_buf.append(data)
 
 
@@ -207,7 +535,7 @@ def _extract_name_field(val: object) -> str:
     if isinstance(val, str):
         return _clean_whitespace(val)
     if isinstance(val, dict):
-        name = val.get("name") or val.get("alternateName") or ""
+        name = val.get("name") or val.get("publicName") or val.get("alternateName") or ""
         return _clean_whitespace(str(name)) if name else ""
     if isinstance(val, list):
         for item in val:
@@ -219,10 +547,12 @@ def _extract_name_field(val: object) -> str:
 
 def _extract_image_field(val: object) -> str:
     if isinstance(val, str):
-        return val.strip()
+        cand = val.strip()
+        return "" if is_generic_logo_image_url(cand) else cand
     if isinstance(val, dict):
         url = val.get("url") or val.get("contentUrl") or ""
-        return str(url).strip() if url else ""
+        cand = str(url).strip() if url else ""
+        return "" if is_generic_logo_image_url(cand) else cand
     if isinstance(val, list):
         for item in val:
             found = _extract_image_field(item)
@@ -233,6 +563,8 @@ def _extract_image_field(val: object) -> str:
 
 def _parse_json_ld_blocks(blocks: list[str]) -> dict[str, object]:
     result: dict[str, object] = {}
+    breadcrumb_tags: list[str] = []
+    category_tags: list[str] = []
 
     def _visit(node: object) -> None:
         if isinstance(node, list):
@@ -251,6 +583,17 @@ def _parse_json_ld_blocks(blocks: list[str]) -> dict[str, object]:
             if isinstance(raw_type, list)
             else [str(raw_type).lower()]
         )
+
+        if "breadcrumblist" in types:
+            elems = node.get("itemListElement")
+            if isinstance(elems, list):
+                for el in elems:
+                    if isinstance(el, dict):
+                        name = _extract_name_field(el.get("name") or el.get("item"))
+                        if name:
+                            breadcrumb_tags.append(name)
+            return
+
         is_relevant = any(
             t in ("course", "product", "creativework", "videoobject", "article", "webpage")
             for t in types
@@ -261,14 +604,16 @@ def _parse_json_ld_blocks(blocks: list[str]) -> dict[str, object]:
         if not result.get("title"):
             name = node.get("name") or node.get("headline")
             if isinstance(name, str) and name.strip():
-                result["title"] = _clean_whitespace(name)
+                cleaned = _clean_whitespace(name)
+                if cleaned.casefold() not in _BRAND_ONLY_TITLES:
+                    result["title"] = cleaned
 
         if not result.get("instructor"):
             for key in ("instructor", "creator", "author", "provider"):
                 if key == "provider" and "course" not in types:
                     continue
                 cand = _extract_name_field(node.get(key))
-                if cand:
+                if cand and cand.casefold() not in _BRAND_ONLY_TITLES:
                     result["instructor"] = cand
                     break
 
@@ -276,6 +621,18 @@ def _parse_json_ld_blocks(blocks: list[str]) -> dict[str, object]:
             img = _extract_image_field(node.get("image") or node.get("thumbnailUrl"))
             if img:
                 result["image_url"] = img
+
+        for cat_key in ("category", "genre"):
+            cat_val = node.get(cat_key)
+            if isinstance(cat_val, str) and cat_val.strip():
+                for part in re.split(r"[>/＞,，]", cat_val):
+                    if part.strip():
+                        category_tags.append(part.strip())
+            elif isinstance(cat_val, list):
+                for item in cat_val:
+                    cname = _extract_name_field(item)
+                    if cname:
+                        category_tags.append(cname)
 
         if result.get("price_amount") is None and "offers" in node:
             offers = node["offers"]
@@ -296,6 +653,11 @@ def _parse_json_ld_blocks(blocks: list[str]) -> dict[str, object]:
         except (json.JSONDecodeError, ValueError):
             continue
         _visit(data)
+
+    if category_tags:
+        result["tags"] = category_tags
+    elif breadcrumb_tags:
+        result["tags"] = breadcrumb_tags
 
     return result
 
@@ -318,16 +680,33 @@ def _parse_next_data_blocks(blocks: list[str]) -> dict[str, object]:
             if isinstance(val, str) and val.strip():
                 if not result.get("instructor") and kl in _NEXT_INSTRUCTOR_KEYS:
                     cleaned = _clean_whitespace(val)
-                    if 1 <= len(cleaned) <= 40:
+                    if 1 <= len(cleaned) <= 40 and cleaned.casefold() not in _BRAND_ONLY_TITLES:
                         result["instructor"] = cleaned
                 elif not result.get("title") and kl in _NEXT_TITLE_KEYS:
                     cleaned = _clean_whitespace(val)
-                    if 2 <= len(cleaned) <= 160:
+                    if 2 <= len(cleaned) <= 160 and cleaned.casefold() not in _BRAND_ONLY_TITLES:
                         result["title"] = cleaned
+                elif not result.get("image_url") and kl in (
+                    "mobilecoverimage",
+                    "desktopcoverimage",
+                    "desktopcardasset",
+                    "coverimage",
+                    "coverimageurl",
+                    "thumbnailurl",
+                ):
+                    if _is_http_url(val) and not is_generic_logo_image_url(val):
+                        result["image_url"] = val.strip()
             elif isinstance(val, (dict, list)):
-                if not result.get("instructor") and kl in ("instructor", "creator", "teacher", "artist", "lecturer"):
+                if not result.get("instructor") and kl in (
+                    "instructor",
+                    "creators",
+                    "creator",
+                    "teacher",
+                    "artist",
+                    "lecturer",
+                ):
                     name = _extract_name_field(val)
-                    if 1 <= len(name) <= 40:
+                    if 1 <= len(name) <= 40 and name.casefold() not in _BRAND_ONLY_TITLES:
                         result["instructor"] = name
                 _walk(val, depth + 1)
 
@@ -341,8 +720,114 @@ def _parse_next_data_blocks(blocks: list[str]) -> dict[str, object]:
     return result
 
 
+def _parse_next_f_scripts(scripts: list[str]) -> dict[str, object]:
+    """解析 Next.js App Router (RSC `self.__next_f.push`) 內嵌課程結構資料（如 Coloso）。"""
+    if not scripts:
+        return {}
+
+    chunks: list[str] = []
+    for raw_script in scripts:
+        for s_lit in re.findall(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)', raw_script, flags=re.S):
+            try:
+                decoded = json.loads(s_lit)
+                if isinstance(decoded, str):
+                    chunks.append(decoded)
+            except (json.JSONDecodeError, ValueError):
+                continue
+
+    if not chunks:
+        return {}
+
+    combined = "\n".join(chunks)
+    result: dict[str, object] = {}
+
+    m_title = re.search(r'"publicTitle"\s*:\s*"((?:[^"\\]|\\.)+)"', combined)
+    if m_title:
+        try:
+            result["title"] = _clean_whitespace(json.loads(f'"{m_title.group(1)}"'))
+        except ValueError:
+            result["title"] = _clean_whitespace(m_title.group(1))
+
+    m_creator = re.search(r'"creators"\s*:\s*\[\s*\{[^}]*?"publicName"\s*:\s*"((?:[^"\\]|\\.)+)"', combined)
+    if m_creator:
+        try:
+            result["instructor"] = _clean_whitespace(json.loads(f'"{m_creator.group(1)}"'))
+        except ValueError:
+            result["instructor"] = _clean_whitespace(m_creator.group(1))
+    else:
+        m_desc = re.search(r'"publicDescription"\s*:\s*"((?:[^"\\]|\\.)+)"', combined)
+        if m_desc:
+            try:
+                desc_val = json.loads(f'"{m_desc.group(1)}"')
+            except ValueError:
+                desc_val = m_desc.group(1)
+            extracted = extract_artist_from_text(desc_val)
+            if extracted:
+                result["instructor"] = extracted
+
+    for img_key in ("mobileCoverImage", "desktopCoverImage", "desktopCardAsset"):
+        m_img = re.search(rf'"{img_key}"\s*:\s*"(https?://(?:[^"\\]|\\.)+)"', combined)
+        if m_img:
+            cand = m_img.group(1).replace(r"\/", "/").strip()
+            if not is_generic_logo_image_url(cand):
+                result["image_url"] = cand
+                break
+
+    m_captions = re.search(r'"captions"\s*:\s*"([^"]+)"', combined)
+    if m_captions:
+        result["captions"] = m_captions.group(1).strip()
+
+    m_assets = re.search(r'"assets"\s*:\s*"([^"]+)"', combined)
+    if m_assets and m_assets.group(1).strip():
+        result["has_assets"] = True
+
+    return result
+
+
+def _infer_subtitle_and_assets(
+    *,
+    html_text: str,
+    base_url: str,
+    captions_code: str,
+    next_f_has_assets: bool,
+) -> tuple[str, bool | None]:
+    """根據結構化字幕代碼、網址版本與頁面內文自動推斷字幕類型與是否附贈素材。"""
+    subtitle_type = ""
+    url_path_lower = urlsplit(base_url).path.lower().rstrip("/")
+    slug = url_path_lower.rsplit("/", 1)[-1] if "/" in url_path_lower else url_path_lower
+
+    if captions_code:
+        tokens = {tok.strip().lower() for tok in captions_code.split(",") if tok.strip()}
+        is_zh_edition = bool(re.search(r"-(?:zh-tw|zh-hk|tw|hk|zh)$", slug))
+        is_cn_edition = slug.endswith("-cn") or slug.endswith("-zh-cn")
+
+        if any(t in ("zhtw", "zh-tw", "zh_tw", "zh-hant") for t in tokens):
+            subtitle_type = (
+                SubtitleType.ZH_TW.value if is_zh_edition else SubtitleType.MACHINE_ZH.value
+            )
+        elif any(t in ("zhcn", "zh-cn", "zh_cn", "zh-hans") for t in tokens):
+            subtitle_type = (
+                SubtitleType.ZH_CN.value if is_cn_edition else SubtitleType.MACHINE_ZH.value
+            )
+        elif tokens:
+            subtitle_type = SubtitleType.FOREIGN.value
+
+    if not subtitle_type:
+        if re.search(r"繁體中文字幕|繁中字幕", html_text):
+            subtitle_type = SubtitleType.ZH_TW.value
+        elif re.search(r"簡體中文字幕|简体中文字幕|簡中字幕", html_text):
+            subtitle_type = SubtitleType.ZH_CN.value
+        elif re.search(r"AI\s*中文字幕|機翻中字|機器翻譯字幕", html_text, re.I):
+            subtitle_type = SubtitleType.MACHINE_ZH.value
+        elif re.search(r"提供(?:英文|日文|韓文|英語|日語|韓語)字幕", html_text):
+            subtitle_type = SubtitleType.FOREIGN.value
+
+    has_assets: bool | None = True if (next_f_has_assets or _ASSETS_HINT_RE.search(html_text)) else None
+    return subtitle_type, has_assets
+
+
 def parse_html_metadata(html_text: str, base_url: str) -> dict[str, object]:
-    """純函式解析 HTML 字串，回傳標題、繪師／講師、封面圖網址與選填價格。"""
+    """純函式解析 HTML 字串，回傳標題、繪師、主分類標籤、非 Logo 封面圖網址、價格、字幕與素材。"""
     parser = _CourseMetaHTMLParser()
     try:
         parser.feed(html_text)
@@ -353,39 +838,71 @@ def parse_html_metadata(html_text: str, base_url: str) -> dict[str, object]:
     site_name = meta.get("og:site_name", "")
     json_ld = _parse_json_ld_blocks(parser.json_ld_blocks)
     next_data = _parse_next_data_blocks(parser.next_data_blocks)
+    next_f = _parse_next_f_scripts(parser.next_f_scripts)
 
+    hero_dom_title = _clean_whitespace("".join(parser.hero_title_parts))
+    hero_dom_creator = _clean_whitespace("".join(parser.hero_creator_parts))
+
+    # 優先採用頁面主視覺完整標題（如 Coloso 的 publicTitle / hero title），避免被截短版 og:title 蓋過
     raw_title = (
-        meta.get("og:title")
+        str(next_f.get("title") or "")
+        or hero_dom_title
+        or meta.get("og:title")
         or meta.get("twitter:title")
         or str(json_ld.get("title") or "")
         or str(next_data.get("title") or "")
         or _clean_whitespace("".join(parser.title_parts))
-        or _clean_whitespace("".join(parser.h1_parts))
+        or (parser.h1_candidates[0] if parser.h1_candidates else "")
     )
     title = _clean_page_title(raw_title, site_name=site_name)
 
     parsed_url = parse_course_url(base_url)
     instructor = (
-        str(json_ld.get("instructor") or "")
+        str(next_f.get("instructor") or "")
+        or hero_dom_creator
+        or str(json_ld.get("instructor") or "")
         or str(next_data.get("instructor") or "")
         or _clean_whitespace(meta.get("author") or meta.get("article:author") or "")
-        or _extract_artist_from_text(raw_title)
-        or _extract_artist_from_text(meta.get("og:description") or meta.get("description") or "")
+        or extract_artist_from_text(raw_title)
+        or extract_artist_from_text(meta.get("og:description") or meta.get("description") or "")
         or parsed_url.guessed_instructor
     )
-    # 若 meta author 不小心填成網域或站名本身，改用 URL 推測
-    if instructor and site_name and instructor.casefold() == site_name.casefold():
+    if instructor and (
+        (site_name and instructor.casefold() == site_name.casefold())
+        or instructor.casefold() in _BRAND_ONLY_TITLES
+    ):
         instructor = parsed_url.guessed_instructor or ""
 
-    raw_image_url = (
-        meta.get("og:image:secure_url")
-        or meta.get("og:image")
-        or meta.get("twitter:image")
-        or meta.get("twitter:image:src")
-        or str(json_ld.get("image_url") or "")
-    ).strip()
-    image_url = urljoin(base_url, raw_image_url) if raw_image_url else ""
+    # 挑選真實封面圖（嚴格過濾官網通用預設 Logo 如 coloso-opengraph.png）
+    image_candidates = [
+        meta.get("og:image:secure_url", ""),
+        meta.get("og:image", ""),
+        meta.get("twitter:image", ""),
+        meta.get("twitter:image:src", ""),
+        str(json_ld.get("image_url") or ""),
+        str(next_data.get("image_url") or ""),
+        str(next_f.get("image_url") or ""),
+    ]
+    image_url = ""
+    for cand in image_candidates:
+        cand_s = cand.strip()
+        if cand_s and not is_generic_logo_image_url(cand_s):
+            image_url = urljoin(base_url, cand_s)
+            break
 
+    # 分類標籤：只取主分類與子分類（最多 2~3 個精簡分類，不塞入大量長尾關鍵字）
+    raw_tag_candidates: list[str] = []
+    if parser.category_nav_links:
+        raw_tag_candidates.extend(parser.category_nav_links)
+    elif json_ld.get("tags"):
+        raw_tag_candidates.extend(str(t) for t in json_ld["tags"])  # type: ignore[index]
+    elif meta.get("article:section"):
+        raw_tag_candidates.append(meta["article:section"])
+
+    max_cat_count = 2 if parser.category_nav_links else 3
+    tags = _dedup_clean_tags(raw_tag_candidates, title=title, max_tags=max_cat_count)
+
+    # 價格與幣別
     price_amount = json_ld.get("price_amount")
     price_currency = str(json_ld.get("price_currency") or "")
     if price_amount is None:
@@ -396,6 +913,20 @@ def parse_html_metadata(html_text: str, base_url: str) -> dict[str, object]:
             price_amount = parsed_p
             if meta_cur in CURRENCY_PREFIXES:
                 price_currency = meta_cur
+    if price_amount is None and parser.price_texts:
+        for ptxt in parser.price_texts:
+            p_val, p_cur = extract_price_from_text(ptxt)
+            if p_val is not None:
+                price_amount = p_val
+                price_currency = p_cur
+                break
+
+    subtitle_type, has_assets = _infer_subtitle_and_assets(
+        html_text=html_text,
+        base_url=base_url,
+        captions_code=str(next_f.get("captions") or ""),
+        next_f_has_assets=bool(next_f.get("has_assets")),
+    )
 
     return {
         "title": title,
@@ -403,6 +934,9 @@ def parse_html_metadata(html_text: str, base_url: str) -> dict[str, object]:
         "image_url": image_url,
         "price_amount": price_amount,
         "price_currency": price_currency,
+        "tags": tags,
+        "subtitle_type": subtitle_type,
+        "has_assets": has_assets,
     }
 
 
@@ -423,7 +957,7 @@ def _fetch_url_bytes(url: str, *, max_bytes: int, timeout: float, referer: str =
 
 def download_valid_image_bytes(image_url: str, *, referer: str = "", timeout: float = 10.0) -> bytes | None:
     """下載網路圖片並以 Pillow 驗證為有效且非過小圖示的封面圖。"""
-    if not _is_http_url(image_url):
+    if not _is_http_url(image_url) or is_generic_logo_image_url(image_url):
         return None
     try:
         raw, _ = _fetch_url_bytes(
@@ -472,14 +1006,277 @@ def find_headless_browser() -> Path | None:
     return None
 
 
-def capture_webpage_screenshot_bytes(url: str, *, timeout: float = 20.0) -> bytes | None:
-    """以本機 Edge / Chrome 無頭模式拍攝 1280×720 網頁畫面截圖（絕不跳出黑框）。"""
-    if not _is_http_url(url):
-        return None
-    browser = find_headless_browser()
-    if browser is None:
+# ---------------------------------------------------------------------------
+# 輕量級標準庫 CDP WebSocket 客戶端（支援隱藏頂部導覽列與 Cookie 遮罩後再截圖）
+# ---------------------------------------------------------------------------
+
+
+def _cdp_ws_connect(host: str, port: int, path: str, timeout: float = 4.0) -> socket.socket:
+    sock = socket.create_connection((host, port), timeout=timeout)
+    key = base64.b64encode(b"courseshelf-cdp1").decode("ascii")
+    req = (
+        f"GET {path} HTTP/1.1\r\n"
+        f"Host: {host}:{port}\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n"
+    )
+    sock.sendall(req.encode("ascii"))
+    buf = b""
+    while b"\r\n\r\n" not in buf:
+        chunk = sock.recv(4096)
+        if not chunk:
+            sock.close()
+            raise OSError("CDP WebSocket handshake closed")
+        buf += chunk
+    return sock
+
+
+def _cdp_ws_send(sock: socket.socket, payload: dict[str, object]) -> None:
+    data = json.dumps(payload).encode("utf-8")
+    mask = b"\x37\xfa\x21\x3d"
+    header = bytearray([0x81])
+    n = len(data)
+    if n < 126:
+        header.append(0x80 | n)
+    elif n < 65536:
+        header.append(0x80 | 126)
+        header.extend(struct.pack("!H", n))
+    else:
+        header.append(0x80 | 127)
+        header.extend(struct.pack("!Q", n))
+    header.extend(mask)
+    masked = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+    sock.sendall(bytes(header) + masked)
+
+
+def _cdp_ws_recv(sock: socket.socket, target_id: int, deadline: float) -> dict[str, object]:
+    buf = bytearray()
+
+    def _read_exact(count: int) -> bytes:
+        while len(buf) < count:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("CDP WebSocket read timeout")
+            sock.settimeout(max(0.15, remaining))
+            chunk = sock.recv(65536)
+            if not chunk:
+                raise OSError("CDP WebSocket closed")
+            buf.extend(chunk)
+        out = bytes(buf[:count])
+        del buf[:count]
+        return out
+
+    while time.monotonic() < deadline:
+        b1, b2 = _read_exact(2)
+        opcode = b1 & 0x0F
+        masked = bool(b2 & 0x80)
+        length = b2 & 0x7F
+        if length == 126:
+            length = struct.unpack("!H", _read_exact(2))[0]
+        elif length == 127:
+            length = struct.unpack("!Q", _read_exact(8))[0]
+        mask_key = _read_exact(4) if masked else b""
+        payload = _read_exact(length)
+        if masked:
+            payload = bytes(b ^ mask_key[i % 4] for i, b in enumerate(payload))
+        if opcode == 0x8:
+            raise OSError("CDP WebSocket close frame")
+        if opcode == 0x9:
+            continue
+        if opcode == 0x1:
+            msg = json.loads(payload.decode("utf-8", errors="replace"))
+            if isinstance(msg, dict) and msg.get("id") == target_id:
+                return msg
+    raise TimeoutError("CDP response timeout")
+
+
+def _capture_screenshot_via_cdp(
+    browser: Path,
+    url: str,
+    *,
+    remove_top_header: bool = True,
+    timeout: float = 20.0,
+) -> bytes | None:
+    """透過本機無頭瀏覽器 CDP 協定移除頂部導覽列與彈窗遮罩後，拍攝乾淨的 1280×720 主視覺截圖。"""
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock_probe:
+            sock_probe.bind(("127.0.0.1", 0))
+            port = sock_probe.getsockname()[1]
+    except OSError:
         return None
 
+    viewport_w = 960 if parse_course_url(url).is_coloso else 1280
+    deadline = time.monotonic() + timeout
+    try:
+        with tempfile.TemporaryDirectory(prefix="courseshelf_cdp_") as tmpdir:
+            user_data_dir = Path(tmpdir) / "profile"
+            proc = subprocess.Popen(
+                [
+                    str(browser),
+                    "--headless=new",
+                    "--disable-gpu",
+                    "--hide-scrollbars",
+                    "--mute-audio",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--lang=zh-TW",
+                    f"--user-agent={_USER_AGENT}",
+                    f"--user-data-dir={user_data_dir}",
+                    f"--window-size={viewport_w},820",
+                    f"--remote-debugging-port={port}",
+                    "about:blank",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=creationflags,
+            )
+            try:
+                targets: list[dict[str, object]] = []
+                while time.monotonic() < deadline:
+                    try:
+                        with urlopen(f"http://127.0.0.1:{port}/json/list", timeout=1.0) as resp:
+                            loaded = json.loads(resp.read().decode("utf-8", errors="replace"))
+                            if isinstance(loaded, list) and loaded:
+                                targets = loaded
+                                break
+                    except Exception:
+                        time.sleep(0.12)
+
+                ws_url = ""
+                for t in targets:
+                    if isinstance(t, dict) and t.get("type") == "page" and t.get("webSocketDebuggerUrl"):
+                        ws_url = str(t["webSocketDebuggerUrl"])
+                        break
+                if not ws_url:
+                    return None
+
+                ws_path = "/" + ws_url.split("/", 3)[3]
+                ws = _cdp_ws_connect("127.0.0.1", port, ws_path, timeout=4.0)
+                try:
+                    _cdp_ws_send(
+                        ws,
+                        {
+                            "id": 1,
+                            "method": "Emulation.setDeviceMetricsOverride",
+                            "params": {
+                                "width": viewport_w,
+                                "height": 820,
+                                "deviceScaleFactor": 1,
+                                "mobile": False,
+                            },
+                        },
+                    )
+                    _cdp_ws_recv(ws, 1, deadline)
+
+                    _cdp_ws_send(ws, {"id": 2, "method": "Page.enable"})
+                    _cdp_ws_recv(ws, 2, deadline)
+
+                    _cdp_ws_send(ws, {"id": 3, "method": "Page.navigate", "params": {"url": url}})
+                    _cdp_ws_recv(ws, 3, deadline)
+
+                    wait_end = min(deadline - 1.5, time.monotonic() + 4.8)
+                    req_id = 10
+                    while time.monotonic() < wait_end:
+                        req_id += 1
+                        _cdp_ws_send(
+                            ws,
+                            {
+                                "id": req_id,
+                                "method": "Runtime.evaluate",
+                                "params": {
+                                    "expression": (
+                                        "document.readyState === 'complete' && "
+                                        "Array.from(document.images).slice(0, 8).every(i => i.complete)"
+                                    ),
+                                    "returnByValue": True,
+                                },
+                            },
+                        )
+                        res = _cdp_ws_recv(ws, req_id, deadline)
+                        val = (
+                            res.get("result", {})  # type: ignore[union-attr]
+                            .get("result", {})
+                            .get("value")
+                        )
+                        if val is True:
+                            break
+                        time.sleep(0.22)
+
+                    time.sleep(0.3)
+
+                    clip_h = 720
+                    if remove_top_header:
+                        req_id += 1
+                        _cdp_ws_send(
+                            ws,
+                            {
+                                "id": req_id,
+                                "method": "Runtime.evaluate",
+                                "params": {
+                                    "expression": _PREPARE_CLEAN_HERO_JS,
+                                    "returnByValue": True,
+                                },
+                            },
+                        )
+                        prep_res = _cdp_ws_recv(ws, req_id, deadline)
+                        prep_val = (
+                            prep_res.get("result", {})  # type: ignore[union-attr]
+                            .get("result", {})
+                            .get("value")
+                        )
+                        if isinstance(prep_val, dict):
+                            cand_h = int(prep_val.get("cropHeight") or 720)
+                            if 160 <= cand_h <= 780:
+                                clip_h = cand_h
+                        time.sleep(0.1)
+
+                    req_id += 1
+                    _cdp_ws_send(
+                        ws,
+                        {
+                            "id": req_id,
+                            "method": "Page.captureScreenshot",
+                            "params": {
+                                "format": "png",
+                                "clip": {
+                                    "x": 0,
+                                    "y": 0,
+                                    "width": viewport_w,
+                                    "height": clip_h,
+                                    "scale": 1,
+                                },
+                            },
+                        },
+                    )
+                    shot_msg = _cdp_ws_recv(ws, req_id, deadline)
+                    b64_data = shot_msg.get("result", {}).get("data", "")  # type: ignore[union-attr]
+                    if not isinstance(b64_data, str) or not b64_data:
+                        return None
+                    raw = base64.b64decode(b64_data)
+                    with Image.open(io.BytesIO(raw)) as img:
+                        if img.width < _MIN_COVER_WIDTH or img.height < _MIN_COVER_HEIGHT:
+                            return None
+                    return raw
+                finally:
+                    try:
+                        ws.close()
+                    except OSError:
+                        pass
+            finally:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=3)
+                except Exception:
+                    pass
+    except Exception:
+        return None
+
+
+def _capture_screenshot_via_cli(browser: Path, url: str, *, timeout: float = 20.0) -> bytes | None:
+    """備援截圖模式：直接以無頭瀏覽器 `--screenshot` 參數拍攝。"""
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         with tempfile.TemporaryDirectory(prefix="courseshelf_shot_") as tmpdir:
@@ -493,6 +1290,7 @@ def capture_webpage_screenshot_bytes(url: str, *, timeout: float = 20.0) -> byte
                 "--mute-audio",
                 "--no-first-run",
                 "--no-default-browser-check",
+                "--lang=zh-TW",
                 f"--user-data-dir={user_data_dir}",
                 "--window-size=1280,720",
                 "--virtual-time-budget=3500",
@@ -518,6 +1316,30 @@ def capture_webpage_screenshot_bytes(url: str, *, timeout: float = 20.0) -> byte
         return None
 
 
+def capture_webpage_screenshot_bytes(
+    url: str,
+    *,
+    remove_top_header: bool = True,
+    timeout: float = 20.0,
+) -> bytes | None:
+    """以本機 Edge / Chrome 無頭模式拍攝乾淨的 1280×720 課程主視覺截圖（自動去除頂部導覽列與彈窗遮罩）。"""
+    if not _is_http_url(url):
+        return None
+    browser = find_headless_browser()
+    if browser is None:
+        return None
+
+    shot = _capture_screenshot_via_cdp(
+        browser,
+        url,
+        remove_top_header=remove_top_header,
+        timeout=timeout,
+    )
+    if shot is not None:
+        return shot
+    return _capture_screenshot_via_cli(browser, url, timeout=timeout)
+
+
 def dump_rendered_dom_via_browser(url: str, *, timeout: float = 12.0) -> str:
     """當靜態 HTTP 無法取得標題（SPA 動態網站或 403）時，以無頭瀏覽器取得渲染後 DOM。"""
     if not _is_http_url(url):
@@ -536,6 +1358,7 @@ def dump_rendered_dom_via_browser(url: str, *, timeout: float = 12.0) -> str:
                 "--disable-gpu",
                 "--no-first-run",
                 "--no-default-browser-check",
+                "--lang=zh-TW",
                 f"--user-data-dir={user_data_dir}",
                 "--virtual-time-budget=3000",
                 "--dump-dom",
@@ -560,18 +1383,22 @@ def fetch_course_web_info(
     force_screenshot: bool = False,
     timeout: float = 12.0,
 ) -> WebPageMetadata:
-    """智慧雙模式抓取課程網頁標題、繪師／講師與封面圖／網頁截圖。"""
+    """深度擷取課程網頁標題、繪師、主分類標籤、價格、字幕、素材與無頂欄主視覺截圖／官方封面。"""
     cleaned_url = url.strip()
     if not _is_http_url(cleaned_url):
         return WebPageMetadata(url=cleaned_url, error_message="無效的網址")
 
+    parsed_url = parse_course_url(cleaned_url)
     title = ""
     instructor = ""
     image_url = ""
     price_amount: float | None = None
     price_currency = ""
+    tags: tuple[str, ...] = ()
+    subtitle_type = ""
+    has_assets: bool | None = None
 
-    # 1. 嘗試快速擷取靜態 HTML 中繼資料
+    # 1. 擷取靜態 HTML 與內嵌 JSON-LD / Next.js 結構化資料
     try:
         raw_html, charset = _fetch_url_bytes(cleaned_url, max_bytes=_MAX_HTML_BYTES, timeout=timeout)
         html_text = raw_html.decode(charset, errors="replace")
@@ -581,6 +1408,9 @@ def fetch_course_web_info(
         image_url = str(parsed.get("image_url") or "")
         price_amount = parsed.get("price_amount")  # type: ignore[assignment]
         price_currency = str(parsed.get("price_currency") or "")
+        tags = tuple(parsed.get("tags") or ())  # type: ignore[arg-type]
+        subtitle_type = str(parsed.get("subtitle_type") or "")
+        has_assets = parsed.get("has_assets")  # type: ignore[assignment]
     except (HTTPError, URLError, TimeoutError, OSError, ValueError):
         pass
 
@@ -597,20 +1427,32 @@ def fetch_course_web_info(
             if price_amount is None:
                 price_amount = parsed.get("price_amount")  # type: ignore[assignment]
                 price_currency = str(parsed.get("price_currency") or "")
+            if not tags:
+                tags = tuple(parsed.get("tags") or ())  # type: ignore[arg-type]
+            if not subtitle_type:
+                subtitle_type = str(parsed.get("subtitle_type") or "")
+            if has_assets is None:
+                has_assets = parsed.get("has_assets")  # type: ignore[assignment]
 
     if not instructor:
-        instructor = parse_course_url(cleaned_url).guessed_instructor
+        instructor = parsed_url.guessed_instructor
 
-    # 3. 決定封面圖片（智慧雙模式：預設優先抓官方高清 og:image，抓不到或強制模式則拍網頁截圖）
+    # 3. 決定封面圖片：
+    # - Coloso 課程或強制截圖模式，或網頁沒有非 Logo 封面圖時：優先拍攝「去除頂部導覽列與遮罩」的主視覺橫幅截圖
+    # - 若無頭瀏覽器不可用則退回下載非 Logo 課程原畫圖
     image_bytes: bytes | None = None
     image_source = ""
+    prefer_hero_screenshot = force_screenshot or parsed_url.is_coloso or not image_url
 
-    if force_screenshot:
-        image_bytes = capture_webpage_screenshot_bytes(cleaned_url, timeout=max(timeout, 18.0))
+    if prefer_hero_screenshot:
+        image_bytes = capture_webpage_screenshot_bytes(
+            cleaned_url,
+            remove_top_header=True,
+            timeout=max(timeout, 18.0),
+        )
         if image_bytes is not None:
             image_source = "screenshot"
-    else:
-        if image_url:
+        elif not force_screenshot and image_url:
             image_bytes = download_valid_image_bytes(
                 image_url,
                 referer=cleaned_url,
@@ -618,9 +1460,20 @@ def fetch_course_web_info(
             )
             if image_bytes is not None:
                 image_source = "og_image"
-
-        if image_bytes is None:
-            image_bytes = capture_webpage_screenshot_bytes(cleaned_url, timeout=max(timeout, 18.0))
+    else:
+        image_bytes = download_valid_image_bytes(
+            image_url,
+            referer=cleaned_url,
+            timeout=min(timeout, 10.0),
+        )
+        if image_bytes is not None:
+            image_source = "og_image"
+        else:
+            image_bytes = capture_webpage_screenshot_bytes(
+                cleaned_url,
+                remove_top_header=True,
+                timeout=max(timeout, 18.0),
+            )
             if image_bytes is not None:
                 image_source = "screenshot"
 
@@ -632,4 +1485,7 @@ def fetch_course_web_info(
         image_source=image_source,
         price_amount=price_amount,
         price_currency=price_currency,
+        tags=tags,
+        subtitle_type=subtitle_type,
+        has_assets=has_assets,
     )

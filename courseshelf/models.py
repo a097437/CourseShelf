@@ -183,7 +183,7 @@ class ParsedCloudShare:
 
 @dataclass(frozen=True)
 class WebPageMetadata:
-    """自動擷取課程網頁的標題、繪師／講師與封面／截圖結果。"""
+    """自動擷取課程網頁的標題、繪師／講師、分類、字幕素材與封面／截圖結果。"""
 
     url: str
     title: str = ""
@@ -192,6 +192,23 @@ class WebPageMetadata:
     image_source: str = ""  # "og_image" | "screenshot" | ""
     price_amount: float | None = None
     price_currency: str = ""
+    tags: tuple[str, ...] = ()
+    subtitle_type: str = ""
+    has_assets: bool | None = None
+    error_message: str = ""
+
+
+@dataclass(frozen=True)
+class ImageOcrResult:
+    """從課程圖片／截圖離線 OCR 辨識出的欄位與原始文字。"""
+
+    title: str = ""
+    instructor: str = ""
+    tags: tuple[str, ...] = ()
+    price_amount: float | None = None
+    price_currency: str = ""
+    has_assets: bool | None = None
+    raw_text: str = ""
     error_message: str = ""
 
 

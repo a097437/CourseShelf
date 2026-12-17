@@ -28,12 +28,14 @@ from PySide6.QtWidgets import (
 
 from courseshelf.db import CourseDatabase
 from courseshelf.i18n import S
+from courseshelf.image_ocr import recognize_course_info_from_image_bytes
 from courseshelf.image_store import ImageStore
 from courseshelf.models import (
     Course,
     CourseInput,
     CurrencyCode,
     DownloadStatus,
+    ImageOcrResult,
     SubtitleType,
     WatchStatus,
     WebPageMetadata,
@@ -48,9 +50,10 @@ from courseshelf.url_parser import (
 from courseshelf.web_fetcher import fetch_course_web_info
 
 WebFetcherFn = Callable[..., WebPageMetadata]
+ImageOcrFn = Callable[..., ImageOcrResult]
 
-# 保留尚未結束的背景抓取執行緒參考，避免對話框提前關閉時觸發 Qt 銷毀執行中 QThread 例外
-_RUNNING_FETCH_THREADS: set["_WebFetchThread"] = set()
+# 保留尚未結束的背景抓取／OCR 執行緒參考，避免對話框提前關閉時觸發 Qt 銷毀執行中 QThread 例外
+_RUNNING_FETCH_THREADS: set[QThread] = set()
 
 
 class _WebFetchThread(QThread):
@@ -78,6 +81,31 @@ class _WebFetchThread(QThread):
         except Exception as exc:  # pragma: no cover
             meta = WebPageMetadata(url=self._url, error_message=str(exc))
         self.fetch_completed.emit(self._request_id, self._force_screenshot, meta)
+
+
+class _ImageOcrThread(QThread):
+    """背景離線辨識封面圖片中文字資訊的執行緒。"""
+
+    ocr_completed = Signal(int, object)
+
+    def __init__(
+        self,
+        request_id: int,
+        image_bytes: bytes,
+        *,
+        ocr_fn: ImageOcrFn,
+    ) -> None:
+        super().__init__(None)
+        self._request_id = request_id
+        self._image_bytes = image_bytes
+        self._ocr_fn = ocr_fn
+
+    def run(self) -> None:
+        try:
+            res = self._ocr_fn(self._image_bytes)
+        except Exception as exc:  # pragma: no cover
+            res = ImageOcrResult(error_message=str(exc))
+        self.ocr_completed.emit(self._request_id, res)
 
 
 def download_status_options() -> list[tuple[str, str]]:
@@ -133,6 +161,7 @@ class CourseFormDialog(QDialog):
         initial_cloud_text: str = "",
         initial_image_bytes: bytes | None = None,
         web_fetcher_fn: WebFetcherFn | None = None,
+        image_ocr_fn: ImageOcrFn | None = None,
         auto_fetch_web: bool | None = None,
         parent=None,
     ) -> None:
@@ -141,6 +170,7 @@ class CourseFormDialog(QDialog):
         self._image_store = image_store
         self._editing_course = course
         self._web_fetcher_fn: WebFetcherFn = web_fetcher_fn or fetch_course_web_info
+        self._image_ocr_fn: ImageOcrFn = image_ocr_fn or recognize_course_info_from_image_bytes
 
         if auto_fetch_web is None:
             env_disabled = os.environ.get("COURSESHELF_DISABLE_AUTO_WEB_FETCH", "").strip() == "1"
@@ -150,9 +180,12 @@ class CourseFormDialog(QDialog):
 
         self._last_auto_instructor: str = ""
         self._last_auto_title: str = ""
+        self._last_auto_tags: list[str] = []
+        self._last_auto_subtitle: str = ""
         self._image_is_auto_fetched: bool = False
         self._last_fetched_url: str = ""
         self._active_fetch_id: int = 0
+        self._active_ocr_id: int = 0
         self._web_status_text: str = ""
         self._cloud_hint_text: str = ""
         self._suppress_cloud_signal: bool = False
@@ -380,17 +413,20 @@ class CourseFormDialog(QDialog):
         self.notes_edit.setMaximumHeight(120)
         form.addRow(S.form_notes_label, self.notes_edit)
 
-        # 12. 課程封面（附「擷取網頁截圖」按鈕）
+        # 12. 課程封面（附「擷取網頁截圖」與「辨識圖片文字」按鈕）
         existing_img = self._editing_course.image_filename if self._editing_course else ""
         self.image_picker = ImagePickerWidget(
             self._image_store,
             existing_filename=existing_img,
             enable_web_screenshot=True,
+            enable_image_ocr=True,
             parent=form_host,
         )
         self.image_picker.screenshot_requested.connect(
             lambda: self.start_web_fetch(force_screenshot=True)
         )
+        self.image_picker.ocr_requested.connect(self.start_image_ocr)
+        self.image_picker.user_image_loaded.connect(self._on_user_image_loaded)
         form.addRow(S.form_image_label, self.image_picker)
 
         scroll.setWidget(form_host)
@@ -479,6 +515,8 @@ class CourseFormDialog(QDialog):
                 self.cloud_url_edit.setText(initial_cloud_text)
             if initial_image_bytes is not None:
                 self.image_picker.load_from_bytes(initial_image_bytes, hint_name="clipboard.png")
+                if self._auto_fetch_enabled and not initial_url:
+                    QTimer.singleShot(0, self.start_image_ocr)
 
         self._sync_placeholder_preview()
         if not self.title_edit.text().strip():
@@ -707,6 +745,25 @@ class CourseFormDialog(QDialog):
                 self._select_combo_data(self.currency_combo, meta.price_currency)
             applied_any = True
 
+        if meta.tags:
+            cur_tags = self.tags_edit.get_tags()
+            if not cur_tags or cur_tags == self._last_auto_tags:
+                new_tags = list(meta.tags)
+                self._last_auto_tags = new_tags
+                self.tags_edit.set_tags(new_tags)
+                applied_any = True
+
+        if meta.subtitle_type:
+            cur_sub = str(self.subtitle_combo.currentData() or SubtitleType.UNSET.value)
+            if cur_sub == SubtitleType.UNSET.value or cur_sub == self._last_auto_subtitle:
+                self._last_auto_subtitle = meta.subtitle_type
+                self._select_combo_data(self.subtitle_combo, meta.subtitle_type)
+                applied_any = True
+
+        if meta.has_assets is True and not self.chk_has_assets.isChecked():
+            self.chk_has_assets.setChecked(True)
+            applied_any = True
+
         if meta.image_bytes:
             if force_screenshot or not self.image_picker.has_image() or self._image_is_auto_fetched:
                 if self.image_picker.load_from_bytes(meta.image_bytes, hint_name="web_cover.png"):
@@ -726,6 +783,86 @@ class CourseFormDialog(QDialog):
 
         self._refresh_url_info_label()
 
+    # ------------------------------------------------------------------
+    # 背景圖片離線文字辨識（OCR）
+    # ------------------------------------------------------------------
+
+    def _on_user_image_loaded(self, _raw_bytes: bytes) -> None:
+        self._image_is_auto_fetched = False
+        if (
+            self._editing_course is None
+            and self._auto_fetch_enabled
+            and not self.url_edit.text().strip()
+            and not self.title_edit.text().strip()
+        ):
+            self.start_image_ocr()
+
+    def start_image_ocr(self) -> None:
+        raw_bytes = self.image_picker.get_current_image_bytes()
+        if not raw_bytes:
+            return
+
+        self._active_ocr_id += 1
+        req_id = self._active_ocr_id
+        self.image_picker.set_ocr_busy(True)
+        self.image_picker.set_status_message(S.img_ocr_loading)
+
+        thread = _ImageOcrThread(req_id, raw_bytes, ocr_fn=self._image_ocr_fn)
+        _RUNNING_FETCH_THREADS.add(thread)
+        thread.ocr_completed.connect(self._on_image_ocr_finished)
+        thread.finished.connect(lambda t=thread: _RUNNING_FETCH_THREADS.discard(t))
+        thread.finished.connect(thread.deleteLater)
+        thread.start()
+
+    def _on_image_ocr_finished(self, request_id: int, res: ImageOcrResult) -> None:
+        if self._closed or request_id != self._active_ocr_id:
+            return
+
+        self.image_picker.set_ocr_busy(False)
+        applied_any = False
+
+        if res.title:
+            cur_title = self.title_edit.text().strip()
+            if not cur_title or cur_title == self._last_auto_title:
+                self._last_auto_title = res.title
+                self.title_edit.setText(res.title)
+                applied_any = True
+
+        if res.instructor:
+            cur_inst = self.instructor_edit.text().strip()
+            if not cur_inst or cur_inst == self._last_auto_instructor:
+                self._last_auto_instructor = res.instructor
+                self.instructor_edit.setText(res.instructor)
+                applied_any = True
+
+        if res.tags:
+            cur_tags = self.tags_edit.get_tags()
+            if not cur_tags or cur_tags == self._last_auto_tags:
+                new_tags = list(res.tags)
+                self._last_auto_tags = new_tags
+                self.tags_edit.set_tags(new_tags)
+                applied_any = True
+
+        if res.price_amount is not None and not self.price_edit.text().strip():
+            if float(res.price_amount).is_integer():
+                self.price_edit.setText(str(int(res.price_amount)))
+            else:
+                self.price_edit.setText(f"{res.price_amount:.2f}".rstrip("0").rstrip("."))
+            if res.price_currency:
+                self._select_combo_data(self.currency_combo, res.price_currency)
+            applied_any = True
+
+        if res.has_assets is True and not self.chk_has_assets.isChecked():
+            self.chk_has_assets.setChecked(True)
+            applied_any = True
+
+        if applied_any:
+            self.image_picker.set_status_message(S.img_ocr_done)
+        elif res.error_message:
+            self.image_picker.set_status_message(S.img_ocr_failed)
+        else:
+            self.image_picker.set_status_message(S.img_ocr_empty)
+
     def _sync_placeholder_preview(self) -> None:
         self.image_picker.set_placeholder_context(
             self.instructor_edit.text(),
@@ -738,7 +875,11 @@ class CourseFormDialog(QDialog):
             raw = extract_clipboard_image_bytes()
             if raw is not None:
                 self._image_is_auto_fetched = False
-                self.image_picker.load_from_bytes(raw, hint_name="clipboard.png")
+                self.image_picker.load_from_bytes(
+                    raw,
+                    hint_name="clipboard.png",
+                    user_initiated=True,
+                )
 
     def _parse_price_input(self) -> float | None:
         raw = self.price_edit.text().strip().replace(",", "")

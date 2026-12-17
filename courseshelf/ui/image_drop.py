@@ -20,6 +20,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
+    QLabel,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
@@ -157,9 +158,11 @@ class _ImagePreviewCanvas(QWidget):
 
 
 class ImagePickerWidget(QWidget):
-    """封裝圖片選取、拖放、剪貼簿貼上與網頁截圖請求，並支援按下「儲存」時才正式寫入與清除舊檔。"""
+    """封裝圖片選取、拖放、剪貼簿貼上、網頁截圖與圖片離線 OCR 請求，並支援按下「儲存」時才正式寫入與清除舊檔。"""
 
     screenshot_requested = Signal()
+    ocr_requested = Signal()
+    user_image_loaded = Signal(bytes)
 
     def __init__(
         self,
@@ -167,6 +170,7 @@ class ImagePickerWidget(QWidget):
         *,
         existing_filename: str = "",
         enable_web_screenshot: bool = False,
+        enable_image_ocr: bool = False,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -175,6 +179,7 @@ class ImagePickerWidget(QWidget):
         self._current_existing_filename = self._original_filename
         self._pending_bytes: bytes | None = None
         self._pending_hint_name: str = ""
+        self._ocr_busy: bool = False
 
         self.setAcceptDrops(True)
 
@@ -187,27 +192,38 @@ class ImagePickerWidget(QWidget):
 
         btn_row = QHBoxLayout()
         btn_row.setContentsMargins(0, 0, 0, 0)
-        btn_row.setSpacing(8)
+        btn_row.setSpacing(6)
 
         self.btn_choose = QPushButton(S.img_btn_choose, self)
         self.btn_paste = QPushButton(S.img_btn_paste, self)
         self.btn_screenshot = QPushButton(S.img_btn_web_screenshot, self)
+        self.btn_ocr = QPushButton(S.img_btn_ocr, self)
         self.btn_remove = QPushButton(S.img_btn_remove, self)
 
         self.btn_choose.clicked.connect(self.choose_file_dialog)
         self.btn_paste.clicked.connect(self.paste_from_clipboard)
         self.btn_screenshot.clicked.connect(self.screenshot_requested.emit)
+        self.btn_ocr.clicked.connect(self.ocr_requested.emit)
         self.btn_remove.clicked.connect(self.clear_image)
 
         btn_row.addWidget(self.btn_choose)
         btn_row.addWidget(self.btn_paste)
         btn_row.addWidget(self.btn_screenshot)
+        btn_row.addWidget(self.btn_ocr)
         btn_row.addWidget(self.btn_remove)
         btn_row.addStretch(1)
         layout.addLayout(btn_row)
 
+        self.status_label = QLabel("", self)
+        self.status_label.setObjectName("SecondaryLabel")
+        self.status_label.setWordWrap(True)
+        self.status_label.hide()
+        layout.addWidget(self.status_label)
+
         if not enable_web_screenshot:
             self.btn_screenshot.hide()
+        if not enable_image_ocr:
+            self.btn_ocr.hide()
 
         self._refresh_initial_preview()
 
@@ -215,13 +231,45 @@ class ImagePickerWidget(QWidget):
         self.btn_screenshot.setEnabled(not busy)
         self.btn_screenshot.setText(S.form_btn_fetch_web_busy if busy else S.img_btn_web_screenshot)
 
+    def set_ocr_busy(self, busy: bool) -> None:
+        self._ocr_busy = busy
+        self.btn_ocr.setText(S.img_btn_ocr_busy if busy else S.img_btn_ocr)
+        self._update_buttons()
+
+    def set_status_message(self, message: str) -> None:
+        cleaned = (message or "").strip()
+        if cleaned:
+            self.status_label.setText(cleaned)
+            self.status_label.show()
+        else:
+            self.status_label.clear()
+            self.status_label.hide()
+
     def set_placeholder_context(self, instructor: str, title: str) -> None:
         self._canvas.set_placeholder_context(instructor, title)
 
     def has_image(self) -> bool:
         return self._pending_bytes is not None or bool(self._current_existing_filename)
 
-    def load_from_bytes(self, raw_bytes: bytes, *, hint_name: str = "clipboard.png") -> bool:
+    def get_current_image_bytes(self) -> bytes | None:
+        if self._pending_bytes is not None:
+            return self._pending_bytes
+        if self._current_existing_filename:
+            img_path = self._image_store.get_image_path(self._current_existing_filename)
+            if img_path is not None and img_path.is_file():
+                try:
+                    return img_path.read_bytes()
+                except OSError:
+                    return None
+        return None
+
+    def load_from_bytes(
+        self,
+        raw_bytes: bytes,
+        *,
+        hint_name: str = "clipboard.png",
+        user_initiated: bool = False,
+    ) -> bool:
         qimg = QImage.fromData(raw_bytes)
         if qimg.isNull():
             QMessageBox.warning(self, S.error_dialog_title, S.img_unsupported_msg)
@@ -229,10 +277,13 @@ class ImagePickerWidget(QWidget):
         self._pending_bytes = raw_bytes
         self._pending_hint_name = hint_name
         self._canvas.set_pixmap(QPixmap.fromImage(qimg))
+        self.set_status_message("")
         self._update_buttons()
+        if user_initiated:
+            self.user_image_loaded.emit(raw_bytes)
         return True
 
-    def load_from_file(self, file_path: Path | str) -> bool:
+    def load_from_file(self, file_path: Path | str, *, user_initiated: bool = False) -> bool:
         path = Path(file_path)
         if not path.is_file() or not is_supported_image_file(path):
             QMessageBox.warning(self, S.error_dialog_title, S.img_unsupported_msg)
@@ -242,7 +293,7 @@ class ImagePickerWidget(QWidget):
         except OSError as exc:
             QMessageBox.warning(self, S.error_dialog_title, str(exc))
             return False
-        return self.load_from_bytes(raw_bytes, hint_name=path.name)
+        return self.load_from_bytes(raw_bytes, hint_name=path.name, user_initiated=user_initiated)
 
     def choose_file_dialog(self) -> None:
         selected, _ = QFileDialog.getOpenFileName(
@@ -252,20 +303,21 @@ class ImagePickerWidget(QWidget):
             S.img_dialog_filter,
         )
         if selected:
-            self.load_from_file(Path(selected))
+            self.load_from_file(Path(selected), user_initiated=True)
 
     def paste_from_clipboard(self) -> bool:
         raw = extract_clipboard_image_bytes()
         if raw is None:
             QMessageBox.information(self, S.app_title, S.img_clipboard_empty_msg)
             return False
-        return self.load_from_bytes(raw, hint_name="clipboard.png")
+        return self.load_from_bytes(raw, hint_name="clipboard.png", user_initiated=True)
 
     def clear_image(self) -> None:
         self._pending_bytes = None
         self._pending_hint_name = ""
         self._current_existing_filename = ""
         self._canvas.set_pixmap(None)
+        self.set_status_message("")
         self._update_buttons()
 
     def commit_changes(self) -> tuple[str, str]:
@@ -313,13 +365,13 @@ class ImagePickerWidget(QWidget):
             return
         img_path = self._extract_dropped_image_path(mime)
         if img_path is not None:
-            if self.load_from_file(img_path):
+            if self.load_from_file(img_path, user_initiated=True):
                 event.acceptProposedAction()
             return
         if mime.hasImage():
             img_data = mime.imageData()
             if isinstance(img_data, QImage) and not img_data.isNull():
-                if self.load_from_bytes(qimage_to_png_bytes(img_data)):
+                if self.load_from_bytes(qimage_to_png_bytes(img_data), user_initiated=True):
                     event.acceptProposedAction()
 
     @staticmethod
@@ -346,4 +398,6 @@ class ImagePickerWidget(QWidget):
         self._update_buttons()
 
     def _update_buttons(self) -> None:
-        self.btn_remove.setEnabled(self.has_image())
+        has_img = self.has_image()
+        self.btn_remove.setEnabled(has_img)
+        self.btn_ocr.setEnabled(has_img and not self._ocr_busy)

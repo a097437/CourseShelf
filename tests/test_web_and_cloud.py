@@ -120,23 +120,49 @@ def test_fetch_course_web_info_dual_mode_og_and_screenshot_fallback(monkeypatch)
         lambda url, **kw: fake_shot_bytes,
     )
 
-    # 1. 智慧模式優先使用有效 og:image
-    res_og = web_fetcher.fetch_course_web_info("https://coloso.global/products/illustrator-kanda-us")
-    assert res_og.title == "角色配色課"
+    # 1. 一般平台（非 Coloso）且具備真實課程封面 og:image 時，優先使用有效 og:image
+    html_general_og = (
+        '<meta property="og:title" content="角色配色課 by Kanda | CLASS101">'
+        '<meta property="og:image" content="https://cdn.example.com/cover.png">'
+    ).encode("utf-8")
+    monkeypatch.setattr(
+        web_fetcher,
+        "_fetch_url_bytes",
+        lambda url, **kw: (html_general_og, "utf-8"),
+    )
+    res_og = web_fetcher.fetch_course_web_info("https://class101.net/ko/products/color-class")
+    assert res_og.title == "角色配色課 by Kanda"
     assert res_og.instructor == "Kanda"
     assert res_og.image_source == "og_image"
     assert res_og.image_bytes == fake_og_bytes
 
-    # 2. 強制網頁截圖模式直接回傳 screenshot
+    # 2. Coloso 網址預設優先拍攝乾淨主視覺橫幅截圖（避免官網預設黑底 Logo）
+    monkeypatch.setattr(
+        web_fetcher,
+        "_fetch_url_bytes",
+        lambda url, **kw: (html_with_og, "utf-8"),
+    )
+    res_coloso = web_fetcher.fetch_course_web_info("https://coloso.global/products/illustrator-kanda-us")
+    assert res_coloso.title == "角色配色課"
+    assert res_coloso.instructor == "Kanda"
+    assert res_coloso.image_source == "screenshot"
+    assert res_coloso.image_bytes == fake_shot_bytes
+
+    # 3. 強制網頁截圖模式直接回傳 screenshot
     res_forced = web_fetcher.fetch_course_web_info(
-        "https://coloso.global/products/illustrator-kanda-us",
+        "https://class101.net/ko/products/color-class",
         force_screenshot=True,
     )
     assert res_forced.image_source == "screenshot"
     assert res_forced.image_bytes == fake_shot_bytes
 
-    # 3. 當 og:image 下載失敗時，智慧模式自動退回本機無頭截圖
+    # 4. 當一般平台 og:image 下載失敗時，智慧模式自動退回本機無頭截圖
+    monkeypatch.setattr(
+        web_fetcher,
+        "_fetch_url_bytes",
+        lambda url, **kw: (html_general_og, "utf-8"),
+    )
     monkeypatch.setattr(web_fetcher, "download_valid_image_bytes", lambda img_url, **kw: None)
-    res_fallback = web_fetcher.fetch_course_web_info("https://coloso.global/products/illustrator-kanda-us")
+    res_fallback = web_fetcher.fetch_course_web_info("https://class101.net/ko/products/color-class")
     assert res_fallback.image_source == "screenshot"
     assert res_fallback.image_bytes == fake_shot_bytes

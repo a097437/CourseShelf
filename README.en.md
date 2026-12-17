@@ -95,10 +95,10 @@ pyinstaller CourseShelf.spec --noconfirm --clean
 Compile [`installer/CourseShelf.iss`](installer/CourseShelf.iss) after running PyInstaller:
 
 ```powershell
-"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.1.0 installer\CourseShelf.iss
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.2.0 installer\CourseShelf.iss
 ```
 
-This produces `dist\CourseShelf-Setup-1.1.0.exe`. Pushing a `v*` git tag also triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to run tests, build the Windows `.exe` installer automatically, and publish it to GitHub Releases.
+This produces `dist\CourseShelf-Setup-1.2.0.exe`. Pushing a `v*` git tag also triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to run tests, build the Windows `.exe` installer automatically, and publish it to GitHub Releases.
 
 ---
 
