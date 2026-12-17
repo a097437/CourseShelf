@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from courseshelf.i18n import S
-from courseshelf.models import ParsedUrlInfo
+from courseshelf.models import ParsedCloudShare, ParsedUrlInfo
 
 # Coloso 站別網域對應表
 COLOSO_DOMAIN_MAP: dict[str, str] = {
@@ -298,4 +298,166 @@ def parse_course_url(url: str) -> ParsedUrlInfo:
         site_label=clean_host,
         is_coloso=False,
         guessed_instructor="",
+    )
+
+
+# ------------------------------------------------------------------
+# 雲端下載連結（百度網盤／Google 雲端等）解析與標準化比對
+# ------------------------------------------------------------------
+
+_CLOUD_URL_IN_TEXT_RE = re.compile(
+    r"(https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+)",
+    re.IGNORECASE,
+)
+
+_BAIDU_S_PATH_RE = re.compile(r"^/s/([A-Za-z0-9_-]+)", re.IGNORECASE)
+_GDRIVE_FILE_RE = re.compile(r"/file/d/([A-Za-z0-9_-]+)")
+_GDRIVE_FOLDER_RE = re.compile(r"/drive/(?:u/\d+/)?folders/([A-Za-z0-9_-]+)")
+
+_PASSCODE_IN_TEXT_RE = re.compile(
+    r"(?:提取[碼码]|訪問[碼码]|访问[碼码]|取件[碼码]|passcode|pwd)\s*[:：=]?\s*([A-Za-z0-9]{3,16})",
+    re.IGNORECASE,
+)
+
+_ARCHIVE_PWD_IN_TEXT_RE = re.compile(
+    r"(?:解壓縮?密?[碼码]|解压缩?密?[碼码]|壓縮密?[碼码]|压缩密?[碼码]|archive\s*password)\s*[:：=]\s*([^\s\u3000,;，；]+)",
+    re.IGNORECASE,
+)
+
+_CLOUD_PROVIDER_DOMAINS: tuple[tuple[str, str], ...] = (
+    ("pan.baidu.com", "百度網盤"),
+    ("yun.baidu.com", "百度網盤"),
+    ("drive.google.com", "Google 雲端"),
+    ("mega.nz", "MEGA"),
+    ("pan.quark.cn", "夸克網盤"),
+    ("aliyundrive.com", "阿里雲盤"),
+    ("alipan.com", "阿里雲盤"),
+    ("onedrive.live.com", "OneDrive"),
+    ("1drv.ms", "OneDrive"),
+    ("dropbox.com", "Dropbox"),
+)
+
+
+def detect_cloud_provider_label(url: str) -> str:
+    """辨識雲端硬碟連結所屬平台（百度網盤、Google 雲端等）。"""
+    cleaned = url.strip()
+    if not cleaned:
+        return ""
+    target = cleaned if "://" in cleaned else f"https://{cleaned}"
+    try:
+        parts = urlsplit(target)
+    except ValueError:
+        return ""
+    host = _clean_hostname(parts.hostname or "")
+    if not host:
+        return ""
+    for domain, label in _CLOUD_PROVIDER_DOMAINS:
+        if host == domain or host.endswith("." + domain):
+            return label
+    return "雲端連結"
+
+
+def normalize_cloud_url_for_compare(url: str) -> str:
+    """標準化百度網盤、Google 雲端等下載連結，供重複購買／重複下載偵測使用。"""
+    cleaned = url.strip()
+    if not cleaned:
+        return ""
+
+    target = cleaned if "://" in cleaned else f"https://{cleaned}"
+    try:
+        parts = urlsplit(target)
+    except ValueError:
+        return normalize_url_for_compare(cleaned)
+
+    host = _clean_hostname(parts.hostname or "")
+    if not host:
+        return normalize_url_for_compare(cleaned)
+
+    query = parse_qs(parts.query)
+
+    # 1. 百度網盤：統一 /s/<id> 與 /share/init?surl=<surl>（忽略 ?pwd= 等參數）
+    if host in ("pan.baidu.com", "yun.baidu.com"):
+        m_s = _BAIDU_S_PATH_RE.match(parts.path)
+        if m_s:
+            return f"https://pan.baidu.com/s/{m_s.group(1)}"
+        surl_vals = query.get("surl")
+        if surl_vals and surl_vals[0].strip():
+            surl = surl_vals[0].strip()
+            code = surl if surl.startswith("1") else f"1{surl}"
+            return f"https://pan.baidu.com/s/{code}"
+        return f"https://pan.baidu.com{parts.path.rstrip('/')}"
+
+    # 2. Google 雲端硬碟：標準化 file / folder / open?id
+    if host == "drive.google.com":
+        m_file = _GDRIVE_FILE_RE.search(parts.path)
+        if m_file:
+            return f"https://drive.google.com/file/d/{m_file.group(1)}"
+        m_folder = _GDRIVE_FOLDER_RE.search(parts.path)
+        if m_folder:
+            return f"https://drive.google.com/drive/folders/{m_folder.group(1)}"
+        id_vals = query.get("id")
+        if id_vals and id_vals[0].strip():
+            return f"https://drive.google.com/open?id={id_vals[0].strip()}"
+        return normalize_url_for_compare(cleaned)
+
+    # 3. 其他雲端網址：若有 id 參數則保留，其餘去除追蹤查詢參數
+    base = normalize_url_for_compare(cleaned)
+    id_vals = query.get("id")
+    if id_vals and id_vals[0].strip():
+        return f"{base}?id={id_vals[0].strip()}"
+    return base
+
+
+def parse_cloud_share_text(raw_text: str) -> ParsedCloudShare:
+    """從單一雲端連結或整段賣家發貨文字（如百度分享文）自動拆解網址、提取碼與解壓密碼。"""
+    text = (raw_text or "").strip()
+    if not text:
+        return ParsedCloudShare(
+            cloud_url="",
+            normalized_cloud_url="",
+            provider_label="",
+            passcode="",
+            archive_password="",
+        )
+
+    m_url = _CLOUD_URL_IN_TEXT_RE.search(text)
+    if not m_url:
+        return ParsedCloudShare(
+            cloud_url="",
+            normalized_cloud_url="",
+            provider_label="",
+            passcode="",
+            archive_password="",
+        )
+
+    extracted_url = m_url.group(1).rstrip(").,;!?]}'\"")
+    passcode = ""
+
+    # 先從 URL 查詢參數 ?pwd= 擷取提取碼
+    try:
+        q = parse_qs(urlsplit(extracted_url).query)
+        pwd_vals = q.get("pwd")
+        if pwd_vals and pwd_vals[0].strip():
+            passcode = pwd_vals[0].strip()
+    except ValueError:
+        pass
+
+    # 若正文中有明確的「提取碼：xxxx」，以正文為補齊／優先
+    m_code = _PASSCODE_IN_TEXT_RE.search(text)
+    if m_code and m_code.group(1).strip():
+        passcode = m_code.group(1).strip()
+
+    archive_password = ""
+    m_arch = _ARCHIVE_PWD_IN_TEXT_RE.search(text)
+    if m_arch and m_arch.group(1).strip():
+        archive_password = m_arch.group(1).strip()
+
+    normalized = normalize_cloud_url_for_compare(extracted_url)
+    provider = detect_cloud_provider_label(extracted_url)
+    return ParsedCloudShare(
+        cloud_url=extracted_url,
+        normalized_cloud_url=normalized,
+        provider_label=provider,
+        passcode=passcode,
+        archive_password=archive_password,
     )

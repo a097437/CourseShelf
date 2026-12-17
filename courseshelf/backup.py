@@ -9,11 +9,22 @@ import zipfile
 from courseshelf import __version__
 from courseshelf.db import CourseDatabase, normalize_tag_list, utc_now_iso
 from courseshelf.image_store import ImageStore, UnsupportedImageError
-from courseshelf.models import CourseInput, ImportResult
-from courseshelf.url_parser import normalize_url_for_compare
+from courseshelf.models import (
+    CourseInput,
+    CurrencyCode,
+    DownloadStatus,
+    ImportResult,
+    SubtitleType,
+    WatchStatus,
+    normalize_currency,
+    normalize_download_status,
+    normalize_subtitle_type,
+    normalize_watch_status,
+)
+from courseshelf.url_parser import normalize_cloud_url_for_compare, normalize_url_for_compare
 
 BACKUP_FORMAT_ID = "courseshelf-backup"
-BACKUP_FORMAT_VERSION = 1
+BACKUP_FORMAT_VERSION = 2
 
 
 class BackupError(ValueError):
@@ -55,6 +66,16 @@ def export_backup_zip(
                 "tags": list(course.tags),
                 "notes": course.notes,
                 "image_filename": img_name,
+                "price_amount": course.price_amount,
+                "price_currency": course.price_currency,
+                "cloud_url": course.cloud_url,
+                "cloud_passcode": course.cloud_passcode,
+                "archive_password": course.archive_password,
+                "download_status": course.download_status,
+                "local_folder": course.local_folder,
+                "watch_status": course.watch_status,
+                "subtitle_type": course.subtitle_type,
+                "has_assets": course.has_assets,
                 "created_at": course.created_at,
                 "updated_at": course.updated_at,
             }
@@ -154,6 +175,16 @@ def import_backup_zip(
                 if safe_img and safe_img in zip_image_entries and safe_img not in bundled_images:
                     bundled_images[safe_img] = zf.read(zip_image_entries[safe_img])
 
+                raw_price = entry.get("price_amount", None)
+                price_amount: float | None = None
+                if raw_price is not None and raw_price != "":
+                    try:
+                        parsed_p = float(raw_price)
+                        if parsed_p >= 0:
+                            price_amount = round(parsed_p, 2)
+                    except (ValueError, TypeError):
+                        price_amount = None
+
                 parsed_items.append(
                     {
                         "title": title,
@@ -162,6 +193,24 @@ def import_backup_zip(
                         "tags": tags,
                         "notes": str(entry.get("notes", "")).strip(),
                         "image_filename": safe_img,
+                        "price_amount": price_amount,
+                        "price_currency": normalize_currency(
+                            str(entry.get("price_currency", CurrencyCode.TWD.value))
+                        ),
+                        "cloud_url": str(entry.get("cloud_url", "")).strip(),
+                        "cloud_passcode": str(entry.get("cloud_passcode", "")).strip(),
+                        "archive_password": str(entry.get("archive_password", "")).strip(),
+                        "download_status": normalize_download_status(
+                            str(entry.get("download_status", DownloadStatus.NOT_DOWNLOADED.value))
+                        ),
+                        "local_folder": str(entry.get("local_folder", "")).strip(),
+                        "watch_status": normalize_watch_status(
+                            str(entry.get("watch_status", WatchStatus.UNWATCHED.value))
+                        ),
+                        "subtitle_type": normalize_subtitle_type(
+                            str(entry.get("subtitle_type", SubtitleType.UNSET.value))
+                        ),
+                        "has_assets": bool(entry.get("has_assets", False)),
                         "created_at": str(entry.get("created_at", "")).strip() or None,
                         "updated_at": str(entry.get("updated_at", "")).strip() or None,
                     }
@@ -176,11 +225,18 @@ def import_backup_zip(
         db.clear_all_courses()
         image_store.clear_all_images()
         existing_norm_urls: set[str] = set()
+        existing_norm_cloud_urls: set[str] = set()
     else:
+        existing_all = db.list_courses()
         existing_norm_urls = {
             normalize_url_for_compare(c.url)
-            for c in db.list_courses()
+            for c in existing_all
             if normalize_url_for_compare(c.url)
+        }
+        existing_norm_cloud_urls = {
+            normalize_cloud_url_for_compare(c.cloud_url)
+            for c in existing_all
+            if normalize_cloud_url_for_compare(c.cloud_url)
         }
 
     imported_count = 0
@@ -188,13 +244,20 @@ def import_backup_zip(
 
     for item in parsed_items:
         url_str = str(item["url"])
+        cloud_url_str = str(item["cloud_url"])
         norm_url = normalize_url_for_compare(url_str)
+        norm_cloud_url = normalize_cloud_url_for_compare(cloud_url_str)
 
-        if mode == "merge" and norm_url:
-            if norm_url in existing_norm_urls:
+        if mode == "merge":
+            is_dup_url = bool(norm_url and norm_url in existing_norm_urls)
+            is_dup_cloud = bool(norm_cloud_url and norm_cloud_url in existing_norm_cloud_urls)
+            if is_dup_url or is_dup_cloud:
                 skipped_count += 1
                 continue
-            existing_norm_urls.add(norm_url)
+            if norm_url:
+                existing_norm_urls.add(norm_url)
+            if norm_cloud_url:
+                existing_norm_cloud_urls.add(norm_cloud_url)
 
         stored_img_name = ""
         orig_img_name = str(item["image_filename"])
@@ -215,6 +278,16 @@ def import_backup_zip(
                 tags=list(item["tags"]),  # type: ignore[arg-type]
                 notes=str(item["notes"]),
                 image_filename=stored_img_name,
+                price_amount=item["price_amount"],  # type: ignore[arg-type]
+                price_currency=str(item["price_currency"]),
+                cloud_url=cloud_url_str,
+                cloud_passcode=str(item["cloud_passcode"]),
+                archive_password=str(item["archive_password"]),
+                download_status=str(item["download_status"]),
+                local_folder=str(item["local_folder"]),
+                watch_status=str(item["watch_status"]),
+                subtitle_type=str(item["subtitle_type"]),
+                has_assets=bool(item["has_assets"]),
             ),
             created_at=item["created_at"],  # type: ignore[arg-type]
             updated_at=item["updated_at"],  # type: ignore[arg-type]

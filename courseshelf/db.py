@@ -7,8 +7,21 @@ from pathlib import Path
 import sqlite3
 from typing import Callable
 
-from courseshelf.models import Course, CourseInput, SortOrder, TagCount
-from courseshelf.url_parser import normalize_url_for_compare
+from courseshelf.models import (
+    CURRENCY_PREFIXES,
+    Course,
+    CourseInput,
+    DownloadStatus,
+    SortOrder,
+    TagCount,
+    WatchStatus,
+    format_price,
+    normalize_currency,
+    normalize_download_status,
+    normalize_subtitle_type,
+    normalize_watch_status,
+)
+from courseshelf.url_parser import normalize_cloud_url_for_compare, normalize_url_for_compare
 
 MigrationFunc = Callable[[sqlite3.Connection], None]
 
@@ -78,8 +91,32 @@ def _migration_001_initial(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migration_002_buyer_fields(conn: sqlite3.Connection) -> None:
+    """v2 資料庫升級：新增購買價格、雲端連結／提取碼／解壓密碼、下載與觀看狀態、本機資料夾與屬性欄位。"""
+    conn.executescript(
+        """
+        ALTER TABLE courses ADD COLUMN price_amount REAL DEFAULT NULL;
+        ALTER TABLE courses ADD COLUMN price_currency TEXT NOT NULL DEFAULT 'TWD';
+        ALTER TABLE courses ADD COLUMN cloud_url TEXT NOT NULL DEFAULT '';
+        ALTER TABLE courses ADD COLUMN normalized_cloud_url TEXT NOT NULL DEFAULT '';
+        ALTER TABLE courses ADD COLUMN cloud_passcode TEXT NOT NULL DEFAULT '';
+        ALTER TABLE courses ADD COLUMN archive_password TEXT NOT NULL DEFAULT '';
+        ALTER TABLE courses ADD COLUMN download_status TEXT NOT NULL DEFAULT 'not_downloaded';
+        ALTER TABLE courses ADD COLUMN local_folder TEXT NOT NULL DEFAULT '';
+        ALTER TABLE courses ADD COLUMN watch_status TEXT NOT NULL DEFAULT 'unwatched';
+        ALTER TABLE courses ADD COLUMN subtitle_type TEXT NOT NULL DEFAULT '';
+        ALTER TABLE courses ADD COLUMN has_assets INTEGER NOT NULL DEFAULT 0;
+
+        CREATE INDEX IF NOT EXISTS idx_courses_normalized_cloud_url ON courses(normalized_cloud_url);
+        CREATE INDEX IF NOT EXISTS idx_courses_download_status ON courses(download_status);
+        CREATE INDEX IF NOT EXISTS idx_courses_watch_status ON courses(watch_status);
+        """
+    )
+
+
 MIGRATIONS: list[tuple[int, str, MigrationFunc]] = [
     (1, "Initial schema with courses, tags, and course_tags", _migration_001_initial),
+    (2, "Add price, cloud download, local folder, and watch/attribute fields", _migration_002_buyer_fields),
 ]
 
 CURRENT_SCHEMA_VERSION: int = MIGRATIONS[-1][0]
@@ -168,6 +205,22 @@ class CourseDatabase:
         image_filename = data.image_filename.strip()
         tags = normalize_tag_list(data.tags)
 
+        price_amount = (
+            max(0.0, round(float(data.price_amount), 2))
+            if data.price_amount is not None
+            else None
+        )
+        price_currency = normalize_currency(data.price_currency)
+        cloud_url = data.cloud_url.strip()
+        normalized_cloud_url = normalize_cloud_url_for_compare(cloud_url)
+        cloud_passcode = data.cloud_passcode.strip()
+        archive_password = data.archive_password.strip()
+        download_status = normalize_download_status(data.download_status)
+        local_folder = data.local_folder.strip()
+        watch_status = normalize_watch_status(data.watch_status)
+        subtitle_type = normalize_subtitle_type(data.subtitle_type)
+        has_assets = 1 if data.has_assets else 0
+
         now = utc_now_iso()
         c_at = created_at or now
         u_at = updated_at or c_at
@@ -176,10 +229,32 @@ class CourseDatabase:
             cur = self._conn.execute(
                 """
                 INSERT INTO courses (
-                    title, instructor, url, normalized_url, notes, image_filename, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    title, instructor, url, normalized_url, notes, image_filename, created_at, updated_at,
+                    price_amount, price_currency, cloud_url, normalized_cloud_url, cloud_passcode,
+                    archive_password, download_status, local_folder, watch_status, subtitle_type, has_assets
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (title, instructor, url, normalized_url, notes, image_filename, c_at, u_at),
+                (
+                    title,
+                    instructor,
+                    url,
+                    normalized_url,
+                    notes,
+                    image_filename,
+                    c_at,
+                    u_at,
+                    price_amount,
+                    price_currency,
+                    cloud_url,
+                    normalized_cloud_url,
+                    cloud_passcode,
+                    archive_password,
+                    download_status,
+                    local_folder,
+                    watch_status,
+                    subtitle_type,
+                    has_assets,
+                ),
             )
             course_id = int(cur.lastrowid)
             self._set_course_tags(course_id, tags)
@@ -203,6 +278,21 @@ class CourseDatabase:
         notes = data.notes.strip()
         image_filename = data.image_filename.strip()
         tags = normalize_tag_list(data.tags)
+        price_amount = (
+            max(0.0, round(float(data.price_amount), 2))
+            if data.price_amount is not None
+            else None
+        )
+        price_currency = normalize_currency(data.price_currency)
+        cloud_url = data.cloud_url.strip()
+        normalized_cloud_url = normalize_cloud_url_for_compare(cloud_url)
+        cloud_passcode = data.cloud_passcode.strip()
+        archive_password = data.archive_password.strip()
+        download_status = normalize_download_status(data.download_status)
+        local_folder = data.local_folder.strip()
+        watch_status = normalize_watch_status(data.watch_status)
+        subtitle_type = normalize_subtitle_type(data.subtitle_type)
+        has_assets = 1 if data.has_assets else 0
         u_at = utc_now_iso()
 
         with self._conn:
@@ -215,10 +305,41 @@ class CourseDatabase:
                     normalized_url = ?,
                     notes = ?,
                     image_filename = ?,
-                    updated_at = ?
+                    updated_at = ?,
+                    price_amount = ?,
+                    price_currency = ?,
+                    cloud_url = ?,
+                    normalized_cloud_url = ?,
+                    cloud_passcode = ?,
+                    archive_password = ?,
+                    download_status = ?,
+                    local_folder = ?,
+                    watch_status = ?,
+                    subtitle_type = ?,
+                    has_assets = ?
                 WHERE id = ?
                 """,
-                (title, instructor, url, normalized_url, notes, image_filename, u_at, course_id),
+                (
+                    title,
+                    instructor,
+                    url,
+                    normalized_url,
+                    notes,
+                    image_filename,
+                    u_at,
+                    price_amount,
+                    price_currency,
+                    cloud_url,
+                    normalized_cloud_url,
+                    cloud_passcode,
+                    archive_password,
+                    download_status,
+                    local_folder,
+                    watch_status,
+                    subtitle_type,
+                    has_assets,
+                    course_id,
+                ),
             )
             self._set_course_tags(course_id, tags)
             self._prune_unused_tags()
@@ -284,6 +405,42 @@ class CourseDatabase:
         tags_map = self._fetch_tags_for_courses(ids)
         return [self._row_to_course(r, tags_map.get(int(r["id"]), [])) for r in rows]
 
+    def find_duplicates_by_cloud_url(
+        self,
+        cloud_url: str,
+        *,
+        exclude_course_id: int | None = None,
+    ) -> list[Course]:
+        """依標準化雲端下載連結（百度網盤／Google 雲端等）尋找重複課程。"""
+        normalized = normalize_cloud_url_for_compare(cloud_url)
+        if not normalized:
+            return []
+
+        if exclude_course_id is not None:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM courses
+                WHERE (normalized_cloud_url = ? OR normalized_url = ?) AND id != ?
+                ORDER BY id ASC
+                """,
+                (normalized, normalized, exclude_course_id),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM courses
+                WHERE normalized_cloud_url = ? OR normalized_url = ?
+                ORDER BY id ASC
+                """,
+                (normalized, normalized),
+            ).fetchall()
+
+        if not rows:
+            return []
+        ids = [int(r["id"]) for r in rows]
+        tags_map = self._fetch_tags_for_courses(ids)
+        return [self._row_to_course(r, tags_map.get(int(r["id"]), [])) for r in rows]
+
     def list_courses(
         self,
         *,
@@ -291,8 +448,12 @@ class CourseDatabase:
         selected_tags: list[str] | None = None,
         tag_match_all: bool = False,
         sort_order: SortOrder = SortOrder.RECENT,
+        download_status: str | None = None,
+        watch_status: str | None = None,
+        subtitle_filter: str | None = None,
+        has_assets_only: bool = False,
     ) -> list[Course]:
-        """依搜尋關鍵字、多選標籤與排序方式查詢課程清單。
+        """依搜尋關鍵字、多選標籤、下載／觀看／字幕／素材條件與排序方式查詢課程清單。
 
         預設多選標籤採聯集（點選多個分類標籤時顯示符合任一所選標籤的課程），
         亦可傳入 tag_match_all=True 改為交集篩選。
@@ -310,6 +471,8 @@ class CourseDatabase:
                     OR c.instructor LIKE ?
                     OR c.notes LIKE ?
                     OR c.url LIKE ?
+                    OR c.cloud_url LIKE ?
+                    OR c.local_folder LIKE ?
                     OR EXISTS (
                         SELECT 1
                         FROM course_tags ct_s
@@ -319,7 +482,35 @@ class CourseDatabase:
                 )
                 """
             )
-            params.extend([like_pattern, like_pattern, like_pattern, like_pattern, like_pattern])
+            params.extend(
+                [
+                    like_pattern,
+                    like_pattern,
+                    like_pattern,
+                    like_pattern,
+                    like_pattern,
+                    like_pattern,
+                    like_pattern,
+                ]
+            )
+
+        if download_status and download_status != "all":
+            where_clauses.append("c.download_status = ?")
+            params.append(download_status)
+
+        if watch_status and watch_status != "all":
+            where_clauses.append("c.watch_status = ?")
+            params.append(watch_status)
+
+        if subtitle_filter and subtitle_filter != "all":
+            if subtitle_filter == "any_zh":
+                where_clauses.append("c.subtitle_type IN ('zh_tw', 'zh_cn', 'machine_zh')")
+            else:
+                where_clauses.append("c.subtitle_type = ?")
+                params.append(subtitle_filter)
+
+        if has_assets_only:
+            where_clauses.append("c.has_assets = 1")
 
         active_tags = normalize_tag_list(selected_tags or [])
         if active_tags:
@@ -365,6 +556,20 @@ class CourseDatabase:
             """
         elif sort_order == SortOrder.TITLE:
             order_sql = "ORDER BY c.title COLLATE NOCASE ASC, c.id DESC"
+        elif sort_order == SortOrder.PRICE_DESC:
+            order_sql = """
+                ORDER BY
+                    CASE WHEN c.price_amount IS NULL THEN 1 ELSE 0 END ASC,
+                    c.price_amount DESC,
+                    c.id DESC
+            """
+        elif sort_order == SortOrder.PRICE_ASC:
+            order_sql = """
+                ORDER BY
+                    CASE WHEN c.price_amount IS NULL THEN 1 ELSE 0 END ASC,
+                    c.price_amount ASC,
+                    c.id DESC
+            """
         else:
             order_sql = "ORDER BY c.created_at DESC, c.id DESC"
 
@@ -470,6 +675,8 @@ class CourseDatabase:
 
     @staticmethod
     def _row_to_course(row: sqlite3.Row, tags: list[str]) -> Course:
+        keys = set(row.keys())
+        raw_price = row["price_amount"] if "price_amount" in keys else None
         return Course(
             id=int(row["id"]),
             title=str(row["title"]),
@@ -480,4 +687,54 @@ class CourseDatabase:
             image_filename=str(row["image_filename"]),
             created_at=str(row["created_at"]),
             updated_at=str(row["updated_at"]),
+            price_amount=float(raw_price) if raw_price is not None else None,
+            price_currency=str(row["price_currency"]) if "price_currency" in keys else "TWD",
+            cloud_url=str(row["cloud_url"]) if "cloud_url" in keys else "",
+            cloud_passcode=str(row["cloud_passcode"]) if "cloud_passcode" in keys else "",
+            archive_password=str(row["archive_password"]) if "archive_password" in keys else "",
+            download_status=(
+                str(row["download_status"])
+                if "download_status" in keys
+                else DownloadStatus.NOT_DOWNLOADED.value
+            ),
+            local_folder=str(row["local_folder"]) if "local_folder" in keys else "",
+            watch_status=(
+                str(row["watch_status"])
+                if "watch_status" in keys
+                else WatchStatus.UNWATCHED.value
+            ),
+            subtitle_type=str(row["subtitle_type"]) if "subtitle_type" in keys else "",
+            has_assets=bool(row["has_assets"]) if "has_assets" in keys else False,
         )
+
+
+def summarize_courses(courses: list[Course]) -> dict[str, object]:
+    """統計指定課程清單的已下載數、已看完數與各幣別累計花費。"""
+    downloaded_count = 0
+    completed_count = 0
+    spending: dict[str, float] = {}
+
+    for c in courses:
+        if c.download_status in (DownloadStatus.DOWNLOADED.value, DownloadStatus.ARCHIVED.value):
+            downloaded_count += 1
+        if c.watch_status == WatchStatus.COMPLETED.value:
+            completed_count += 1
+        if c.price_amount is not None and c.price_amount > 0:
+            code = normalize_currency(c.price_currency)
+            spending[code] = round(spending.get(code, 0.0) + float(c.price_amount), 2)
+
+    return {
+        "downloaded_count": downloaded_count,
+        "completed_count": completed_count,
+        "spending_by_currency": spending,
+    }
+
+
+def format_spending_summary(spending: dict[str, float]) -> str:
+    """依固定幣別順序將累計花費格式化為精簡字串（例如：NT$ 12,800 · CN¥ 599）。"""
+    parts: list[str] = []
+    for code in CURRENCY_PREFIXES:
+        total = spending.get(code, 0.0)
+        if total > 0:
+            parts.append(format_price(total, code))
+    return " · ".join(parts)

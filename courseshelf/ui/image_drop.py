@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QDragEnterEvent,
@@ -157,13 +157,16 @@ class _ImagePreviewCanvas(QWidget):
 
 
 class ImagePickerWidget(QWidget):
-    """封裝圖片選取、拖放與剪貼簿貼上，並支援在按下「儲存」時才正式寫入與清除舊檔。"""
+    """封裝圖片選取、拖放、剪貼簿貼上與網頁截圖請求，並支援按下「儲存」時才正式寫入與清除舊檔。"""
+
+    screenshot_requested = Signal()
 
     def __init__(
         self,
         image_store: ImageStore,
         *,
         existing_filename: str = "",
+        enable_web_screenshot: bool = False,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -188,19 +191,29 @@ class ImagePickerWidget(QWidget):
 
         self.btn_choose = QPushButton(S.img_btn_choose, self)
         self.btn_paste = QPushButton(S.img_btn_paste, self)
+        self.btn_screenshot = QPushButton(S.img_btn_web_screenshot, self)
         self.btn_remove = QPushButton(S.img_btn_remove, self)
 
         self.btn_choose.clicked.connect(self.choose_file_dialog)
         self.btn_paste.clicked.connect(self.paste_from_clipboard)
+        self.btn_screenshot.clicked.connect(self.screenshot_requested.emit)
         self.btn_remove.clicked.connect(self.clear_image)
 
         btn_row.addWidget(self.btn_choose)
         btn_row.addWidget(self.btn_paste)
+        btn_row.addWidget(self.btn_screenshot)
         btn_row.addWidget(self.btn_remove)
         btn_row.addStretch(1)
         layout.addLayout(btn_row)
 
+        if not enable_web_screenshot:
+            self.btn_screenshot.hide()
+
         self._refresh_initial_preview()
+
+    def set_screenshot_busy(self, busy: bool) -> None:
+        self.btn_screenshot.setEnabled(not busy)
+        self.btn_screenshot.setText(S.form_btn_fetch_web_busy if busy else S.img_btn_web_screenshot)
 
     def set_placeholder_context(self, instructor: str, title: str) -> None:
         self._canvas.set_placeholder_context(instructor, title)

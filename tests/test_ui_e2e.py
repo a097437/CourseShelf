@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import QSize, QTimer, Qt
+from PySide6.QtCore import QEventLoop, QSize, QTimer, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QImage
 from PySide6.QtWidgets import QApplication
 
@@ -13,7 +13,16 @@ from courseshelf.backup import export_backup_zip, import_backup_zip
 from courseshelf.db import CourseDatabase
 from courseshelf.i18n import S
 from courseshelf.image_store import ImageStore
-from courseshelf.models import CourseInput, SortOrder, ThemeMode, ViewMode
+from courseshelf.models import (
+    CourseInput,
+    DownloadStatus,
+    SortOrder,
+    SubtitleType,
+    ThemeMode,
+    ViewMode,
+    WatchStatus,
+    WebPageMetadata,
+)
 from courseshelf.paths import DataPaths
 from courseshelf.settings_store import SettingsStore
 from courseshelf.ui.course_detail_dialog import CourseDetailDialog
@@ -300,4 +309,120 @@ def test_quick_paste_url_and_image_and_geometry_persistence(
             assert win_reopened.minimumHeight() <= win_reopened.height() <= saved_size.height()
     assert win_reopened.btn_view_list.isChecked() is True
     win_reopened.close()
+
+
+def test_v1_1_web_autofetch_baidu_share_price_and_filters(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    """測試 v1.1.0 網頁自動辨識回填、百度分享文自動拆解、價格統計、快速篩選與詳細頁操作。"""
+    import io
+
+    base_dir = tmp_path / "app_v1_1"
+    win = _create_main_window(qapp, base_dir)
+    win.show()
+    qapp.processEvents()
+
+    buf = io.BytesIO()
+    Image.new("RGB", (320, 180), color=(30, 110, 180)).save(buf, format="PNG")
+    fake_cover_bytes = buf.getvalue()
+
+    def _mock_fetcher(url: str, *, force_screenshot: bool = False) -> WebPageMetadata:
+        return WebPageMetadata(
+            url=url,
+            title="背景光影概念設計完整班",
+            instructor="林語晴",
+            image_bytes=fake_cover_bytes,
+            image_source="screenshot" if force_screenshot else "og_image",
+            price_amount=3480.0,
+            price_currency="TWD",
+        )
+
+    # 1. 測試表單自動辨識網頁標題、繪師、價格與封面，以及貼上百度分享文自動拆解提取碼與解壓密碼
+    dlg = CourseFormDialog(
+        win.db,
+        win.image_store,
+        initial_url="https://academy.example.com/courses/bg-lighting",
+        web_fetcher_fn=_mock_fetcher,
+        auto_fetch_web=True,
+        parent=win,
+    )
+    dlg.show()
+    # 等待背景 _WebFetchThread 完成並回填主執行緒欄位
+    for _ in range(40):
+        qapp.processEvents()
+        if dlg.title_edit.text() == "背景光影概念設計完整班" and dlg.image_picker.has_image():
+            break
+        loop = QEventLoop()
+        QTimer.singleShot(25, loop.quit)
+        loop.exec()
+
+    assert dlg.title_edit.text() == "背景光影概念設計完整班"
+    assert dlg.instructor_edit.text() == "林語晴"
+    assert dlg.price_edit.text() == "3480"
+    assert dlg.image_picker.has_image() is True
+
+    # 貼上百度分享整段文字 -> 自動拆出乾淨連結、提取碼與解壓密碼
+    dlg.cloud_url_edit.setText(
+        "链接：https://pan.baidu.com/s/1TestCourse888?pwd=q9w8 提取码：q9w8 解压密码：art2026"
+    )
+    qapp.processEvents()
+    assert dlg.cloud_url_edit.text() == "https://pan.baidu.com/s/1TestCourse888?pwd=q9w8"
+    assert dlg.cloud_passcode_edit.text() == "q9w8"
+    assert dlg.archive_password_edit.text() == "art2026"
+
+    local_dir = tmp_path / "downloaded_course"
+    local_dir.mkdir()
+    dlg.local_folder_edit.setText(str(local_dir))
+    dlg._select_combo_data(dlg.download_status_combo, DownloadStatus.DOWNLOADED.value)
+    dlg._select_combo_data(dlg.watch_status_combo, WatchStatus.WATCHING.value)
+    dlg._select_combo_data(dlg.subtitle_combo, SubtitleType.ZH_TW.value)
+    dlg.chk_has_assets.setChecked(True)
+
+    dlg.btn_save.click()
+    assert dlg.result_input is not None
+    saved = win.db.add_course(dlg.result_input)
+    assert saved.price_amount == 3480.0
+    assert saved.cloud_passcode == "q9w8"
+    assert saved.archive_password == "art2026"
+    assert saved.has_assets is True
+
+    # 2. 再加一門未下載的人民幣課程，測試篩選列與狀態列花費統計
+    win.db.add_course(
+        CourseInput(
+            title="角色線稿進修",
+            instructor="佐藤",
+            price_amount=299,
+            price_currency="CNY",
+            download_status=DownloadStatus.NOT_DOWNLOADED.value,
+            watch_status=WatchStatus.UNWATCHED.value,
+        )
+    )
+    win.refresh_all()
+    qapp.processEvents()
+
+    assert "NT$ 3,480" in win.status_count_label.text()
+    assert "CN¥ 299" in win.status_count_label.text()
+    assert "已下載 1 門" in win.status_count_label.text()
+
+    # 切換下載狀態篩選為「已下載」
+    dl_idx = win.download_filter_combo.findData(DownloadStatus.DOWNLOADED.value)
+    win.download_filter_combo.setCurrentIndex(dl_idx)
+    qapp.processEvents()
+    assert win.course_model.rowCount() == 1
+    assert win.course_model.courses[0].id == saved.id
+
+    # 清除所有篩選應還原 2 門課
+    win.clear_all_filters()
+    qapp.processEvents()
+    assert win.course_model.rowCount() == 2
+
+    # 3. 驗證詳細頁顯示雲端與密碼複製按鈕
+    detail = CourseDetailDialog(saved, win.image_store, parent=win)
+    assert hasattr(detail, "btn_open_cloud")
+    assert hasattr(detail, "btn_copy_passcode")
+    assert hasattr(detail, "btn_copy_archive_pwd")
+    assert hasattr(detail, "btn_open_folder")
+    detail.close()
+    win.close()
 

@@ -16,10 +16,18 @@ from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
 from courseshelf.i18n import S
 from courseshelf.image_store import get_placeholder_info
-from courseshelf.models import Course, ViewMode
+from courseshelf.models import (
+    Course,
+    DownloadStatus,
+    SubtitleType,
+    ViewMode,
+    WatchStatus,
+    format_price,
+)
 from courseshelf.ui.course_model import COURSE_ROLE, SITE_LABEL_ROLE
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
+from courseshelf.url_parser import detect_cloud_provider_label
 
 
 def _wrap_two_lines(text: str, fm: QFontMetrics, max_width: int) -> tuple[str, str]:
@@ -61,10 +69,10 @@ class CourseItemDelegate(QStyledItemDelegate):
     """在 QListView 中高效繪製「卡片檢視」與「清單檢視」。"""
 
     CARD_OUTER_WIDTH = 284
-    CARD_OUTER_HEIGHT = 336
+    CARD_OUTER_HEIGHT = 350
     CARD_MARGIN = 8
 
-    LIST_ROW_HEIGHT = 112
+    LIST_ROW_HEIGHT = 118
     LIST_MARGIN_X = 10
     LIST_MARGIN_Y = 5
 
@@ -167,6 +175,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         painter.save()
         painter.setClipPath(card_path)
         self._paint_thumbnail_or_placeholder(painter, thumb_rect, course, font_pt=24)
+        self._paint_thumbnail_overlays(painter, thumb_rect, course, show_price=True)
         painter.restore()
 
         # 縮圖下方分隔細線與卡片外框
@@ -237,8 +246,16 @@ class CourseItemDelegate(QStyledItemDelegate):
         )
         cur_y += title_fm.height() + 8
 
-        # 3. 標籤膠囊列
-        cur_y = self._paint_tag_pills(painter, base_font, course.tags, content_left, cur_y, content_width)
+        # 3. 屬性微標籤與分類標籤膠囊列
+        cur_y = self._paint_tag_pills(
+            painter,
+            base_font,
+            course.tags,
+            content_left,
+            cur_y,
+            content_width,
+            attr_badges=self._build_attr_badges(course),
+        )
         cur_y += 6
 
         # 4. 筆記前兩行
@@ -327,6 +344,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         painter.save()
         painter.setClipPath(thumb_clip)
         self._paint_thumbnail_or_placeholder(painter, thumb_rect, course, font_pt=16)
+        self._paint_thumbnail_overlays(painter, thumb_rect, course, show_price=False)
         painter.restore()
 
         painter.setPen(QPen(border_color, border_width))
@@ -347,7 +365,13 @@ class CourseItemDelegate(QStyledItemDelegate):
         meta_fm = QFontMetrics(meta_font)
 
         instructor_str = course.instructor.strip() or S.card_no_instructor
-        right_meta = f"{instructor_str}  ·  {site_label}" if site_label else instructor_str
+        price_str = format_price(course.price_amount, course.price_currency)
+        meta_pieces = [instructor_str]
+        if site_label:
+            meta_pieces.append(site_label)
+        if price_str:
+            meta_pieces.append(price_str)
+        right_meta = "  ·  ".join(meta_pieces)
         meta_w = min(meta_fm.horizontalAdvance(right_meta) + 12, text_width // 2)
 
         painter.setFont(meta_font)
@@ -372,8 +396,16 @@ class CourseItemDelegate(QStyledItemDelegate):
         )
         cur_y += title_fm.height() + 6
 
-        # 第二列：標籤膠囊
-        cur_y = self._paint_tag_pills(painter, base_font, course.tags, text_left, cur_y, text_width)
+        # 第二列：屬性微標籤與分類標籤膠囊
+        cur_y = self._paint_tag_pills(
+            painter,
+            base_font,
+            course.tags,
+            text_left,
+            cur_y,
+            text_width,
+            attr_badges=self._build_attr_badges(course),
+        )
         cur_y += 5
 
         # 第三列：筆記前兩行
@@ -451,6 +483,105 @@ class CourseItemDelegate(QStyledItemDelegate):
         painter.setPen(QColor("#FFFFFF"))
         painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
 
+    @staticmethod
+    def _build_attr_badges(course: Course) -> list[str]:
+        badges: list[str] = []
+        sub_short = {
+            SubtitleType.ZH_TW.value: "繁中",
+            SubtitleType.ZH_CN.value: "簡中",
+            SubtitleType.MACHINE_ZH.value: "機翻中字",
+            SubtitleType.FOREIGN.value: "原文字幕",
+            SubtitleType.NONE.value: "無字幕",
+        }
+        if course.subtitle_type in sub_short:
+            badges.append(sub_short[course.subtitle_type])
+        if course.has_assets:
+            badges.append(S.attr_has_assets)
+        if course.cloud_url.strip():
+            provider = detect_cloud_provider_label(course.cloud_url)
+            if provider == "百度網盤":
+                badges.append("百度")
+            elif provider == "Google 雲端":
+                badges.append("GDrive")
+        return badges
+
+    @staticmethod
+    def _draw_overlay_pill(
+        painter: QPainter,
+        rect: QRectF,
+        text: str,
+        bg_color: QColor,
+        fg_color: QColor,
+    ) -> None:
+        path = QPainterPath()
+        path.addRoundedRect(rect, 4.5, 4.5)
+        painter.fillPath(path, bg_color)
+        painter.setPen(fg_color)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+
+    def _paint_thumbnail_overlays(
+        self,
+        painter: QPainter,
+        rect: QRectF,
+        course: Course,
+        *,
+        show_price: bool,
+    ) -> None:
+        badge_font = QFont(painter.font())
+        badge_font.setPointSize(8)
+        badge_font.setBold(True)
+        painter.setFont(badge_font)
+        fm = QFontMetrics(badge_font)
+        pill_h = fm.height() + 5
+        pad = 6.0
+
+        # 左上角：下載／歸檔狀態
+        dl_badge: tuple[str, QColor] | None = None
+        if course.download_status == DownloadStatus.DOWNLOADED.value:
+            dl_badge = (S.dl_downloaded, QColor(20, 118, 86, 215))
+        elif course.download_status == DownloadStatus.ARCHIVED.value:
+            dl_badge = ("已歸檔", QColor(94, 72, 168, 215))
+        elif course.download_status == DownloadStatus.DOWNLOADING.value:
+            dl_badge = (S.dl_downloading, QColor(186, 114, 24, 220))
+
+        if dl_badge is not None:
+            text, bg = dl_badge
+            w = fm.horizontalAdvance(text) + 12
+            pill_rect = QRectF(rect.left() + pad, rect.top() + pad, w, pill_h)
+            self._draw_overlay_pill(painter, pill_rect, text, bg, QColor("#FFFFFF"))
+
+        # 右上角：觀看進度
+        watch_badge: tuple[str, QColor] | None = None
+        if course.watch_status == WatchStatus.COMPLETED.value:
+            watch_badge = (f"✓ {S.watch_completed}", QColor(26, 134, 82, 220))
+        elif course.watch_status == WatchStatus.WATCHING.value:
+            watch_badge = (S.watch_watching, QColor(42, 102, 218, 220))
+
+        if watch_badge is not None:
+            text, bg = watch_badge
+            w = fm.horizontalAdvance(text) + 12
+            pill_rect = QRectF(rect.right() - pad - w, rect.top() + pad, w, pill_h)
+            self._draw_overlay_pill(painter, pill_rect, text, bg, QColor("#FFFFFF"))
+
+        # 右下角：購買價格（卡片檢視顯示）
+        if show_price:
+            price_str = format_price(course.price_amount, course.price_currency)
+            if price_str:
+                w = fm.horizontalAdvance(price_str) + 12
+                pill_rect = QRectF(
+                    rect.right() - pad - w,
+                    rect.bottom() - pad - pill_h,
+                    w,
+                    pill_h,
+                )
+                self._draw_overlay_pill(
+                    painter,
+                    pill_rect,
+                    price_str,
+                    QColor(18, 22, 32, 210),
+                    QColor("#FFD873"),
+                )
+
     def _paint_tag_pills(
         self,
         painter: QPainter,
@@ -459,6 +590,8 @@ class CourseItemDelegate(QStyledItemDelegate):
         left: int,
         top: int,
         max_width: int,
+        *,
+        attr_badges: list[str] | None = None,
     ) -> int:
         tag_font = QFont(base_font)
         tag_font.setPointSize(8)
@@ -466,19 +599,20 @@ class CourseItemDelegate(QStyledItemDelegate):
         fm = QFontMetrics(tag_font)
         pill_h = fm.height() + 5
 
-        if not tags:
+        items: list[tuple[str, bool]] = [(b, True) for b in (attr_badges or [])] + [
+            (f"#{t}", False) for t in tags
+        ]
+        if not items:
             return top + pill_h
 
         c = self._colors
         x = left
         right_edge = left + max_width
 
-        for idx, tag in enumerate(tags):
-            remaining = len(tags) - idx
-            pill_text = f"#{tag}"
+        for idx, (pill_text, is_attr) in enumerate(items):
+            remaining = len(items) - idx
             pill_w = min(fm.horizontalAdvance(pill_text) + 14, max_width)
 
-            # 若剩餘空間放不下當前標籤，顯示 +N 膠囊
             overflow_reserve = 34 if remaining > 1 else 0
             if x > left and x + pill_w + overflow_reserve > right_edge:
                 more_text = f"+{remaining}"
@@ -496,8 +630,8 @@ class CourseItemDelegate(QStyledItemDelegate):
             pill_rect = QRectF(x, top, draw_w, pill_h)
             pill_path = QPainterPath()
             pill_path.addRoundedRect(pill_rect, 4.5, 4.5)
-            painter.fillPath(pill_path, QColor(c.tag_bg))
-            painter.setPen(QColor(c.tag_fg))
+            painter.fillPath(pill_path, QColor(c.site_bg if is_attr else c.tag_bg))
+            painter.setPen(QColor(c.site_fg if is_attr else c.tag_fg))
             elided = fm.elidedText(pill_text, Qt.TextElideMode.ElideRight, max(10, int(draw_w - 10)))
             painter.drawText(pill_rect, Qt.AlignmentFlag.AlignCenter, elided)
             x += int(draw_w) + 5

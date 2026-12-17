@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import sys
 
 import pytest
+
+# 避免一般介面測試在背景發送真實網路請求或啟動無頭瀏覽器
+os.environ.setdefault("COURSESHELF_DISABLE_AUTO_WEB_FETCH", "1")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:

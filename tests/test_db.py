@@ -7,8 +7,21 @@ import sqlite3
 
 import pytest
 
-from courseshelf.db import CURRENT_SCHEMA_VERSION, MIGRATIONS, CourseDatabase
-from courseshelf.models import CourseInput, SortOrder
+from courseshelf.db import (
+    CURRENT_SCHEMA_VERSION,
+    MIGRATIONS,
+    CourseDatabase,
+    format_spending_summary,
+    summarize_courses,
+)
+from courseshelf.models import (
+    CourseInput,
+    CurrencyCode,
+    DownloadStatus,
+    SortOrder,
+    SubtitleType,
+    WatchStatus,
+)
 
 
 def test_schema_version_and_forward_migration(tmp_path: Path) -> None:
@@ -18,22 +31,53 @@ def test_schema_version_and_forward_migration(tmp_path: Path) -> None:
     created = db1.add_course(CourseInput(title="遷移測試課程", instructor="王老師"))
     db1.close()
 
-    # 模擬未來新增 v2 欄位遷移，確認遷移機制可無損升級既有資料庫
-    def _migrate_v2(conn: sqlite3.Connection) -> None:
+    # 模擬未來新增下一版欄位遷移，確認遷移機制可無損升級既有資料庫
+    next_ver = CURRENT_SCHEMA_VERSION + 1
+
+    def _migrate_next(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE courses ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;")
 
     extended_migrations = list(MIGRATIONS) + [
-        (2, "Add rating column to courses", _migrate_v2),
+        (next_ver, "Add rating column to courses", _migrate_next),
     ]
     db2 = CourseDatabase(db_file, migrations=extended_migrations)
-    assert db2.get_schema_version() == 2
+    assert db2.get_schema_version() == next_ver
     history = db2.list_migration_history()
-    assert [h["version"] for h in history] == [1, 2]
+    assert [h["version"] for h in history] == list(range(1, next_ver + 1))
 
     loaded = db2.get_course(created.id)
     assert loaded is not None
     assert loaded.title == "遷移測試課程"
     db2.close()
+
+
+def test_v1_to_v2_migration_preserves_courses_and_sets_defaults(tmp_path: Path) -> None:
+    db_file = tmp_path / "v1_upgrade.db"
+    v1_only = [MIGRATIONS[0]]
+    db_v1 = CourseDatabase(db_file, migrations=v1_only)
+    assert db_v1.get_schema_version() == 1
+    with db_v1._conn:
+        db_v1._conn.execute(
+            """
+            INSERT INTO courses (title, instructor, url, normalized_url, notes, image_filename, created_at, updated_at)
+            VALUES ('舊版課程', '林老師', 'https://example.com/old', 'https://example.com/old', '舊筆記', '', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')
+            """
+        )
+    db_v1.close()
+
+    # 使用現行完整遷移開啟舊資料庫，驗證自動升版至 v2 且舊資料無損
+    db_v2 = CourseDatabase(db_file)
+    assert db_v2.get_schema_version() == CURRENT_SCHEMA_VERSION
+    courses = db_v2.list_courses()
+    assert len(courses) == 1
+    c = courses[0]
+    assert c.title == "舊版課程"
+    assert c.price_amount is None
+    assert c.price_currency == CurrencyCode.TWD.value
+    assert c.download_status == DownloadStatus.NOT_DOWNLOADED.value
+    assert c.watch_status == WatchStatus.UNWATCHED.value
+    assert c.has_assets is False
+    db_v2.close()
 
 
 def test_crud_and_tag_cleanup(db: CourseDatabase) -> None:
@@ -172,3 +216,75 @@ def test_search_filter_and_sort(db: CourseDatabase) -> None:
     # 5. 多選標籤篩選
     filtered = db.list_courses(selected_tags=["色彩", "雕刻"], sort_order=SortOrder.INSTRUCTOR_AZ)
     assert [c.instructor for c in filtered] == ["Alice", "Bob"]
+
+
+def test_price_sort_spending_summary_and_buyer_filters(db: CourseDatabase) -> None:
+    c1 = db.add_course(
+        CourseInput(
+            title="昂貴插畫課",
+            instructor="Kanda",
+            url="https://coloso.global/products/illustrator-kanda-us",
+            price_amount=3600,
+            price_currency="TWD",
+            cloud_url="https://pan.baidu.com/s/1AbCdEfG?pwd=1234",
+            cloud_passcode="1234",
+            archive_password="zippw",
+            download_status=DownloadStatus.DOWNLOADED.value,
+            local_folder=r"D:\Courses\Kanda",
+            watch_status=WatchStatus.WATCHING.value,
+            subtitle_type=SubtitleType.ZH_TW.value,
+            has_assets=True,
+        )
+    )
+    c2 = db.add_course(
+        CourseInput(
+            title="平價速寫課",
+            instructor="Mogoon",
+            price_amount=299,
+            price_currency="CNY",
+            cloud_url="https://drive.google.com/drive/folders/1FolderXYZ?usp=sharing",
+            download_status=DownloadStatus.ARCHIVED.value,
+            watch_status=WatchStatus.COMPLETED.value,
+            subtitle_type=SubtitleType.MACHINE_ZH.value,
+            has_assets=False,
+        )
+    )
+    c3 = db.add_course(
+        CourseInput(
+            title="未填價錢課",
+            instructor="Tanaka",
+            price_amount=None,
+            download_status=DownloadStatus.NOT_DOWNLOADED.value,
+            watch_status=WatchStatus.UNWATCHED.value,
+            subtitle_type=SubtitleType.NONE.value,
+            has_assets=False,
+        )
+    )
+
+    # 價格高→低與低→高（未填價格一律排最後）
+    desc_list = db.list_courses(sort_order=SortOrder.PRICE_DESC)
+    assert [c.id for c in desc_list] == [c1.id, c2.id, c3.id]
+
+    asc_list = db.list_courses(sort_order=SortOrder.PRICE_ASC)
+    assert [c.id for c in asc_list] == [c2.id, c1.id, c3.id]
+
+    # 下載狀態、觀看進度、中文字幕與附素材篩選
+    assert [c.id for c in db.list_courses(download_status=DownloadStatus.ARCHIVED.value)] == [c2.id]
+    assert [c.id for c in db.list_courses(watch_status=WatchStatus.WATCHING.value)] == [c1.id]
+    assert {c.id for c in db.list_courses(subtitle_filter="any_zh")} == {c1.id, c2.id}
+    assert [c.id for c in db.list_courses(has_assets_only=True)] == [c1.id]
+
+    # 本機資料夾亦可被關鍵字搜尋命中
+    assert [c.id for c in db.list_courses(search=r"D:\Courses\Kanda")] == [c1.id]
+
+    # 雲端重複連結偵測（百度 surl= 等價於 /s/1...、Google Drive 忽略 usp=sharing）
+    baidu_dups = db.find_duplicates_by_cloud_url("https://pan.baidu.com/share/init?surl=AbCdEfG")
+    assert [d.id for d in baidu_dups] == [c1.id]
+    gdrive_dups = db.find_duplicates_by_cloud_url("https://drive.google.com/drive/u/0/folders/1FolderXYZ")
+    assert [d.id for d in gdrive_dups] == [c2.id]
+
+    # 花費與已下載統計
+    summary = summarize_courses([c1, c2, c3])
+    assert summary["downloaded_count"] == 2
+    assert summary["completed_count"] == 1
+    assert format_spending_summary(summary["spending_by_currency"]) == "NT$ 3,600 · CN¥ 299"  # type: ignore[arg-type]

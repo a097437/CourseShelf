@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller 打包設定檔（支援 Windows .exe 與 macOS .app，完全排除 WebView/WebEngine）。"""
+"""PyInstaller Windows 打包設定檔（產出純原生 Qt Widgets 執行檔，完全排除 WebView/WebEngine）。"""
 
 from pathlib import Path
 import sys
@@ -7,16 +7,14 @@ import sys
 project_root = Path(SPECPATH)
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
-from courseshelf import __version__ as app_version
 
 assets_src = project_root / "courseshelf" / "assets"
 win_icon = project_root / "assets" / "icon.ico"
 png_icon = project_root / "assets" / "icon.png"
-icns_icon = project_root / "assets" / "icon.icns"
 
 block_cipher = None
 
-# 明確排除任何網頁引擎與非必要大型模組，縮小體積並確保純原生 Qt Widgets
+# 明確排除任何網頁引擎與非必要大型模組，縮小安裝檔體積並確保純原生 Qt Widgets
 EXCLUDED_MODULES = [
     "PySide6.QtWebEngineWidgets",
     "PySide6.QtWebEngineCore",
@@ -60,10 +58,8 @@ a = Analysis(
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
-if sys.platform == "win32" and win_icon.exists():
+if win_icon.exists():
     icon_file = str(win_icon)
-elif sys.platform == "darwin" and icns_icon.exists():
-    icon_file = str(icns_icon)
 elif png_icon.exists():
     icon_file = str(png_icon)
 else:
@@ -98,17 +94,3 @@ coll = COLLECT(
     upx_exclude=[],
     name="CourseShelf",
 )
-
-if sys.platform == "darwin":
-    app = BUNDLE(
-        coll,
-        name="CourseShelf.app",
-        icon=icon_file,
-        bundle_identifier="org.courseshelf.desktop",
-        info_plist={
-            "CFBundleDisplayName": "課程收藏簿",
-            "CFBundleName": "CourseShelf",
-            "CFBundleShortVersionString": app_version,
-            "NSHighResolutionCapable": True,
-        },
-    )

@@ -151,3 +151,87 @@ def test_bundled_sample_backup_is_valid(db: CourseDatabase, image_store: ImageSt
     res = import_backup_zip(db, image_store, sample_zip, mode="merge")
     assert res.imported_count == 3
     assert db.count_courses() == 3
+
+
+def test_v2_fields_roundtrip_and_v1_backward_compat_and_cloud_dedup(tmp_path: Path) -> None:
+    # 1. v2 完整欄位匯出與還原一致
+    src_db = CourseDatabase(tmp_path / "v2_src.db")
+    src_imgs = ImageStore(tmp_path / "v2_src_imgs")
+    src_db.add_course(
+        CourseInput(
+            title="厚塗角色課",
+            instructor="Kanda",
+            url="https://coloso.global/products/illustrator-kanda-us",
+            price_amount=3280,
+            price_currency="TWD",
+            cloud_url="https://pan.baidu.com/s/1BaiduUnique123?pwd=abcd",
+            cloud_passcode="abcd",
+            archive_password="secret",
+            download_status="downloaded",
+            local_folder=r"E:\Courses\Kanda",
+            watch_status="watching",
+            subtitle_type="zh_tw",
+            has_assets=True,
+        )
+    )
+    zip_v2 = tmp_path / "v2.zip"
+    export_backup_zip(src_db, src_imgs, zip_v2)
+    src_db.close()
+
+    dst_db = CourseDatabase(tmp_path / "v2_dst.db")
+    dst_imgs = ImageStore(tmp_path / "v2_dst_imgs")
+    res_replace = import_backup_zip(dst_db, dst_imgs, zip_v2, mode="replace")
+    assert res_replace.imported_count == 1
+    restored = dst_db.list_courses()[0]
+    assert restored.price_amount == 3280.0
+    assert restored.price_currency == "TWD"
+    assert restored.cloud_passcode == "abcd"
+    assert restored.archive_password == "secret"
+    assert restored.download_status == "downloaded"
+    assert restored.local_folder == r"E:\Courses\Kanda"
+    assert restored.watch_status == "watching"
+    assert restored.subtitle_type == "zh_tw"
+    assert restored.has_assets is True
+
+    # 2. 合併模式亦會依相同百度雲端連結略過重複課程（即使官網網址不同）
+    dup_cloud_zip = tmp_path / "dup_cloud.zip"
+    dup_payload = {
+        "format": "courseshelf-backup",
+        "version": 2,
+        "courses": [
+            {
+                "title": "不同官網但相同百度盤連結",
+                "instructor": "Kanda",
+                "url": "",
+                "cloud_url": "https://pan.baidu.com/share/init?surl=BaiduUnique123",
+            }
+        ],
+    }
+    with zipfile.ZipFile(dup_cloud_zip, "w") as zf:
+        zf.writestr("data.json", json.dumps(dup_payload, ensure_ascii=False))
+    res_dup = import_backup_zip(dst_db, dst_imgs, dup_cloud_zip, mode="merge")
+    assert res_dup.imported_count == 0
+    assert res_dup.skipped_count == 1
+
+    # 3. 舊版 v1 備份（無價格／雲端等新欄位）應可向下相容匯入
+    v1_zip = tmp_path / "legacy_v1.zip"
+    v1_payload = {
+        "format": "courseshelf-backup",
+        "version": 1,
+        "courses": [
+            {
+                "title": "舊版 v1 課程",
+                "instructor": "舊講師",
+                "url": "https://example.org/legacy-v1",
+                "tags": ["插畫"],
+                "notes": "舊備份測試",
+                "image_filename": "",
+            }
+        ],
+    }
+    with zipfile.ZipFile(v1_zip, "w") as zf:
+        zf.writestr("data.json", json.dumps(v1_payload, ensure_ascii=False))
+    res_v1 = import_backup_zip(dst_db, dst_imgs, v1_zip, mode="merge")
+    assert res_v1.imported_count == 1
+    assert dst_db.count_courses() == 2
+    dst_db.close()

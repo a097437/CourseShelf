@@ -1,12 +1,18 @@
-"""新增／編輯課程對話框（含 Coloso 網址自動辨識、重複網址提醒、標籤自動完成與圖片拖放）。"""
+"""新增／編輯課程對話框（含網頁自動辨識標題／繪師／封面與 Edge 截圖、價格幣別、百度／Google 雲端與本機資料夾管理）。"""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence, QShortcut
+import os
+from typing import Callable
+
+from PySide6.QtCore import QThread, QTimer, Qt, Signal
+from PySide6.QtGui import QDoubleValidator, QDragEnterEvent, QDropEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
     QCompleter,
     QDialog,
+    QFileDialog,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -15,20 +21,107 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
+    QWidget,
 )
 
 from courseshelf.db import CourseDatabase
 from courseshelf.i18n import S
 from courseshelf.image_store import ImageStore
-from courseshelf.models import Course, CourseInput
+from courseshelf.models import (
+    Course,
+    CourseInput,
+    CurrencyCode,
+    DownloadStatus,
+    SubtitleType,
+    WatchStatus,
+    WebPageMetadata,
+)
 from courseshelf.ui.image_drop import ImagePickerWidget, extract_clipboard_image_bytes
 from courseshelf.ui.tag_input import CommaTagLineEdit
-from courseshelf.url_parser import parse_course_url
+from courseshelf.url_parser import (
+    looks_like_url,
+    parse_cloud_share_text,
+    parse_course_url,
+)
+from courseshelf.web_fetcher import fetch_course_web_info
+
+WebFetcherFn = Callable[..., WebPageMetadata]
+
+# 保留尚未結束的背景抓取執行緒參考，避免對話框提前關閉時觸發 Qt 銷毀執行中 QThread 例外
+_RUNNING_FETCH_THREADS: set["_WebFetchThread"] = set()
+
+
+class _WebFetchThread(QThread):
+    """背景抓取課程網頁標題、繪師與封面／網頁截圖的執行緒。"""
+
+    fetch_completed = Signal(int, bool, object)
+
+    def __init__(
+        self,
+        request_id: int,
+        url: str,
+        *,
+        force_screenshot: bool,
+        fetcher_fn: WebFetcherFn,
+    ) -> None:
+        super().__init__(None)
+        self._request_id = request_id
+        self._url = url
+        self._force_screenshot = force_screenshot
+        self._fetcher_fn = fetcher_fn
+
+    def run(self) -> None:
+        try:
+            meta = self._fetcher_fn(self._url, force_screenshot=self._force_screenshot)
+        except Exception as exc:  # pragma: no cover
+            meta = WebPageMetadata(url=self._url, error_message=str(exc))
+        self.fetch_completed.emit(self._request_id, self._force_screenshot, meta)
+
+
+def download_status_options() -> list[tuple[str, str]]:
+    return [
+        (DownloadStatus.NOT_DOWNLOADED.value, S.dl_not_downloaded),
+        (DownloadStatus.DOWNLOADING.value, S.dl_downloading),
+        (DownloadStatus.DOWNLOADED.value, S.dl_downloaded),
+        (DownloadStatus.ARCHIVED.value, S.dl_archived),
+    ]
+
+
+def watch_status_options() -> list[tuple[str, str]]:
+    return [
+        (WatchStatus.UNWATCHED.value, S.watch_unwatched),
+        (WatchStatus.WATCHING.value, S.watch_watching),
+        (WatchStatus.COMPLETED.value, S.watch_completed),
+    ]
+
+
+def subtitle_type_options() -> list[tuple[str, str]]:
+    return [
+        (SubtitleType.UNSET.value, S.sub_unset),
+        (SubtitleType.ZH_TW.value, S.sub_zh_tw),
+        (SubtitleType.ZH_CN.value, S.sub_zh_cn),
+        (SubtitleType.MACHINE_ZH.value, S.sub_machine_zh),
+        (SubtitleType.FOREIGN.value, S.sub_foreign),
+        (SubtitleType.NONE.value, S.sub_none),
+    ]
+
+
+def currency_options() -> list[tuple[str, str]]:
+    return [
+        (CurrencyCode.TWD.value, "TWD (NT$)"),
+        (CurrencyCode.CNY.value, "CNY (CN¥)"),
+        (CurrencyCode.USD.value, "USD (US$)"),
+        (CurrencyCode.JPY.value, "JPY (JP¥)"),
+        (CurrencyCode.KRW.value, "KRW (₩)"),
+    ]
 
 
 class CourseFormDialog(QDialog):
     """新增或編輯單門課程的對話框。"""
+
+    AUTO_FETCH_DEBOUNCE_MS = 450
 
     def __init__(
         self,
@@ -37,26 +130,53 @@ class CourseFormDialog(QDialog):
         *,
         course: Course | None = None,
         initial_url: str = "",
+        initial_cloud_text: str = "",
         initial_image_bytes: bytes | None = None,
+        web_fetcher_fn: WebFetcherFn | None = None,
+        auto_fetch_web: bool | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._db = db
         self._image_store = image_store
         self._editing_course = course
+        self._web_fetcher_fn: WebFetcherFn = web_fetcher_fn or fetch_course_web_info
+
+        if auto_fetch_web is None:
+            env_disabled = os.environ.get("COURSESHELF_DISABLE_AUTO_WEB_FETCH", "").strip() == "1"
+            self._auto_fetch_enabled = not env_disabled
+        else:
+            self._auto_fetch_enabled = auto_fetch_web
+
         self._last_auto_instructor: str = ""
+        self._last_auto_title: str = ""
+        self._image_is_auto_fetched: bool = False
+        self._last_fetched_url: str = ""
+        self._active_fetch_id: int = 0
+        self._web_status_text: str = ""
+        self._cloud_hint_text: str = ""
+        self._suppress_cloud_signal: bool = False
+        self._closed: bool = False
+
         self._result_input: CourseInput | None = None
         self._deleted_old_image: str = ""
         self._delete_requested: bool = False
 
+        self._auto_fetch_timer = QTimer(self)
+        self._auto_fetch_timer.setSingleShot(True)
+        self._auto_fetch_timer.setInterval(self.AUTO_FETCH_DEBOUNCE_MS)
+        self._auto_fetch_timer.timeout.connect(self._trigger_auto_fetch_for_current_url)
+
         self.setWindowTitle(S.form_edit_title if course is not None else S.form_add_title)
-        self.setMinimumWidth(560)
+        self.setMinimumSize(580, 520)
+        self.resize(660, 720)
         self.setAcceptDrops(True)
 
         self._build_ui()
         self._populate_initial_state(
             course=course,
             initial_url=initial_url,
+            initial_cloud_text=initial_cloud_text,
             initial_image_bytes=initial_image_bytes,
         )
 
@@ -72,33 +192,54 @@ class CourseFormDialog(QDialog):
     def delete_requested(self) -> bool:
         return self._delete_requested
 
+    def done(self, result: int) -> None:
+        self._closed = True
+        self._auto_fetch_timer.stop()
+        super().done(result)
+
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
-        root.setSpacing(12)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(10)
 
-        form = QFormLayout()
+        # 可捲動表單容器，確保在小螢幕下不超出高度
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+
+        form_host = QWidget(scroll)
+        form = QFormLayout(form_host)
+        form.setContentsMargins(4, 4, 8, 4)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         form.setHorizontalSpacing(12)
         form.setVerticalSpacing(10)
 
-        # 1. 網址與自動辨識／重複提醒
+        # 1. 課程網址 ＋ 自動辨識按鈕 ＋ 狀態與重複提醒橫幅
         url_box = QVBoxLayout()
         url_box.setContentsMargins(0, 0, 0, 0)
         url_box.setSpacing(5)
 
-        self.url_edit = QLineEdit(self)
+        url_input_row = QHBoxLayout()
+        url_input_row.setContentsMargins(0, 0, 0, 0)
+        url_input_row.setSpacing(6)
+
+        self.url_edit = QLineEdit(form_host)
         self.url_edit.setPlaceholderText(S.form_url_placeholder)
         self.url_edit.setClearButtonEnabled(True)
-        url_box.addWidget(self.url_edit)
+        url_input_row.addWidget(self.url_edit, stretch=1)
 
-        self.url_info_label = QLabel("", self)
+        self.btn_fetch_web = QPushButton(S.form_btn_fetch_web, form_host)
+        self.btn_fetch_web.clicked.connect(lambda: self.start_web_fetch(force_screenshot=False))
+        url_input_row.addWidget(self.btn_fetch_web)
+        url_box.addLayout(url_input_row)
+
+        self.url_info_label = QLabel("", form_host)
         self.url_info_label.setObjectName("SecondaryLabel")
         self.url_info_label.setWordWrap(True)
         self.url_info_label.hide()
         url_box.addWidget(self.url_info_label)
 
-        self.dup_banner = QFrame(self)
+        self.dup_banner = QFrame(form_host)
         self.dup_banner.setObjectName("WarningBanner")
         dup_layout = QVBoxLayout(self.dup_banner)
         dup_layout.setContentsMargins(10, 8, 10, 8)
@@ -112,8 +253,8 @@ class CourseFormDialog(QDialog):
 
         form.addRow(S.form_url_label, url_box)
 
-        # 2. 講師（附既有講師自動完成）
-        self.instructor_edit = QLineEdit(self)
+        # 2. 繪師／講師（附自動完成）
+        self.instructor_edit = QLineEdit(form_host)
         self.instructor_edit.setPlaceholderText(S.form_instructor_placeholder)
         instructors = self._db.list_all_instructors()
         if instructors:
@@ -124,36 +265,140 @@ class CourseFormDialog(QDialog):
         form.addRow(S.form_instructor_label, self.instructor_edit)
 
         # 3. 課程名稱（必填）
-        self.title_edit = QLineEdit(self)
+        self.title_edit = QLineEdit(form_host)
         self.title_edit.setPlaceholderText(S.form_title_placeholder)
         form.addRow(S.form_title_label, self.title_edit)
 
-        # 4. 分類標籤（逗號分隔 + 自動完成）
-        self.tags_edit = CommaTagLineEdit(self._db.list_all_tag_names(), self)
+        # 4. 購買價格 ＋ 幣別
+        price_row = QHBoxLayout()
+        price_row.setContentsMargins(0, 0, 0, 0)
+        price_row.setSpacing(8)
+
+        self.price_edit = QLineEdit(form_host)
+        self.price_edit.setPlaceholderText(S.form_price_placeholder)
+        price_validator = QDoubleValidator(0.0, 99999999.0, 2, self.price_edit)
+        price_validator.setNotation(QDoubleValidator.Notation.StandardNotation)
+        self.price_edit.setValidator(price_validator)
+        price_row.addWidget(self.price_edit, stretch=1)
+
+        self.currency_combo = QComboBox(form_host)
+        for code, label in currency_options():
+            self.currency_combo.addItem(label, code)
+        price_row.addWidget(self.currency_combo)
+        form.addRow(S.form_price_label, price_row)
+
+        # 5. 分類標籤
+        self.tags_edit = CommaTagLineEdit(self._db.list_all_tag_names(), form_host)
         self.tags_edit.setPlaceholderText(S.form_tags_placeholder)
         form.addRow(S.form_tags_label, self.tags_edit)
 
-        # 5. 筆記
-        self.notes_edit = QPlainTextEdit(self)
+        # 6. 雲端連結（百度網盤／Google Drive 分享文自動拆解）
+        cloud_box = QVBoxLayout()
+        cloud_box.setContentsMargins(0, 0, 0, 0)
+        cloud_box.setSpacing(4)
+
+        self.cloud_url_edit = QLineEdit(form_host)
+        self.cloud_url_edit.setPlaceholderText(S.form_cloud_url_placeholder)
+        self.cloud_url_edit.setClearButtonEnabled(True)
+        cloud_box.addWidget(self.cloud_url_edit)
+
+        self.cloud_info_label = QLabel("", form_host)
+        self.cloud_info_label.setObjectName("SecondaryLabel")
+        self.cloud_info_label.setWordWrap(True)
+        self.cloud_info_label.hide()
+        cloud_box.addWidget(self.cloud_info_label)
+
+        form.addRow(S.form_cloud_url_label, cloud_box)
+
+        # 7. 提取碼 ＋ 解壓縮密碼（並排）
+        pwd_row = QHBoxLayout()
+        pwd_row.setContentsMargins(0, 0, 0, 0)
+        pwd_row.setSpacing(8)
+
+        self.cloud_passcode_edit = QLineEdit(form_host)
+        self.cloud_passcode_edit.setPlaceholderText(S.form_cloud_passcode_placeholder)
+        pwd_row.addWidget(self.cloud_passcode_edit, stretch=1)
+
+        arch_lbl = QLabel(S.form_archive_pwd_label, form_host)
+        arch_lbl.setObjectName("SecondaryLabel")
+        pwd_row.addWidget(arch_lbl)
+
+        self.archive_password_edit = QLineEdit(form_host)
+        self.archive_password_edit.setPlaceholderText(S.form_archive_pwd_placeholder)
+        pwd_row.addWidget(self.archive_password_edit, stretch=2)
+        form.addRow(S.form_cloud_passcode_label, pwd_row)
+
+        # 8. 下載狀態 ＋ 觀看進度（並排）
+        status_row = QHBoxLayout()
+        status_row.setContentsMargins(0, 0, 0, 0)
+        status_row.setSpacing(8)
+
+        self.download_status_combo = QComboBox(form_host)
+        for val, label in download_status_options():
+            self.download_status_combo.addItem(label, val)
+        status_row.addWidget(self.download_status_combo, stretch=1)
+
+        self.watch_status_combo = QComboBox(form_host)
+        for val, label in watch_status_options():
+            self.watch_status_combo.addItem(label, val)
+        status_row.addWidget(self.watch_status_combo, stretch=1)
+        form.addRow(S.form_status_row_label, status_row)
+
+        # 9. 字幕 ＋ 附筆刷／工程檔素材（並排）
+        attr_row = QHBoxLayout()
+        attr_row.setContentsMargins(0, 0, 0, 0)
+        attr_row.setSpacing(12)
+
+        self.subtitle_combo = QComboBox(form_host)
+        for val, label in subtitle_type_options():
+            self.subtitle_combo.addItem(label, val)
+        attr_row.addWidget(self.subtitle_combo, stretch=1)
+
+        self.chk_has_assets = QCheckBox(S.attr_has_assets_full, form_host)
+        attr_row.addWidget(self.chk_has_assets)
+        form.addRow(S.form_attr_row_label, attr_row)
+
+        # 10. 本機資料夾路徑
+        folder_row = QHBoxLayout()
+        folder_row.setContentsMargins(0, 0, 0, 0)
+        folder_row.setSpacing(6)
+
+        self.local_folder_edit = QLineEdit(form_host)
+        self.local_folder_edit.setPlaceholderText(S.form_local_folder_placeholder)
+        self.local_folder_edit.setClearButtonEnabled(True)
+        folder_row.addWidget(self.local_folder_edit, stretch=1)
+
+        self.btn_browse_folder = QPushButton(S.form_btn_browse_folder, form_host)
+        self.btn_browse_folder.clicked.connect(self._on_browse_folder)
+        folder_row.addWidget(self.btn_browse_folder)
+        form.addRow(S.form_local_folder_label, folder_row)
+
+        # 11. 筆記
+        self.notes_edit = QPlainTextEdit(form_host)
         self.notes_edit.setPlaceholderText(S.form_notes_placeholder)
-        self.notes_edit.setMinimumHeight(96)
-        self.notes_edit.setMaximumHeight(140)
+        self.notes_edit.setMinimumHeight(80)
+        self.notes_edit.setMaximumHeight(120)
         form.addRow(S.form_notes_label, self.notes_edit)
 
-        # 6. 圖片選擇／拖放／貼上
+        # 12. 課程封面（附「擷取網頁截圖」按鈕）
         existing_img = self._editing_course.image_filename if self._editing_course else ""
         self.image_picker = ImagePickerWidget(
             self._image_store,
             existing_filename=existing_img,
-            parent=self,
+            enable_web_screenshot=True,
+            parent=form_host,
+        )
+        self.image_picker.screenshot_requested.connect(
+            lambda: self.start_web_fetch(force_screenshot=True)
         )
         form.addRow(S.form_image_label, self.image_picker)
 
-        root.addLayout(form)
+        scroll.setWidget(form_host)
+        root.addWidget(scroll, stretch=1)
 
-        # 底部按鈕列
+        # 底部固定按鈕列
         btn_row = QHBoxLayout()
-        btn_row.setContentsMargins(0, 6, 0, 0)
+        btn_row.setContentsMargins(0, 4, 0, 0)
         btn_row.setSpacing(10)
 
         if self._editing_course is not None:
@@ -178,39 +423,145 @@ class CourseFormDialog(QDialog):
 
         # 事件綁定
         self.url_edit.textChanged.connect(self._on_url_changed)
+        self.cloud_url_edit.textChanged.connect(self._on_cloud_url_changed)
         self.instructor_edit.textChanged.connect(self._sync_placeholder_preview)
         self.title_edit.textChanged.connect(self._sync_placeholder_preview)
 
-        # 在對話框中若剪貼簿有圖片且焦點不在文字輸入框（或按 Alt+V），亦支援 Ctrl+V 直接貼圖
         paste_img_shortcut = QShortcut(QKeySequence.StandardKey.Paste, self)
         paste_img_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
         paste_img_shortcut.activated.connect(self._on_window_paste_shortcut)
+
+    @staticmethod
+    def _select_combo_data(combo: QComboBox, value: str) -> None:
+        idx = combo.findData(value)
+        if idx >= 0:
+            combo.setCurrentIndex(idx)
 
     def _populate_initial_state(
         self,
         *,
         course: Course | None,
         initial_url: str,
+        initial_cloud_text: str,
         initial_image_bytes: bytes | None,
     ) -> None:
         if course is not None:
             self.instructor_edit.setText(course.instructor)
             self.title_edit.setText(course.title)
+            if course.price_amount is not None:
+                if float(course.price_amount).is_integer():
+                    self.price_edit.setText(str(int(course.price_amount)))
+                else:
+                    self.price_edit.setText(f"{course.price_amount:.2f}".rstrip("0").rstrip("."))
+            self._select_combo_data(self.currency_combo, course.price_currency)
             self.tags_edit.set_tags(course.tags)
+            self._suppress_cloud_signal = True
+            self.cloud_url_edit.setText(course.cloud_url)
+            self._suppress_cloud_signal = False
+            self.cloud_passcode_edit.setText(course.cloud_passcode)
+            self.archive_password_edit.setText(course.archive_password)
+            self._select_combo_data(self.download_status_combo, course.download_status)
+            self._select_combo_data(self.watch_status_combo, course.watch_status)
+            self._select_combo_data(self.subtitle_combo, course.subtitle_type)
+            self.chk_has_assets.setChecked(bool(course.has_assets))
+            self.local_folder_edit.setText(course.local_folder)
             self.notes_edit.setPlainText(course.notes)
+            self._last_fetched_url = course.url.strip()
             self.url_edit.setText(course.url)
+            self._refresh_duplicate_banner()
         else:
             if initial_url:
                 self.url_edit.setText(initial_url)
+                if self._auto_fetch_enabled and looks_like_url(initial_url):
+                    self._auto_fetch_timer.stop()
+                    QTimer.singleShot(0, lambda: self.start_web_fetch(force_screenshot=False))
+            if initial_cloud_text:
+                self.cloud_url_edit.setText(initial_cloud_text)
             if initial_image_bytes is not None:
                 self.image_picker.load_from_bytes(initial_image_bytes, hint_name="clipboard.png")
 
         self._sync_placeholder_preview()
-
         if not self.title_edit.text().strip():
             self.title_edit.setFocus()
 
+    def _on_browse_folder(self) -> None:
+        start_dir = self.local_folder_edit.text().strip()
+        selected = QFileDialog.getExistingDirectory(self, S.form_btn_browse_folder, start_dir)
+        if selected:
+            self.local_folder_edit.setText(selected)
+            # 若使用者剛綁定本機資料夾且狀態仍為「未下載」，貼心自動切為「已下載」
+            if self.download_status_combo.currentData() == DownloadStatus.NOT_DOWNLOADED.value:
+                self._select_combo_data(self.download_status_combo, DownloadStatus.DOWNLOADED.value)
+
     def _on_url_changed(self, raw_url: str) -> None:
+        parsed = parse_course_url(raw_url)
+        self._web_status_text = ""
+
+        if parsed.is_coloso and parsed.guessed_instructor:
+            current_inst = self.instructor_edit.text().strip()
+            if not current_inst or current_inst == self._last_auto_instructor:
+                self._last_auto_instructor = parsed.guessed_instructor
+                self.instructor_edit.setText(parsed.guessed_instructor)
+
+        self._refresh_url_info_label()
+        self._refresh_duplicate_banner()
+
+        # 新增模式貼上或輸入有效網址時，延遲觸發背景自動辨識（編輯既有課程僅手動按鈕觸發）
+        cleaned = raw_url.strip()
+        if (
+            self._editing_course is None
+            and self._auto_fetch_enabled
+            and looks_like_url(cleaned)
+            and cleaned != self._last_fetched_url
+        ):
+            self._auto_fetch_timer.start()
+        else:
+            self._auto_fetch_timer.stop()
+
+    def _on_cloud_url_changed(self, raw_text: str) -> None:
+        if self._suppress_cloud_signal:
+            return
+        parsed = parse_cloud_share_text(raw_text)
+        self._cloud_hint_text = ""
+
+        if parsed.cloud_url:
+            changed_parts = False
+            # 若貼入整段含中文說明／提取碼的文字，自動收斂為乾淨雲端連結並拆分密碼
+            if parsed.cloud_url != raw_text.strip():
+                self._suppress_cloud_signal = True
+                try:
+                    self.cloud_url_edit.setText(parsed.cloud_url)
+                finally:
+                    self._suppress_cloud_signal = False
+                changed_parts = True
+
+            if parsed.passcode and not self.cloud_passcode_edit.text().strip():
+                self.cloud_passcode_edit.setText(parsed.passcode)
+                changed_parts = True
+
+            if parsed.archive_password and not self.archive_password_edit.text().strip():
+                self.archive_password_edit.setText(parsed.archive_password)
+                changed_parts = True
+
+            if changed_parts or parsed.provider_label:
+                if changed_parts:
+                    self._cloud_hint_text = S.cloud_share_parsed_hint.format(
+                        provider=parsed.provider_label or "雲端"
+                    )
+                else:
+                    self._cloud_hint_text = f"雲端來源：{parsed.provider_label}"
+
+        if self._cloud_hint_text:
+            self.cloud_info_label.setText(self._cloud_hint_text)
+            self.cloud_info_label.show()
+        else:
+            self.cloud_info_label.clear()
+            self.cloud_info_label.hide()
+
+        self._refresh_duplicate_banner()
+
+    def _refresh_url_info_label(self) -> None:
+        raw_url = self.url_edit.text()
         parsed = parse_course_url(raw_url)
         info_parts: list[str] = []
 
@@ -221,16 +572,14 @@ class CourseFormDialog(QDialog):
                     instructor=parsed.guessed_instructor,
                 )
             )
-            # 僅在講師欄位目前為空，或仍維持上一次自動推測的值時才自動填入
-            current_inst = self.instructor_edit.text().strip()
-            if not current_inst or current_inst == self._last_auto_instructor:
-                self._last_auto_instructor = parsed.guessed_instructor
-                self.instructor_edit.setText(parsed.guessed_instructor)
         elif parsed.site_label:
             info_parts.append(S.url_recognized_site_only.format(site=parsed.site_label))
 
         if raw_url.strip() and not parsed.is_https:
             info_parts.append(S.url_non_https_hint)
+
+        if self._web_status_text:
+            info_parts.append(self._web_status_text)
 
         if info_parts:
             self.url_info_label.setText("  ".join(info_parts))
@@ -239,26 +588,143 @@ class CourseFormDialog(QDialog):
             self.url_info_label.clear()
             self.url_info_label.hide()
 
-        # 檢查重複網址（忽略查詢參數與結尾斜線，編輯時排除自身）
+    def _refresh_duplicate_banner(self) -> None:
         exclude_id = self._editing_course.id if self._editing_course is not None else None
-        duplicates = self._db.find_duplicates_by_url(raw_url, exclude_course_id=exclude_id)
-        if duplicates:
-            lines = [S.duplicate_url_warning_header]
-            for dup in duplicates:
-                if dup.instructor.strip():
-                    lines.append(
-                        S.duplicate_url_item.format(
-                            instructor=dup.instructor.strip(),
-                            title=dup.title,
-                        )
-                    )
-                else:
-                    lines.append(S.duplicate_url_item_no_instructor.format(title=dup.title))
+        raw_url = self.url_edit.text().strip()
+        raw_cloud = self.cloud_url_edit.text().strip()
+
+        url_dups = self._db.find_duplicates_by_url(raw_url, exclude_course_id=exclude_id) if raw_url else []
+        cloud_dups = (
+            self._db.find_duplicates_by_cloud_url(raw_cloud, exclude_course_id=exclude_id)
+            if raw_cloud
+            else []
+        )
+
+        lines: list[str] = []
+        if url_dups:
+            lines.append(S.duplicate_url_warning_header)
+            for dup in url_dups:
+                lines.append(self._format_dup_line(dup))
+
+        seen_ids = {d.id for d in url_dups}
+        unique_cloud_dups = [d for d in cloud_dups if d.id not in seen_ids]
+        if unique_cloud_dups:
+            lines.append(S.duplicate_cloud_warning_header)
+            for dup in unique_cloud_dups:
+                lines.append(self._format_dup_line(dup))
+
+        if lines:
             self.dup_label.setText("\n".join(lines))
             self.dup_banner.show()
         else:
             self.dup_label.clear()
             self.dup_banner.hide()
+
+    @staticmethod
+    def _format_dup_line(dup: Course) -> str:
+        if dup.instructor.strip():
+            return S.duplicate_url_item.format(
+                instructor=dup.instructor.strip(),
+                title=dup.title,
+            )
+        return S.duplicate_url_item_no_instructor.format(title=dup.title)
+
+    # ------------------------------------------------------------------
+    # 背景網頁自動辨識與截圖
+    # ------------------------------------------------------------------
+
+    def _trigger_auto_fetch_for_current_url(self) -> None:
+        cleaned = self.url_edit.text().strip()
+        if looks_like_url(cleaned) and cleaned != self._last_fetched_url:
+            self.start_web_fetch(force_screenshot=False)
+
+    def start_web_fetch(self, *, force_screenshot: bool = False) -> None:
+        url = self.url_edit.text().strip()
+        if not looks_like_url(url):
+            if force_screenshot:
+                QMessageBox.information(self, S.app_title, S.url_non_https_hint)
+            return
+
+        self._active_fetch_id += 1
+        req_id = self._active_fetch_id
+        self._last_fetched_url = url
+
+        self.btn_fetch_web.setEnabled(False)
+        self.btn_fetch_web.setText(S.form_btn_fetch_web_busy)
+        self.image_picker.set_screenshot_busy(True)
+        self._web_status_text = (
+            S.web_fetch_screenshot_loading if force_screenshot else S.web_fetch_loading
+        )
+        self._refresh_url_info_label()
+
+        thread = _WebFetchThread(
+            req_id,
+            url,
+            force_screenshot=force_screenshot,
+            fetcher_fn=self._web_fetcher_fn,
+        )
+        _RUNNING_FETCH_THREADS.add(thread)
+        thread.fetch_completed.connect(self._on_web_fetch_finished)
+        thread.finished.connect(lambda t=thread: _RUNNING_FETCH_THREADS.discard(t))
+        thread.finished.connect(thread.deleteLater)
+        thread.start()
+
+    def _on_web_fetch_finished(
+        self,
+        request_id: int,
+        force_screenshot: bool,
+        meta: WebPageMetadata,
+    ) -> None:
+        if self._closed or request_id != self._active_fetch_id:
+            return
+
+        self.btn_fetch_web.setEnabled(True)
+        self.btn_fetch_web.setText(S.form_btn_fetch_web)
+        self.image_picker.set_screenshot_busy(False)
+
+        applied_any = False
+
+        if meta.title:
+            cur_title = self.title_edit.text().strip()
+            if not cur_title or cur_title == self._last_auto_title:
+                self._last_auto_title = meta.title
+                self.title_edit.setText(meta.title)
+                applied_any = True
+
+        if meta.instructor:
+            cur_inst = self.instructor_edit.text().strip()
+            if not cur_inst or cur_inst == self._last_auto_instructor:
+                self._last_auto_instructor = meta.instructor
+                self.instructor_edit.setText(meta.instructor)
+                applied_any = True
+
+        if meta.price_amount is not None and not self.price_edit.text().strip():
+            if float(meta.price_amount).is_integer():
+                self.price_edit.setText(str(int(meta.price_amount)))
+            else:
+                self.price_edit.setText(f"{meta.price_amount:.2f}".rstrip("0").rstrip("."))
+            if meta.price_currency:
+                self._select_combo_data(self.currency_combo, meta.price_currency)
+            applied_any = True
+
+        if meta.image_bytes:
+            if force_screenshot or not self.image_picker.has_image() or self._image_is_auto_fetched:
+                if self.image_picker.load_from_bytes(meta.image_bytes, hint_name="web_cover.png"):
+                    self._image_is_auto_fetched = True
+                    applied_any = True
+
+        if meta.image_bytes and meta.image_source == "screenshot":
+            self._web_status_text = S.web_fetch_done_screenshot
+        elif meta.image_bytes:
+            self._web_status_text = S.web_fetch_done_og
+        elif applied_any:
+            self._web_status_text = S.web_fetch_done_text_only
+        elif force_screenshot:
+            self._web_status_text = S.web_screenshot_failed
+        else:
+            self._web_status_text = S.web_fetch_failed
+
+        self._refresh_url_info_label()
 
     def _sync_placeholder_preview(self) -> None:
         self.image_picker.set_placeholder_context(
@@ -268,11 +734,21 @@ class CourseFormDialog(QDialog):
 
     def _on_window_paste_shortcut(self) -> None:
         focused = self.focusWidget()
-        # 當焦點不在文字編輯元件時，Ctrl+V 可直接將剪貼簿中的圖片貼入封面
         if not isinstance(focused, (QLineEdit, QPlainTextEdit)):
             raw = extract_clipboard_image_bytes()
             if raw is not None:
+                self._image_is_auto_fetched = False
                 self.image_picker.load_from_bytes(raw, hint_name="clipboard.png")
+
+    def _parse_price_input(self) -> float | None:
+        raw = self.price_edit.text().strip().replace(",", "")
+        if not raw:
+            return None
+        try:
+            val = float(raw)
+            return max(0.0, round(val, 2))
+        except ValueError:
+            return None
 
     def _on_save_clicked(self) -> None:
         title = self.title_edit.text().strip()
@@ -294,6 +770,20 @@ class CourseFormDialog(QDialog):
             tags=self.tags_edit.get_tags(),
             notes=self.notes_edit.toPlainText().strip(),
             image_filename=saved_img_name,
+            price_amount=self._parse_price_input(),
+            price_currency=str(self.currency_combo.currentData() or CurrencyCode.TWD.value),
+            cloud_url=self.cloud_url_edit.text().strip(),
+            cloud_passcode=self.cloud_passcode_edit.text().strip(),
+            archive_password=self.archive_password_edit.text().strip(),
+            download_status=str(
+                self.download_status_combo.currentData() or DownloadStatus.NOT_DOWNLOADED.value
+            ),
+            local_folder=self.local_folder_edit.text().strip(),
+            watch_status=str(
+                self.watch_status_combo.currentData() or WatchStatus.UNWATCHED.value
+            ),
+            subtitle_type=str(self.subtitle_combo.currentData() or SubtitleType.UNSET.value),
+            has_assets=self.chk_has_assets.isChecked(),
         )
         self.accept()
 
@@ -311,9 +801,9 @@ class CourseFormDialog(QDialog):
             self._delete_requested = True
             self.accept()
 
-    # 支援將圖片檔直接拖曳至對話框任意位置
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         self.image_picker.dragEnterEvent(event)
 
     def dropEvent(self, event: QDropEvent) -> None:
+        self._image_is_auto_fetched = False
         self.image_picker.dropEvent(event)

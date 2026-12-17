@@ -1,4 +1,4 @@
-name: Build and Release
+name: Build and Release (Windows)
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
           if ("${{ github.ref_type }}" -eq "tag") {
             $ver = "${{ github.ref_name }}".TrimStart("v")
           } else {
-            $ver = "1.0.0-dev"
+            $ver = "1.1.0-dev"
           }
           echo "version=$ver" >> $env:GITHUB_OUTPUT
 
@@ -81,78 +81,10 @@ jobs:
           name: windows-installer
           path: dist/CourseShelf-Setup-*.exe
 
-  build-macos:
-    name: Build macOS App & DMG (Unsigned)
-    runs-on: macos-latest
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: "pip"
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest pyinstaller
-
-      - name: Generate icons & sample backup
-        run: |
-          QT_QPA_PLATFORM=offscreen python scripts/generate_assets.py
-          python scripts/generate_sample_backup.py
-          mkdir -p assets/icon.iconset
-          sips -z 16 16     assets/icon.png --out assets/icon.iconset/icon_16x16.png
-          sips -z 32 32     assets/icon.png --out assets/icon.iconset/icon_16x16@2x.png
-          sips -z 32 32     assets/icon.png --out assets/icon.iconset/icon_32x32.png
-          sips -z 64 64     assets/icon.png --out assets/icon.iconset/icon_32x32@2x.png
-          sips -z 128 128   assets/icon.png --out assets/icon.iconset/icon_128x128.png
-          sips -z 256 256   assets/icon.png --out assets/icon.iconset/icon_128x128@2x.png
-          sips -z 256 256   assets/icon.png --out assets/icon.iconset/icon_256x256.png
-          sips -z 512 512   assets/icon.png --out assets/icon.iconset/icon_256x256@2x.png
-          sips -z 512 512   assets/icon.png --out assets/icon.iconset/icon_512x512.png
-          iconutil -c icns assets/icon.iconset -o assets/icon.icns
-          rm -rf assets/icon.iconset
-
-      - name: Run unit tests
-        run: QT_QPA_PLATFORM=offscreen pytest
-
-      - name: Build CourseShelf.app with PyInstaller
-        run: pyinstaller CourseShelf.spec --noconfirm --clean
-
-      - name: Package unsigned DMG
-        run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION="1.0.0-dev"
-          fi
-          mkdir -p dist/dmg_staging
-          cp -R "dist/CourseShelf.app" "dist/dmg_staging/"
-          ln -s /Applications "dist/dmg_staging/Applications"
-          for attempt in 1 2 3; do
-            hdiutil create \
-              -volname "CourseShelf" \
-              -srcfolder "dist/dmg_staging" \
-              -ov -format UDZO \
-              "dist/CourseShelf-${VERSION}-macOS.dmg" && break
-            echo "hdiutil attempt ${attempt} failed, retrying in 3s..."
-            sleep 3
-          done
-          test -f "dist/CourseShelf-${VERSION}-macOS.dmg"
-
-      - name: Upload macOS DMG artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-dmg
-          path: dist/CourseShelf-*-macOS.dmg
-
   publish-release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-windows, build-macos]
+    needs: [build-windows]
     runs-on: ubuntu-latest
     steps:
       - name: Download build artifacts
@@ -164,8 +96,7 @@ jobs:
       - name: Create GitHub Release and upload assets
         uses: softprops/action-gh-release@v2
         with:
-          name: "CourseShelf ${{ github.ref_name }}（課程收藏簿）"
+          name: "CourseShelf ${{ github.ref_name }}（課程收藏簿・Windows 版）"
           generate_release_notes: true
           files: |
             release_assets/CourseShelf-Setup-*.exe
-            release_assets/CourseShelf-*-macOS.dmg

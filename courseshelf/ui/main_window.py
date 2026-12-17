@@ -41,23 +41,31 @@ from PySide6.QtWidgets import (
 
 from courseshelf import __version__
 from courseshelf.backup import export_backup_zip, import_backup_zip
-from courseshelf.db import CourseDatabase
+from courseshelf.db import CourseDatabase, format_spending_summary, summarize_courses
 from courseshelf.exporter import format_courses_as_text
 from courseshelf.i18n import S
 from courseshelf.image_store import ImageStore
-from courseshelf.models import Course, SortOrder, ViewMode
+from courseshelf.models import Course, CourseInput, SortOrder, ViewMode
 from courseshelf.paths import DataPaths, get_package_assets_dir
 from courseshelf.settings_store import AppSettings, SettingsStore
 from courseshelf.ui.course_delegate import CourseItemDelegate
-from courseshelf.ui.course_detail_dialog import CourseDetailDialog, open_course_url_safely
-from courseshelf.ui.course_form_dialog import CourseFormDialog
+from courseshelf.ui.course_detail_dialog import (
+    CourseDetailDialog,
+    open_course_url_safely,
+    open_local_folder_safely,
+)
+from courseshelf.ui.course_form_dialog import (
+    CourseFormDialog,
+    download_status_options,
+    watch_status_options,
+)
 from courseshelf.ui.course_model import CourseListModel
 from courseshelf.ui.dialogs_misc import BackupImportModeDialog, SettingsDialog
 from courseshelf.ui.error_dialog import run_safely
 from courseshelf.ui.image_drop import extract_clipboard_image_bytes
 from courseshelf.ui.theme import ThemeColors, ThemeManager
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
-from courseshelf.url_parser import is_safe_https_url, looks_like_url
+from courseshelf.url_parser import is_safe_https_url, looks_like_url, parse_cloud_share_text
 
 
 class _ResponsiveCourseListView(QListView):
@@ -248,6 +256,8 @@ class MainWindow(QMainWindow):
         self.sort_combo.addItem(S.sort_recent, SortOrder.RECENT.value)
         self.sort_combo.addItem(S.sort_instructor_az, SortOrder.INSTRUCTOR_AZ.value)
         self.sort_combo.addItem(S.sort_title, SortOrder.TITLE.value)
+        self.sort_combo.addItem(S.sort_price_desc, SortOrder.PRICE_DESC.value)
+        self.sort_combo.addItem(S.sort_price_asc, SortOrder.PRICE_ASC.value)
         self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
         tb_layout.addWidget(self.sort_combo)
 
@@ -298,6 +308,42 @@ class MainWindow(QMainWindow):
         tb_layout.addWidget(self.btn_add)
 
         root_layout.addWidget(toolbar)
+
+        # 1b. 快速狀態與屬性篩選列（下載狀態／觀看進度／字幕與素材）
+        filter_bar = QFrame(central)
+        filter_bar.setObjectName("TopToolbar")
+        fb_layout = QHBoxLayout(filter_bar)
+        fb_layout.setContentsMargins(14, 6, 14, 6)
+        fb_layout.setSpacing(8)
+
+        self.download_filter_combo = QComboBox(filter_bar)
+        self.download_filter_combo.addItem(S.filter_download_all, "all")
+        for val, label in download_status_options():
+            self.download_filter_combo.addItem(label, val)
+        self.download_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
+        fb_layout.addWidget(self.download_filter_combo)
+
+        self.watch_filter_combo = QComboBox(filter_bar)
+        self.watch_filter_combo.addItem(S.filter_watch_all, "all")
+        for val, label in watch_status_options():
+            self.watch_filter_combo.addItem(label, val)
+        self.watch_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
+        fb_layout.addWidget(self.watch_filter_combo)
+
+        self.attr_filter_combo = QComboBox(filter_bar)
+        self.attr_filter_combo.addItem(S.filter_attr_all, "all")
+        self.attr_filter_combo.addItem(S.filter_attr_any_zh, "any_zh")
+        self.attr_filter_combo.addItem(S.filter_attr_has_assets, "has_assets")
+        self.attr_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
+        fb_layout.addWidget(self.attr_filter_combo)
+
+        self.btn_reset_quick_filters = QPushButton(S.sidebar_clear_tags, filter_bar)
+        self.btn_reset_quick_filters.setVisible(False)
+        self.btn_reset_quick_filters.clicked.connect(self.clear_all_filters)
+        fb_layout.addWidget(self.btn_reset_quick_filters)
+
+        fb_layout.addStretch(1)
+        root_layout.addWidget(filter_bar)
 
         # 2. 下方主體分割區（左側標籤欄 ＋ 右側課程內容區）
         self.splitter = QSplitter(Qt.Orientation.Horizontal, central)
@@ -539,16 +585,37 @@ class MainWindow(QMainWindow):
 
         total_count = self.db.count_courses()
         selected_tags = self.get_selected_tags()
+        dl_filter = str(self.download_filter_combo.currentData() or "all")
+        watch_filter = str(self.watch_filter_combo.currentData() or "all")
+        attr_filter = str(self.attr_filter_combo.currentData() or "all")
+
+        subtitle_filter = "any_zh" if attr_filter == "any_zh" else None
+        has_assets_only = attr_filter == "has_assets"
+
+        self.btn_reset_quick_filters.setVisible(
+            dl_filter != "all" or watch_filter != "all" or attr_filter != "all"
+        )
+
         courses = self.db.list_courses(
             search=self.search_edit.text(),
             selected_tags=selected_tags,
             sort_order=self.get_current_sort_order(),
+            download_status=None if dl_filter == "all" else dl_filter,
+            watch_status=None if watch_filter == "all" else watch_filter,
+            subtitle_filter=subtitle_filter,
+            has_assets_only=has_assets_only,
         )
 
         self.course_model.set_courses(courses)
-        self.status_count_label.setText(
-            S.status_course_count.format(shown=len(courses), total=total_count)
-        )
+        summary = summarize_courses(courses)
+        status_parts = [S.status_course_count.format(shown=len(courses), total=total_count)]
+        downloaded_cnt = int(summary["downloaded_count"])
+        if downloaded_cnt > 0:
+            status_parts.append(S.status_downloaded_part.format(downloaded=downloaded_cnt))
+        spending_str = format_spending_summary(summary["spending_by_currency"])  # type: ignore[arg-type]
+        if spending_str:
+            status_parts.append(S.status_spending_part.format(spending=spending_str))
+        self.status_count_label.setText(" ｜ ".join(status_parts))
 
         if total_count == 0:
             self.content_stack.setCurrentWidget(self.empty_page)
@@ -582,6 +649,10 @@ class MainWindow(QMainWindow):
         self.search_edit.blockSignals(True)
         self.search_edit.clear()
         self.search_edit.blockSignals(False)
+        for combo in (self.download_filter_combo, self.watch_filter_combo, self.attr_filter_combo):
+            combo.blockSignals(True)
+            combo.setCurrentIndex(0)
+            combo.blockSignals(False)
         self.clear_tag_selection()
 
     def set_view_mode(self, mode: ViewMode) -> None:
@@ -628,12 +699,14 @@ class MainWindow(QMainWindow):
         self,
         *,
         initial_url: str = "",
+        initial_cloud_text: str = "",
         initial_image_bytes: bytes | None = None,
     ) -> Course | None:
         dlg = CourseFormDialog(
             self.db,
             self.image_store,
             initial_url=initial_url,
+            initial_cloud_text=initial_cloud_text,
             initial_image_bytes=initial_image_bytes,
             parent=self,
         )
@@ -731,7 +804,15 @@ class MainWindow(QMainWindow):
                 candidate_text = clipboard.text().strip()
 
             if looks_like_url(candidate_text):
+                parsed_cloud = parse_cloud_share_text(candidate_text)
+                if parsed_cloud.provider_label in ("百度網盤", "Google 雲端", "MEGA", "夸克網盤", "阿里雲盤"):
+                    return self.action_add_course(initial_cloud_text=candidate_text)
                 return self.action_add_course(initial_url=candidate_text)
+
+            # 亦支援直接貼上整段含提取碼／解壓密碼的百度或雲端分享文字
+            parsed_cloud = parse_cloud_share_text(candidate_text)
+            if parsed_cloud.cloud_url:
+                return self.action_add_course(initial_cloud_text=candidate_text)
 
         self.statusBar().showMessage(S.status_quick_paste_nothing, 3500)
         return None
@@ -847,6 +928,9 @@ class MainWindow(QMainWindow):
         self._settings.sort_order = self.get_current_sort_order().value
         self.refresh_courses()
 
+    def _on_quick_filter_changed(self) -> None:
+        self.refresh_courses()
+
     def _on_tag_selection_changed(self) -> None:
         if self._suppress_tag_signal:
             return
@@ -888,19 +972,109 @@ class MainWindow(QMainWindow):
         act_detail = menu.addAction(S.context_open_detail)
         act_open_url = menu.addAction(S.context_open_url)
         act_open_url.setEnabled(is_safe_https_url(course.url))
+
+        act_open_cloud = menu.addAction(S.context_open_cloud)
+        act_open_cloud.setEnabled(is_safe_https_url(course.cloud_url))
+
+        act_open_folder = menu.addAction(S.context_open_local_folder)
+        act_open_folder.setEnabled(bool(course.local_folder.strip()))
+
+        act_copy_passcode = None
+        if course.cloud_passcode.strip():
+            act_copy_passcode = menu.addAction(
+                S.context_copy_passcode.format(code=course.cloud_passcode.strip())
+            )
+        act_copy_archive = None
+        if course.archive_password.strip():
+            act_copy_archive = menu.addAction(S.context_copy_archive_pwd)
+
+        menu.addSeparator()
+
+        watch_menu = menu.addMenu(S.context_mark_watch)
+        watch_actions: dict[QAction, str] = {}
+        for val, label in watch_status_options():
+            a = watch_menu.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(course.watch_status == val)
+            watch_actions[a] = val
+
+        dl_menu = menu.addMenu(S.context_mark_download)
+        dl_actions: dict[QAction, str] = {}
+        for val, label in download_status_options():
+            a = dl_menu.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(course.download_status == val)
+            dl_actions[a] = val
+
         menu.addSeparator()
         act_edit = menu.addAction(S.context_edit)
         act_del = menu.addAction(S.context_delete)
 
         chosen = menu.exec(self.course_view.viewport().mapToGlobal(pos))
+        if chosen is None:
+            return
         if chosen == act_detail:
             self._on_course_double_clicked(index)
         elif chosen == act_open_url:
             open_course_url_safely(self, course.url)
+        elif chosen == act_open_cloud:
+            open_course_url_safely(self, course.cloud_url)
+        elif chosen == act_open_folder:
+            open_local_folder_safely(self, course.local_folder)
+        elif act_copy_passcode is not None and chosen == act_copy_passcode:
+            cb = QGuiApplication.clipboard()
+            if cb is not None:
+                cb.setText(course.cloud_passcode.strip())
+            self.statusBar().showMessage(S.status_copied_text, 2500)
+        elif act_copy_archive is not None and chosen == act_copy_archive:
+            cb = QGuiApplication.clipboard()
+            if cb is not None:
+                cb.setText(course.archive_password.strip())
+            self.statusBar().showMessage(S.status_copied_text, 2500)
+        elif chosen in watch_actions:
+            self._quick_update_course_status(course, watch_status=watch_actions[chosen])
+        elif chosen in dl_actions:
+            self._quick_update_course_status(course, download_status=dl_actions[chosen])
         elif chosen == act_edit:
             self.edit_course(course)
         elif chosen == act_del:
             self.action_delete_selected()
+
+    def _quick_update_course_status(
+        self,
+        course: Course,
+        *,
+        watch_status: str | None = None,
+        download_status: str | None = None,
+    ) -> None:
+        fresh = self.db.get_course(course.id)
+        if fresh is None:
+            return
+        updated_input = CourseInput(
+            title=fresh.title,
+            instructor=fresh.instructor,
+            url=fresh.url,
+            tags=list(fresh.tags),
+            notes=fresh.notes,
+            image_filename=fresh.image_filename,
+            price_amount=fresh.price_amount,
+            price_currency=fresh.price_currency,
+            cloud_url=fresh.cloud_url,
+            cloud_passcode=fresh.cloud_passcode,
+            archive_password=fresh.archive_password,
+            download_status=download_status if download_status is not None else fresh.download_status,
+            local_folder=fresh.local_folder,
+            watch_status=watch_status if watch_status is not None else fresh.watch_status,
+            subtitle_type=fresh.subtitle_type,
+            has_assets=fresh.has_assets,
+        )
+
+        def _do_save() -> None:
+            self.db.update_course(fresh.id, updated_input)
+            self.refresh_all(preserve_course_id=fresh.id)
+            self.statusBar().showMessage(S.status_updated.format(title=fresh.title), 3000)
+
+        run_safely(self, self.paths.log_path, _do_save)
 
     # ------------------------------------------------------------------
     # 視窗幾何與偏好設定還原／儲存
