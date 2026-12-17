@@ -1,0 +1,969 @@
+"""主視窗模組：整合搜尋（Debounce）、排序、多選標籤篩選、卡片／清單檢視、快速貼上新增與備份管理。"""
+
+from __future__ import annotations
+
+import base64
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, QEvent, QModelIndex, QPoint, QTimer, Qt
+from PySide6.QtGui import (
+    QAction,
+    QActionGroup,
+    QCloseEvent,
+    QFont,
+    QGuiApplication,
+    QIcon,
+    QKeySequence,
+    QShortcut,
+)
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QButtonGroup,
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListView,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QSplitter,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from courseshelf import __version__
+from courseshelf.backup import export_backup_zip, import_backup_zip
+from courseshelf.db import CourseDatabase
+from courseshelf.exporter import format_courses_as_text
+from courseshelf.i18n import S
+from courseshelf.image_store import ImageStore
+from courseshelf.models import Course, SortOrder, ViewMode
+from courseshelf.paths import DataPaths, get_package_assets_dir
+from courseshelf.settings_store import AppSettings, SettingsStore
+from courseshelf.ui.course_delegate import CourseItemDelegate
+from courseshelf.ui.course_detail_dialog import CourseDetailDialog, open_course_url_safely
+from courseshelf.ui.course_form_dialog import CourseFormDialog
+from courseshelf.ui.course_model import CourseListModel
+from courseshelf.ui.dialogs_misc import BackupImportModeDialog, SettingsDialog
+from courseshelf.ui.error_dialog import run_safely
+from courseshelf.ui.image_drop import extract_clipboard_image_bytes
+from courseshelf.ui.theme import ThemeColors, ThemeManager
+from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
+from courseshelf.url_parser import is_safe_https_url, looks_like_url
+
+
+class _ResponsiveCourseListView(QListView):
+    """在視窗寬度變動時自動重排清單列寬度或卡片網格。"""
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.scheduleDelayedItemsLayout()
+
+
+class MainWindow(QMainWindow):
+    """課程收藏簿主視窗。"""
+
+    SEARCH_DEBOUNCE_MS = 180
+
+    def __init__(
+        self,
+        paths: DataPaths,
+        db: CourseDatabase,
+        image_store: ImageStore,
+        settings_store: SettingsStore,
+        theme_manager: ThemeManager,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.paths = paths
+        self.db = db
+        self.image_store = image_store
+        self.settings_store = settings_store
+        self.theme_manager = theme_manager
+        self._settings: AppSettings = self.settings_store.load()
+        self._suppress_tag_signal = False
+
+        self.setWindowTitle(S.app_title)
+        self.setMinimumSize(920, 600)
+        self.resize(1180, 760)
+        self._apply_window_icon()
+
+        # 非同步縮圖載入器與課程資料模型
+        self.thumb_loader = AsyncThumbnailLoader(self.image_store, parent=self)
+        self.course_model = CourseListModel(self)
+        self.course_delegate = CourseItemDelegate(
+            self.thumb_loader,
+            colors=self.theme_manager.colors,
+            parent=self,
+        )
+        self.thumb_loader.thumbnail_ready.connect(self._on_thumbnail_ready)
+        self.theme_manager.theme_changed.connect(self._on_theme_colors_changed)
+
+        # 搜尋延遲計時器（Debounce）
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(self.SEARCH_DEBOUNCE_MS)
+        self._search_timer.timeout.connect(self.refresh_courses)
+
+        self._build_menus_and_actions()
+        self._build_central_ui()
+        self._setup_shortcuts()
+        self._restore_saved_state()
+
+        self.refresh_all()
+        # 預設焦點放在課程清單區，讓剛開啟程式時直接按 Ctrl+V 即可觸發快速新增
+        self.course_view.setFocus()
+
+    def _apply_window_icon(self) -> None:
+        assets_dir = get_package_assets_dir()
+        for candidate in ("icon.ico", "icon.png", "icon.svg"):
+            icon_path = assets_dir / candidate
+            if icon_path.is_file():
+                self.setWindowIcon(QIcon(str(icon_path)))
+                break
+
+    # ------------------------------------------------------------------
+    # 介面建構
+    # ------------------------------------------------------------------
+
+    def _build_menus_and_actions(self) -> None:
+        menubar = self.menuBar()
+
+        # 檔案選單
+        file_menu = menubar.addMenu(S.menu_file)
+
+        self.act_add = QAction(S.action_add_course_menu, self)
+        self.act_add.setShortcut(QKeySequence("Ctrl+N"))
+        self.act_add.triggered.connect(self.action_add_course)
+        file_menu.addAction(self.act_add)
+
+        self.act_copy_list = QAction(S.action_copy_list_menu, self)
+        self.act_copy_list.triggered.connect(self.action_copy_list)
+        file_menu.addAction(self.act_copy_list)
+
+        file_menu.addSeparator()
+
+        self.act_export = QAction(S.action_export_backup, self)
+        self.act_export.triggered.connect(self.action_export_backup)
+        file_menu.addAction(self.act_export)
+
+        self.act_import = QAction(S.action_import_backup, self)
+        self.act_import.triggered.connect(self.action_import_backup)
+        file_menu.addAction(self.act_import)
+
+        file_menu.addSeparator()
+
+        self.act_settings = QAction(S.action_settings, self)
+        self.act_settings.triggered.connect(self.action_open_settings)
+        file_menu.addAction(self.act_settings)
+
+        file_menu.addSeparator()
+
+        self.act_quit = QAction(S.action_quit, self)
+        self.act_quit.setShortcut(QKeySequence.StandardKey.Quit)
+        self.act_quit.triggered.connect(self.close)
+        file_menu.addAction(self.act_quit)
+
+        # 編輯選單
+        edit_menu = menubar.addMenu(S.menu_edit)
+
+        self.act_edit = QAction(S.action_edit_course, self)
+        self.act_edit.setShortcut(QKeySequence("Ctrl+E"))
+        self.act_edit.triggered.connect(self.action_edit_selected)
+        edit_menu.addAction(self.act_edit)
+
+        self.act_delete = QAction(S.action_delete_course, self)
+        self.act_delete.setShortcut(QKeySequence(Qt.Key.Key_Delete))
+        self.act_delete.triggered.connect(self.action_delete_selected)
+        edit_menu.addAction(self.act_delete)
+
+        edit_menu.addSeparator()
+
+        self.act_quick_paste = QAction(S.action_quick_paste, self)
+        self.act_quick_paste.triggered.connect(self.action_quick_paste)
+        edit_menu.addAction(self.act_quick_paste)
+
+        # 檢視選單
+        view_menu = menubar.addMenu(S.menu_view)
+
+        view_group = QActionGroup(self)
+        self.act_view_grid = QAction(S.action_view_grid, self, checkable=True)
+        self.act_view_list = QAction(S.action_view_list, self, checkable=True)
+        self.act_view_grid.setChecked(True)
+        view_group.addAction(self.act_view_grid)
+        view_group.addAction(self.act_view_list)
+        self.act_view_grid.triggered.connect(lambda: self.set_view_mode(ViewMode.GRID))
+        self.act_view_list.triggered.connect(lambda: self.set_view_mode(ViewMode.LIST))
+        view_menu.addAction(self.act_view_grid)
+        view_menu.addAction(self.act_view_list)
+
+        view_menu.addSeparator()
+
+        self.act_focus_search = QAction(S.action_focus_search, self)
+        self.act_focus_search.setShortcut(QKeySequence("Ctrl+F"))
+        self.act_focus_search.triggered.connect(self.focus_search_box)
+        view_menu.addAction(self.act_focus_search)
+
+        # 說明選單
+        help_menu = menubar.addMenu(S.menu_help)
+        self.act_about = QAction(S.action_about, self)
+        self.act_about.triggered.connect(self.action_show_about)
+        help_menu.addAction(self.act_about)
+
+    def _build_central_ui(self) -> None:
+        central = QWidget(self)
+        root_layout = QVBoxLayout(central)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        # 1. 上方工具列
+        toolbar = QFrame(central)
+        toolbar.setObjectName("TopToolbar")
+        tb_layout = QHBoxLayout(toolbar)
+        tb_layout.setContentsMargins(14, 10, 14, 10)
+        tb_layout.setSpacing(10)
+
+        self.search_edit = QLineEdit(toolbar)
+        self.search_edit.setPlaceholderText(S.search_placeholder)
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.setMinimumWidth(260)
+        self.search_edit.installEventFilter(self)
+        self.search_edit.textChanged.connect(self._on_search_text_changed)
+        self.search_edit.returnPressed.connect(self.flush_search)
+        tb_layout.addWidget(self.search_edit, stretch=1)
+
+        sort_lbl = QLabel(S.sort_label, toolbar)
+        sort_lbl.setObjectName("SecondaryLabel")
+        tb_layout.addWidget(sort_lbl)
+
+        self.sort_combo = QComboBox(toolbar)
+        self.sort_combo.addItem(S.sort_recent, SortOrder.RECENT.value)
+        self.sort_combo.addItem(S.sort_instructor_az, SortOrder.INSTRUCTOR_AZ.value)
+        self.sort_combo.addItem(S.sort_title, SortOrder.TITLE.value)
+        self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
+        tb_layout.addWidget(self.sort_combo)
+
+        # 檢視切換按鈕組（卡片／清單）
+        self.btn_view_grid = QPushButton(S.action_view_grid, toolbar)
+        self.btn_view_grid.setCheckable(True)
+        self.btn_view_grid.setChecked(True)
+        self.btn_view_grid.setToolTip(S.tooltip_view_grid)
+
+        self.btn_view_list = QPushButton(S.action_view_list, toolbar)
+        self.btn_view_list.setCheckable(True)
+        self.btn_view_list.setToolTip(S.tooltip_view_list)
+
+        self._view_btn_group = QButtonGroup(self)
+        self._view_btn_group.setExclusive(True)
+        self._view_btn_group.addButton(self.btn_view_grid)
+        self._view_btn_group.addButton(self.btn_view_list)
+        self.btn_view_grid.clicked.connect(lambda: self.set_view_mode(ViewMode.GRID))
+        self.btn_view_list.clicked.connect(lambda: self.set_view_mode(ViewMode.LIST))
+
+        tb_layout.addWidget(self.btn_view_grid)
+        tb_layout.addWidget(self.btn_view_list)
+
+        # 複製清單按鈕
+        self.btn_copy_list = QPushButton(S.action_copy_list, toolbar)
+        self.btn_copy_list.setToolTip(S.tooltip_copy_list)
+        self.btn_copy_list.clicked.connect(self.action_copy_list)
+        tb_layout.addWidget(self.btn_copy_list)
+
+        # 備份下拉按鈕
+        self.btn_backup = QPushButton(S.btn_backup_menu, toolbar)
+        backup_menu = QMenu(self.btn_backup)
+        backup_menu.addAction(self.act_export)
+        backup_menu.addAction(self.act_import)
+        self.btn_backup.setMenu(backup_menu)
+        tb_layout.addWidget(self.btn_backup)
+
+        # 設定按鈕
+        self.btn_settings = QPushButton(S.btn_settings, toolbar)
+        self.btn_settings.clicked.connect(self.action_open_settings)
+        tb_layout.addWidget(self.btn_settings)
+
+        # 「＋ 新增課程」主要按鈕
+        self.btn_add = QPushButton(S.action_add_course, toolbar)
+        self.btn_add.setObjectName("PrimaryButton")
+        self.btn_add.setToolTip(S.tooltip_add_course)
+        self.btn_add.clicked.connect(self.action_add_course)
+        tb_layout.addWidget(self.btn_add)
+
+        root_layout.addWidget(toolbar)
+
+        # 2. 下方主體分割區（左側標籤欄 ＋ 右側課程內容區）
+        self.splitter = QSplitter(Qt.Orientation.Horizontal, central)
+        self.splitter.setChildrenCollapsible(False)
+
+        # 左側標籤欄
+        sidebar = QFrame(self.splitter)
+        sidebar.setObjectName("SidebarPanel")
+        sidebar.setMinimumWidth(200)
+        sidebar.setMaximumWidth(320)
+        sb_layout = QVBoxLayout(sidebar)
+        sb_layout.setContentsMargins(12, 12, 12, 12)
+        sb_layout.setSpacing(8)
+
+        sb_header = QHBoxLayout()
+        sb_title = QLabel(S.sidebar_tags_title, sidebar)
+        sb_title_font = QFont(sb_title.font())
+        sb_title_font.setBold(True)
+        sb_title.setFont(sb_title_font)
+        sb_header.addWidget(sb_title)
+        sb_header.addStretch(1)
+
+        self.btn_clear_tags = QPushButton(S.sidebar_clear_tags, sidebar)
+        self.btn_clear_tags.setVisible(False)
+        self.btn_clear_tags.clicked.connect(self.clear_tag_selection)
+        sb_header.addWidget(self.btn_clear_tags)
+        sb_layout.addLayout(sb_header)
+
+        self.lbl_all_count = QLabel(S.sidebar_all_courses.format(count=0), sidebar)
+        self.lbl_all_count.setObjectName("SecondaryLabel")
+        sb_layout.addWidget(self.lbl_all_count)
+
+        sb_hint = QLabel(S.sidebar_multi_hint, sidebar)
+        sb_hint.setObjectName("MutedLabel")
+        sb_hint_font = QFont(sb_hint.font())
+        sb_hint_font.setPointSize(8)
+        sb_hint.setFont(sb_hint_font)
+        sb_layout.addWidget(sb_hint)
+
+        self.tag_list = QListWidget(sidebar)
+        self.tag_list.setObjectName("TagListWidget")
+        # MultiSelection 讓滑鼠單擊即可切換選取多個標籤，無須按住 Ctrl
+        self.tag_list.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
+        self.tag_list.itemSelectionChanged.connect(self._on_tag_selection_changed)
+        sb_layout.addWidget(self.tag_list, stretch=1)
+
+        self.splitter.addWidget(sidebar)
+
+        # 中央內容堆疊區（首次空狀態 ／ 篩選無結果 ／ 課程卡片與清單檢視）
+        self.content_stack = QStackedWidget(self.splitter)
+
+        self.empty_page = self._create_empty_welcome_page()
+        self.no_match_page = self._create_no_match_page()
+        self.course_view = self._create_course_list_view()
+
+        self.content_stack.addWidget(self.empty_page)
+        self.content_stack.addWidget(self.no_match_page)
+        self.content_stack.addWidget(self.course_view)
+
+        self.splitter.addWidget(self.content_stack)
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setSizes([230, 950])
+
+        root_layout.addWidget(self.splitter, stretch=1)
+        self.setCentralWidget(central)
+
+        # 狀態列
+        self.status_count_label = QLabel("", self)
+        self.statusBar().addPermanentWidget(self.status_count_label)
+
+    def _create_empty_welcome_page(self) -> QWidget:
+        page = QWidget(self)
+        outer = QVBoxLayout(page)
+        outer.addStretch(1)
+
+        row = QHBoxLayout()
+        row.addStretch(1)
+
+        card = QFrame(page)
+        card.setObjectName("CardPanel")
+        card.setMaximumWidth(540)
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(32, 28, 32, 28)
+        card_layout.setSpacing(14)
+
+        title = QLabel(S.empty_welcome_title, card)
+        t_font = QFont(title.font())
+        t_font.setPointSize(15)
+        t_font.setBold(True)
+        title.setFont(t_font)
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        card_layout.addWidget(title)
+
+        body = QLabel(S.empty_welcome_body, card)
+        body.setObjectName("SecondaryLabel")
+        body.setWordWrap(True)
+        card_layout.addWidget(body)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(12)
+        btn_row.addStretch(1)
+
+        btn_add = QPushButton(S.empty_btn_add_first, card)
+        btn_add.setObjectName("PrimaryButton")
+        btn_add.clicked.connect(self.action_add_course)
+
+        btn_import = QPushButton(S.empty_btn_import, card)
+        btn_import.clicked.connect(self.action_import_backup)
+
+        btn_row.addWidget(btn_add)
+        btn_row.addWidget(btn_import)
+        btn_row.addStretch(1)
+        card_layout.addLayout(btn_row)
+
+        row.addWidget(card)
+        row.addStretch(1)
+        outer.addLayout(row)
+        outer.addStretch(1)
+        return page
+
+    def _create_no_match_page(self) -> QWidget:
+        page = QWidget(self)
+        outer = QVBoxLayout(page)
+        outer.addStretch(1)
+
+        title = QLabel(S.no_match_title, page)
+        t_font = QFont(title.font())
+        t_font.setPointSize(13)
+        t_font.setBold(True)
+        title.setFont(t_font)
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        outer.addWidget(title)
+
+        body = QLabel(S.no_match_body, page)
+        body.setObjectName("SecondaryLabel")
+        body.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        outer.addWidget(body)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        btn_clear = QPushButton(S.no_match_clear_btn, page)
+        btn_clear.clicked.connect(self.clear_all_filters)
+        btn_row.addWidget(btn_clear)
+        btn_row.addStretch(1)
+        outer.addSpacing(8)
+        outer.addLayout(btn_row)
+        outer.addStretch(1)
+        return page
+
+    def _create_course_list_view(self) -> QListView:
+        view = _ResponsiveCourseListView(self)
+        view.setObjectName("CourseListView")
+        view.setModel(self.course_model)
+        view.setItemDelegate(self.course_delegate)
+        view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        view.setMouseTracking(True)
+        view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+
+        view.doubleClicked.connect(self._on_course_double_clicked)
+        view.customContextMenuRequested.connect(self._on_course_context_menu)
+        self._apply_list_view_mode(view, ViewMode.GRID)
+        return view
+
+    def _setup_shortcuts(self) -> None:
+        # 主視窗 Ctrl+V 快速新增（當焦點不在搜尋框，或搜尋框聚焦但剪貼簿為圖片時皆可觸發）
+        self._paste_shortcut = QShortcut(QKeySequence("Ctrl+V"), self)
+        self._paste_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._paste_shortcut.activated.connect(self.action_quick_paste)
+
+    def eventFilter(self, watched, event) -> bool:
+        # 當焦點在搜尋框時按下 Ctrl+V：若剪貼簿是圖片，直接開快速新增；若是文字，維持貼入搜尋框
+        if watched is self.search_edit and event.type() == QEvent.Type.ShortcutOverride:
+            if event.matches(QKeySequence.StandardKey.Paste):
+                if extract_clipboard_image_bytes() is not None:
+                    event.accept()
+                    return False
+        return super().eventFilter(watched, event)
+
+    # ------------------------------------------------------------------
+    # 資料查詢與畫面更新
+    # ------------------------------------------------------------------
+
+    def get_selected_tags(self) -> list[str]:
+        tags: list[str] = []
+        for item in self.tag_list.selectedItems():
+            tag_name = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(tag_name, str) and tag_name:
+                tags.append(tag_name)
+        return tags
+
+    def get_current_sort_order(self) -> SortOrder:
+        raw = self.sort_combo.currentData()
+        try:
+            return SortOrder(raw)
+        except ValueError:
+            return SortOrder.RECENT
+
+    def get_selected_course(self) -> Course | None:
+        indexes = self.course_view.selectedIndexes()
+        if not indexes:
+            return None
+        return self.course_model.course_at(indexes[0])
+
+    def refresh_all(self, *, preserve_course_id: int | None = None) -> None:
+        self.refresh_tags()
+        self.refresh_courses(preserve_course_id=preserve_course_id)
+
+    def refresh_tags(self) -> None:
+        previously_selected = {t.casefold() for t in self.get_selected_tags()}
+        tag_counts = self.db.list_tag_counts()
+        total_courses = self.db.count_courses()
+
+        self.lbl_all_count.setText(S.sidebar_all_courses.format(count=total_courses))
+
+        self._suppress_tag_signal = True
+        try:
+            self.tag_list.clear()
+            for tc in tag_counts:
+                item = QListWidgetItem(
+                    S.sidebar_tag_item.format(name=tc.name, count=tc.count),
+                    self.tag_list,
+                )
+                item.setData(Qt.ItemDataRole.UserRole, tc.name)
+                if tc.name.casefold() in previously_selected:
+                    item.setSelected(True)
+        finally:
+            self._suppress_tag_signal = False
+
+        self.btn_clear_tags.setVisible(bool(self.tag_list.selectedItems()))
+
+    def refresh_courses(self, *, preserve_course_id: int | None = None) -> None:
+        if preserve_course_id is None:
+            current = self.get_selected_course()
+            if current is not None:
+                preserve_course_id = current.id
+
+        total_count = self.db.count_courses()
+        selected_tags = self.get_selected_tags()
+        courses = self.db.list_courses(
+            search=self.search_edit.text(),
+            selected_tags=selected_tags,
+            sort_order=self.get_current_sort_order(),
+        )
+
+        self.course_model.set_courses(courses)
+        self.status_count_label.setText(
+            S.status_course_count.format(shown=len(courses), total=total_count)
+        )
+
+        if total_count == 0:
+            self.content_stack.setCurrentWidget(self.empty_page)
+        elif len(courses) == 0:
+            self.content_stack.setCurrentWidget(self.no_match_page)
+        else:
+            self.content_stack.setCurrentWidget(self.course_view)
+            if preserve_course_id is not None:
+                row = self.course_model.find_row_by_id(preserve_course_id)
+                if row >= 0:
+                    idx = self.course_model.index(row, 0)
+                    self.course_view.setCurrentIndex(idx)
+
+    def flush_search(self) -> None:
+        """立即套用目前搜尋字串（測試或按 Enter 時使用）。"""
+        if self._search_timer.isActive():
+            self._search_timer.stop()
+        self.refresh_courses()
+
+    def clear_tag_selection(self) -> None:
+        self._suppress_tag_signal = True
+        try:
+            self.tag_list.clearSelection()
+        finally:
+            self._suppress_tag_signal = False
+        self.btn_clear_tags.setVisible(False)
+        self.refresh_courses()
+
+    def clear_all_filters(self) -> None:
+        self._search_timer.stop()
+        self.search_edit.blockSignals(True)
+        self.search_edit.clear()
+        self.search_edit.blockSignals(False)
+        self.clear_tag_selection()
+
+    def set_view_mode(self, mode: ViewMode) -> None:
+        self._settings.view_mode = mode.value
+        is_grid = mode == ViewMode.GRID
+        self.btn_view_grid.setChecked(is_grid)
+        self.btn_view_list.setChecked(not is_grid)
+        self.act_view_grid.setChecked(is_grid)
+        self.act_view_list.setChecked(not is_grid)
+
+        self.course_delegate.set_view_mode(mode)
+        self._apply_list_view_mode(self.course_view, mode)
+
+    @staticmethod
+    def _apply_list_view_mode(view: QListView, mode: ViewMode) -> None:
+        if mode == ViewMode.GRID:
+            view.setViewMode(QListView.ViewMode.IconMode)
+            view.setFlow(QListView.Flow.LeftToRight)
+            view.setWrapping(True)
+            view.setResizeMode(QListView.ResizeMode.Adjust)
+            view.setMovement(QListView.Movement.Static)
+            view.setUniformItemSizes(True)
+            view.setSpacing(4)
+        else:
+            view.setViewMode(QListView.ViewMode.ListMode)
+            view.setFlow(QListView.Flow.TopToBottom)
+            view.setWrapping(False)
+            view.setResizeMode(QListView.ResizeMode.Adjust)
+            view.setMovement(QListView.Movement.Static)
+            view.setUniformItemSizes(True)
+            view.setSpacing(2)
+        view.scheduleDelayedItemsLayout()
+        view.viewport().update()
+
+    # ------------------------------------------------------------------
+    # 使用者操作與指令
+    # ------------------------------------------------------------------
+
+    def focus_search_box(self) -> None:
+        self.search_edit.setFocus()
+        self.search_edit.selectAll()
+
+    def action_add_course(
+        self,
+        *,
+        initial_url: str = "",
+        initial_image_bytes: bytes | None = None,
+    ) -> Course | None:
+        dlg = CourseFormDialog(
+            self.db,
+            self.image_store,
+            initial_url=initial_url,
+            initial_image_bytes=initial_image_bytes,
+            parent=self,
+        )
+        if dlg.exec() != CourseFormDialog.DialogCode.Accepted or dlg.result_input is None:
+            return None
+
+        def _do_insert() -> Course:
+            created = self.db.add_course(dlg.result_input)  # type: ignore[arg-type]
+            self.refresh_all(preserve_course_id=created.id)
+            self.statusBar().showMessage(S.status_added.format(title=created.title), 4000)
+            return created
+
+        return run_safely(self, self.paths.log_path, _do_insert)
+
+    def action_edit_selected(self) -> None:
+        course = self.get_selected_course()
+        if course is not None:
+            self.edit_course(course)
+
+    def edit_course(self, course: Course) -> Course | None:
+        fresh = self.db.get_course(course.id)
+        if fresh is None:
+            self.refresh_all()
+            return None
+
+        dlg = CourseFormDialog(
+            self.db,
+            self.image_store,
+            course=fresh,
+            parent=self,
+        )
+        if dlg.exec() != CourseFormDialog.DialogCode.Accepted:
+            return None
+
+        if dlg.delete_requested:
+            self._perform_delete_course(fresh)
+            return None
+
+        if dlg.result_input is None:
+            return None
+
+        def _do_update() -> Course:
+            if dlg.deleted_old_image:
+                self.thumb_loader.invalidate(dlg.deleted_old_image)
+            updated = self.db.update_course(fresh.id, dlg.result_input)  # type: ignore[arg-type]
+            if updated.image_filename:
+                self.thumb_loader.invalidate(updated.image_filename)
+            self.refresh_all(preserve_course_id=updated.id)
+            self.statusBar().showMessage(S.status_updated.format(title=updated.title), 4000)
+            return updated
+
+        return run_safely(self, self.paths.log_path, _do_update)
+
+    def action_delete_selected(self) -> None:
+        course = self.get_selected_course()
+        if course is None:
+            return
+        reply = QMessageBox.question(
+            self,
+            S.confirm_delete_title,
+            S.confirm_delete_msg.format(title=course.title),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self._perform_delete_course(course)
+
+    def _perform_delete_course(self, course: Course) -> None:
+        def _do_delete() -> None:
+            deleted = self.db.delete_course(course.id)
+            if deleted is not None and deleted.image_filename:
+                self.image_store.delete_image(deleted.image_filename)
+                self.thumb_loader.invalidate(deleted.image_filename)
+            self.refresh_all()
+            self.statusBar().showMessage(S.status_deleted.format(title=course.title), 4000)
+
+        run_safely(self, self.paths.log_path, _do_delete)
+
+    def action_quick_paste(self) -> Course | None:
+        """主視窗按 Ctrl+V 時：剪貼簿是圖片就開新增對話框並帶入圖片；是網址就帶入網址。"""
+        img_bytes = extract_clipboard_image_bytes()
+        if img_bytes is not None:
+            return self.action_add_course(initial_image_bytes=img_bytes)
+
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is not None:
+            mime = clipboard.mimeData()
+            candidate_text = ""
+            if mime is not None and mime.hasUrls():
+                for qurl in mime.urls():
+                    if not qurl.isLocalFile():
+                        candidate_text = qurl.toString().strip()
+                        break
+            if not candidate_text:
+                candidate_text = clipboard.text().strip()
+
+            if looks_like_url(candidate_text):
+                return self.action_add_course(initial_url=candidate_text)
+
+        self.statusBar().showMessage(S.status_quick_paste_nothing, 3500)
+        return None
+
+    def action_copy_list(self) -> str:
+        """將目前篩選與排序結果複製為文字清單放入剪貼簿。"""
+        courses = self.course_model.courses
+        if not courses:
+            self.statusBar().showMessage(S.status_copy_empty, 3500)
+            return ""
+        text = format_courses_as_text(courses)
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(text)
+        self.statusBar().showMessage(S.status_copied_list.format(count=len(courses)), 4000)
+        return text
+
+    def action_export_backup(self) -> None:
+        today_str = datetime.now().strftime("%Y%m%d")
+        default_name = S.export_default_filename.format(date=today_str)
+        dest_path, _ = QFileDialog.getSaveFileName(
+            self,
+            S.export_dialog_title,
+            default_name,
+            S.export_dialog_filter,
+        )
+        if not dest_path:
+            return
+
+        def _do_export() -> None:
+            target = Path(dest_path)
+            if target.suffix.lower() != ".zip":
+                target = target.with_suffix(".zip")
+            count = export_backup_zip(self.db, self.image_store, target)
+            QMessageBox.information(
+                self,
+                S.export_success_title,
+                S.export_success_msg.format(count=count, path=str(target)),
+            )
+
+        run_safely(self, self.paths.log_path, _do_export)
+
+    def action_import_backup(self) -> None:
+        src_path, _ = QFileDialog.getOpenFileName(
+            self,
+            S.import_dialog_title,
+            "",
+            S.import_dialog_filter,
+        )
+        if not src_path:
+            return
+
+        zip_file = Path(src_path)
+        mode_dlg = BackupImportModeDialog(zip_file.name, parent=self)
+        if mode_dlg.exec() != BackupImportModeDialog.DialogCode.Accepted:
+            return
+
+        chosen_mode = mode_dlg.selected_mode
+        if chosen_mode == "replace":
+            # 「全部取代」前必須再確認一次
+            current_total = self.db.count_courses()
+            confirm = QMessageBox.warning(
+                self,
+                S.import_replace_confirm_title,
+                S.import_replace_confirm_msg.format(current_count=current_total),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if confirm != QMessageBox.StandardButton.Yes:
+                return
+
+        def _do_import() -> None:
+            result = import_backup_zip(
+                self.db,
+                self.image_store,
+                zip_file,
+                mode=chosen_mode,
+            )
+            self.thumb_loader.clear()
+            self.refresh_all()
+            if result.mode == "merge":
+                msg = S.import_merge_success_msg.format(
+                    imported=result.imported_count,
+                    skipped=result.skipped_count,
+                )
+            else:
+                msg = S.import_replace_success_msg.format(imported=result.imported_count)
+            QMessageBox.information(self, S.import_success_title, msg)
+
+        run_safely(self, self.paths.log_path, _do_import)
+
+    def action_open_settings(self) -> None:
+        dlg = SettingsDialog(self.paths.base_dir, self.theme_manager, parent=self)
+        dlg.exec()
+        self._settings.theme_mode = self.theme_manager.mode.value
+        self._save_current_state()
+
+    def action_show_about(self) -> None:
+        QMessageBox.about(
+            self,
+            S.about_title,
+            S.about_body.format(version=__version__),
+        )
+
+    # ------------------------------------------------------------------
+    # 事件回呼
+    # ------------------------------------------------------------------
+
+    def _on_search_text_changed(self, _text: str) -> None:
+        self._search_timer.start()
+
+    def _on_sort_changed(self) -> None:
+        self._settings.sort_order = self.get_current_sort_order().value
+        self.refresh_courses()
+
+    def _on_tag_selection_changed(self) -> None:
+        if self._suppress_tag_signal:
+            return
+        self.btn_clear_tags.setVisible(bool(self.tag_list.selectedItems()))
+        self.refresh_courses()
+
+    def _on_thumbnail_ready(self, image_filename: str) -> None:
+        self.course_model.notify_thumbnail_loaded(image_filename)
+
+    def _on_theme_colors_changed(self, colors: ThemeColors) -> None:
+        self.course_delegate.set_colors(colors)
+        self.course_view.viewport().update()
+
+    def _on_course_double_clicked(self, index: QModelIndex) -> None:
+        course = self.course_model.course_at(index)
+        if course is None:
+            return
+        fresh = self.db.get_course(course.id)
+        if fresh is None:
+            self.refresh_all()
+            return
+
+        dlg = CourseDetailDialog(fresh, self.image_store, parent=self)
+        dlg.exec()
+        if dlg.requested_action == CourseDetailDialog.ACTION_EDIT:
+            self.edit_course(fresh)
+        elif dlg.requested_action == CourseDetailDialog.ACTION_DELETE:
+            self._perform_delete_course(fresh)
+
+    def _on_course_context_menu(self, pos: QPoint) -> None:
+        index = self.course_view.indexAt(pos)
+        if not index.isValid():
+            return
+        course = self.course_model.course_at(index)
+        if course is None:
+            return
+
+        menu = QMenu(self)
+        act_detail = menu.addAction(S.context_open_detail)
+        act_open_url = menu.addAction(S.context_open_url)
+        act_open_url.setEnabled(is_safe_https_url(course.url))
+        menu.addSeparator()
+        act_edit = menu.addAction(S.context_edit)
+        act_del = menu.addAction(S.context_delete)
+
+        chosen = menu.exec(self.course_view.viewport().mapToGlobal(pos))
+        if chosen == act_detail:
+            self._on_course_double_clicked(index)
+        elif chosen == act_open_url:
+            open_course_url_safely(self, course.url)
+        elif chosen == act_edit:
+            self.edit_course(course)
+        elif chosen == act_del:
+            self.action_delete_selected()
+
+    # ------------------------------------------------------------------
+    # 視窗幾何與偏好設定還原／儲存
+    # ------------------------------------------------------------------
+
+    def _restore_saved_state(self) -> None:
+        # 1. 排序選單
+        sort_idx = self.sort_combo.findData(self._settings.get_sort_order().value)
+        if sort_idx >= 0:
+            self.sort_combo.blockSignals(True)
+            self.sort_combo.setCurrentIndex(sort_idx)
+            self.sort_combo.blockSignals(False)
+
+        # 2. 檢視模式
+        self.set_view_mode(self._settings.get_view_mode())
+
+        # 3. 左右分割寬度
+        if self._settings.splitter_sizes and len(self._settings.splitter_sizes) == 2:
+            self.splitter.setSizes(self._settings.splitter_sizes)
+
+        # 4. 視窗大小與位置（含螢幕邊界安全檢查）
+        if self._settings.window_geometry_b64:
+            try:
+                raw_bytes = base64.b64decode(self._settings.window_geometry_b64.encode("ascii"))
+                self.restoreGeometry(QByteArray(raw_bytes))
+                self._ensure_on_visible_screen()
+            except Exception:
+                pass
+        if self._settings.window_maximized:
+            self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
+
+    def _ensure_on_visible_screen(self) -> None:
+        frame = self.frameGeometry()
+        for screen in QGuiApplication.screens():
+            if screen.availableGeometry().intersects(frame):
+                return
+        primary = QGuiApplication.primaryScreen()
+        if primary is not None:
+            avail = primary.availableGeometry()
+            self.resize(min(1180, avail.width() - 60), min(760, avail.height() - 60))
+            self.move(
+                avail.center().x() - self.width() // 2,
+                avail.center().y() - self.height() // 2,
+            )
+
+    def _save_current_state(self) -> None:
+        self._settings.theme_mode = self.theme_manager.mode.value
+        self._settings.view_mode = (
+            ViewMode.GRID.value if self.btn_view_grid.isChecked() else ViewMode.LIST.value
+        )
+        self._settings.sort_order = self.get_current_sort_order().value
+        self._settings.window_maximized = self.isMaximized()
+        if not self.isMaximized():
+            geom_bytes = bytes(self.saveGeometry())
+            self._settings.window_geometry_b64 = base64.b64encode(geom_bytes).decode("ascii")
+        self._settings.splitter_sizes = self.splitter.sizes()
+        try:
+            self.settings_store.save(self._settings)
+        except OSError:
+            pass
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._save_current_state()
+        self.thumb_loader.shutdown()
+        self.db.close()
+        super().closeEvent(event)

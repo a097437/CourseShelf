@@ -1,0 +1,73 @@
+"""應用程式偏好設定與視窗位置／大小持久化模組。"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
+
+from courseshelf.models import SortOrder, ThemeMode, ViewMode
+
+
+@dataclass
+class AppSettings:
+    theme_mode: str = ThemeMode.SYSTEM.value
+    view_mode: str = ViewMode.GRID.value
+    sort_order: str = SortOrder.RECENT.value
+    window_geometry_b64: str = ""
+    window_maximized: bool = False
+    splitter_sizes: list[int] | None = None
+
+    def get_theme_mode(self) -> ThemeMode:
+        try:
+            return ThemeMode(self.theme_mode)
+        except ValueError:
+            return ThemeMode.SYSTEM
+
+    def get_view_mode(self) -> ViewMode:
+        try:
+            return ViewMode(self.view_mode)
+        except ValueError:
+            return ViewMode.GRID
+
+    def get_sort_order(self) -> SortOrder:
+        try:
+            return SortOrder(self.sort_order)
+        except ValueError:
+            return SortOrder.RECENT
+
+
+class SettingsStore:
+    """將設定以 JSON 格式儲存於使用者資料夾內的 settings.json。"""
+
+    def __init__(self, settings_path: Path) -> None:
+        self.settings_path = Path(settings_path)
+
+    def load(self) -> AppSettings:
+        if not self.settings_path.is_file():
+            return AppSettings()
+        try:
+            raw = json.loads(self.settings_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                return AppSettings()
+            return AppSettings(
+                theme_mode=str(raw.get("theme_mode", ThemeMode.SYSTEM.value)),
+                view_mode=str(raw.get("view_mode", ViewMode.GRID.value)),
+                sort_order=str(raw.get("sort_order", SortOrder.RECENT.value)),
+                window_geometry_b64=str(raw.get("window_geometry_b64", "")),
+                window_maximized=bool(raw.get("window_maximized", False)),
+                splitter_sizes=(
+                    [int(x) for x in raw["splitter_sizes"]]
+                    if isinstance(raw.get("splitter_sizes"), list)
+                    else None
+                ),
+            )
+        except (OSError, ValueError, TypeError):
+            return AppSettings()
+
+    def save(self, settings: AppSettings) -> None:
+        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.settings_path.with_suffix(".json.tmp")
+        payload = json.dumps(asdict(settings), ensure_ascii=False, indent=2)
+        temp.write_text(payload, encoding="utf-8")
+        temp.replace(self.settings_path)

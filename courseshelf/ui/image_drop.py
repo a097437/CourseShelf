@@ -1,0 +1,336 @@
+"""支援選檔、拖放（Drag & Drop）與剪貼簿貼上的圖片預覽與暫存元件。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt
+from PySide6.QtGui import (
+    QColor,
+    QDragEnterEvent,
+    QDropEvent,
+    QFont,
+    QGuiApplication,
+    QImage,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QHBoxLayout,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from courseshelf.i18n import S
+from courseshelf.image_store import (
+    ImageStore,
+    UnsupportedImageError,
+    get_placeholder_info,
+    is_supported_image_file,
+)
+
+
+def qimage_to_png_bytes(qimage: QImage) -> bytes:
+    """將剪貼簿中的 QImage 轉為記憶體中的 PNG 位元組。"""
+    byte_array = QByteArray()
+    buffer = QBuffer(byte_array)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    qimage.save(buffer, "PNG")
+    buffer.close()
+    return bytes(byte_array)
+
+
+def extract_clipboard_image_bytes() -> bytes | None:
+    """從系統剪貼簿擷取圖片位元組（支援直接複製的像素圖，以及在檔案總管複製的圖片檔）。"""
+    clipboard = QGuiApplication.clipboard()
+    if clipboard is None:
+        return None
+    mime = clipboard.mimeData()
+    if mime is None:
+        return None
+
+    # 1. 檢查是否為複製的本機圖片檔案
+    if mime.hasUrls():
+        for qurl in mime.urls():
+            if qurl.isLocalFile():
+                local_path = Path(qurl.toLocalFile())
+                if local_path.is_file() and is_supported_image_file(local_path):
+                    try:
+                        return local_path.read_bytes()
+                    except OSError:
+                        pass
+
+    # 2. 檢查是否為點陣影像（如螢幕截圖或右鍵複製圖片）
+    if mime.hasImage():
+        qimg = clipboard.image()
+        if not qimg.isNull():
+            return qimage_to_png_bytes(qimg)
+
+    return None
+
+
+class _ImagePreviewCanvas(QWidget):
+    """16:9 預覽畫布：有圖片時繪製等比例預覽，無圖片時即時顯示講師名稱雜湊色塊與拖放提示。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setMinimumSize(320, 180)
+        self.setFixedHeight(196)
+        self._pixmap: QPixmap | None = None
+        self._instructor: str = ""
+        self._title: str = ""
+        self._drag_active: bool = False
+
+    def set_pixmap(self, pixmap: QPixmap | None) -> None:
+        self._pixmap = pixmap
+        self.update()
+
+    def set_placeholder_context(self, instructor: str, title: str) -> None:
+        self._instructor = instructor
+        self._title = title
+        if self._pixmap is None:
+            self.update()
+
+    def set_drag_active(self, active: bool) -> None:
+        self._drag_active = active
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHints(
+            QPainter.RenderHint.Antialiasing
+            | QPainter.RenderHint.TextAntialiasing
+            | QPainter.RenderHint.SmoothPixmapTransform
+        )
+
+        rect = QRectF(self.rect().adjusted(2, 2, -2, -2))
+        path = QPainterPath()
+        path.addRoundedRect(rect, 8.0, 8.0)
+
+        painter.save()
+        painter.setClipPath(path)
+
+        if self._pixmap is not None and not self._pixmap.isNull():
+            painter.fillRect(rect, QColor("#151820"))
+            scaled = self._pixmap.scaled(
+                rect.size().toSize(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            x = rect.left() + (rect.width() - scaled.width()) / 2.0
+            y = rect.top() + (rect.height() - scaled.height()) / 2.0
+            painter.drawPixmap(int(x), int(y), scaled)
+        else:
+            label, bg_hex = get_placeholder_info(self._instructor, self._title)
+            painter.fillRect(rect, QColor(bg_hex))
+
+            initials_font = QFont(self.font())
+            initials_font.setPointSize(26)
+            initials_font.setBold(True)
+            painter.setFont(initials_font)
+            painter.setPen(QColor("#FFFFFF"))
+
+            top_area = QRectF(rect.left(), rect.top() + 18, rect.width(), 72)
+            painter.drawText(top_area, Qt.AlignmentFlag.AlignCenter, label)
+
+            hint_font = QFont(self.font())
+            hint_font.setPointSize(9)
+            painter.setFont(hint_font)
+            painter.setPen(QColor(255, 255, 255, 220))
+            bottom_area = QRectF(rect.left() + 12, rect.top() + 100, rect.width() - 24, 72)
+            painter.drawText(bottom_area, Qt.AlignmentFlag.AlignCenter, S.img_drop_hint)
+
+        painter.restore()
+
+        border_pen = QPen(
+            QColor("#4C86F9") if self._drag_active else QColor(140, 150, 170, 140),
+            2.5 if self._drag_active else 1.2,
+            Qt.PenStyle.DashLine if self._pixmap is None else Qt.PenStyle.SolidLine,
+        )
+        painter.setPen(border_pen)
+        painter.drawPath(path)
+
+
+class ImagePickerWidget(QWidget):
+    """封裝圖片選取、拖放與剪貼簿貼上，並支援在按下「儲存」時才正式寫入與清除舊檔。"""
+
+    def __init__(
+        self,
+        image_store: ImageStore,
+        *,
+        existing_filename: str = "",
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self._image_store = image_store
+        self._original_filename = existing_filename.strip()
+        self._current_existing_filename = self._original_filename
+        self._pending_bytes: bytes | None = None
+        self._pending_hint_name: str = ""
+
+        self.setAcceptDrops(True)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+
+        self._canvas = _ImagePreviewCanvas(self)
+        layout.addWidget(self._canvas)
+
+        btn_row = QHBoxLayout()
+        btn_row.setContentsMargins(0, 0, 0, 0)
+        btn_row.setSpacing(8)
+
+        self.btn_choose = QPushButton(S.img_btn_choose, self)
+        self.btn_paste = QPushButton(S.img_btn_paste, self)
+        self.btn_remove = QPushButton(S.img_btn_remove, self)
+
+        self.btn_choose.clicked.connect(self.choose_file_dialog)
+        self.btn_paste.clicked.connect(self.paste_from_clipboard)
+        self.btn_remove.clicked.connect(self.clear_image)
+
+        btn_row.addWidget(self.btn_choose)
+        btn_row.addWidget(self.btn_paste)
+        btn_row.addWidget(self.btn_remove)
+        btn_row.addStretch(1)
+        layout.addLayout(btn_row)
+
+        self._refresh_initial_preview()
+
+    def set_placeholder_context(self, instructor: str, title: str) -> None:
+        self._canvas.set_placeholder_context(instructor, title)
+
+    def has_image(self) -> bool:
+        return self._pending_bytes is not None or bool(self._current_existing_filename)
+
+    def load_from_bytes(self, raw_bytes: bytes, *, hint_name: str = "clipboard.png") -> bool:
+        qimg = QImage.fromData(raw_bytes)
+        if qimg.isNull():
+            QMessageBox.warning(self, S.error_dialog_title, S.img_unsupported_msg)
+            return False
+        self._pending_bytes = raw_bytes
+        self._pending_hint_name = hint_name
+        self._canvas.set_pixmap(QPixmap.fromImage(qimg))
+        self._update_buttons()
+        return True
+
+    def load_from_file(self, file_path: Path | str) -> bool:
+        path = Path(file_path)
+        if not path.is_file() or not is_supported_image_file(path):
+            QMessageBox.warning(self, S.error_dialog_title, S.img_unsupported_msg)
+            return False
+        try:
+            raw_bytes = path.read_bytes()
+        except OSError as exc:
+            QMessageBox.warning(self, S.error_dialog_title, str(exc))
+            return False
+        return self.load_from_bytes(raw_bytes, hint_name=path.name)
+
+    def choose_file_dialog(self) -> None:
+        selected, _ = QFileDialog.getOpenFileName(
+            self,
+            S.img_dialog_title,
+            "",
+            S.img_dialog_filter,
+        )
+        if selected:
+            self.load_from_file(Path(selected))
+
+    def paste_from_clipboard(self) -> bool:
+        raw = extract_clipboard_image_bytes()
+        if raw is None:
+            QMessageBox.information(self, S.app_title, S.img_clipboard_empty_msg)
+            return False
+        return self.load_from_bytes(raw, hint_name="clipboard.png")
+
+    def clear_image(self) -> None:
+        self._pending_bytes = None
+        self._pending_hint_name = ""
+        self._current_existing_filename = ""
+        self._canvas.set_pixmap(None)
+        self._update_buttons()
+
+    def commit_changes(self) -> tuple[str, str]:
+        """於使用者按下對話框「儲存」時呼叫。
+
+        回傳 (最終應寫入資料庫的 image_filename, 已刪除或需從快取清除的舊檔名)。
+        """
+        deleted_old = ""
+        if self._pending_bytes is not None:
+            new_filename = self._image_store.save_image_from_bytes(
+                self._pending_bytes,
+                hint_filename=self._pending_hint_name,
+            )
+            if self._original_filename and self._original_filename != new_filename:
+                self._image_store.delete_image(self._original_filename)
+                deleted_old = self._original_filename
+            return new_filename, deleted_old
+
+        if not self._current_existing_filename and self._original_filename:
+            self._image_store.delete_image(self._original_filename)
+            deleted_old = self._original_filename
+            return "", deleted_old
+
+        return self._current_existing_filename, ""
+
+    # ------------------------------------------------------------------
+    # 拖放事件
+    # ------------------------------------------------------------------
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        mime = event.mimeData()
+        if mime is not None and (self._extract_dropped_image_path(mime) is not None or mime.hasImage()):
+            self._canvas.set_drag_active(True)
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, _event) -> None:
+        self._canvas.set_drag_active(False)
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        self._canvas.set_drag_active(False)
+        mime = event.mimeData()
+        if mime is None:
+            return
+        img_path = self._extract_dropped_image_path(mime)
+        if img_path is not None:
+            if self.load_from_file(img_path):
+                event.acceptProposedAction()
+            return
+        if mime.hasImage():
+            img_data = mime.imageData()
+            if isinstance(img_data, QImage) and not img_data.isNull():
+                if self.load_from_bytes(qimage_to_png_bytes(img_data)):
+                    event.acceptProposedAction()
+
+    @staticmethod
+    def _extract_dropped_image_path(mime) -> Path | None:
+        if mime.hasUrls():
+            for qurl in mime.urls():
+                if qurl.isLocalFile():
+                    candidate = Path(qurl.toLocalFile())
+                    if candidate.is_file() and is_supported_image_file(candidate):
+                        return candidate
+        return None
+
+    def _refresh_initial_preview(self) -> None:
+        if self._current_existing_filename:
+            img_path = self._image_store.get_image_path(self._current_existing_filename)
+            if img_path is not None:
+                pix = QPixmap(str(img_path))
+                if not pix.isNull():
+                    self._canvas.set_pixmap(pix)
+                else:
+                    self._current_existing_filename = ""
+            else:
+                self._current_existing_filename = ""
+        self._update_buttons()
+
+    def _update_buttons(self) -> None:
+        self.btn_remove.setEnabled(self.has_image())

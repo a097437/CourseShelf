@@ -1,0 +1,72 @@
+"""應用程式啟動進入點：支援 `python -m courseshelf` 直接執行。"""
+
+from __future__ import annotations
+
+import sys
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QApplication
+
+from courseshelf import __app_name__, __version__
+from courseshelf.db import CourseDatabase
+from courseshelf.i18n import S
+from courseshelf.image_store import ImageStore
+from courseshelf.logging_setup import get_logger, install_global_excepthook, setup_logging
+from courseshelf.paths import DataPaths
+from courseshelf.settings_store import SettingsStore
+from courseshelf.ui.error_dialog import show_friendly_error
+from courseshelf.ui.main_window import MainWindow
+from courseshelf.ui.theme import ThemeManager
+
+
+def main(argv: list[str] | None = None) -> int:
+    # Qt 6 原生開啟高 DPI，設定分數縮放不模糊
+    QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
+        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+    )
+
+    paths = DataPaths.create()
+    logger = setup_logging(paths.log_path)
+
+    app = QApplication(argv if argv is not None else sys.argv)
+    app.setApplicationName(__app_name__)
+    app.setApplicationDisplayName(S.app_title)
+    app.setApplicationVersion(__version__)
+
+    install_global_excepthook(
+        paths.log_path,
+        ui_error_callback=lambda summary, details, log_path: show_friendly_error(
+            app.activeWindow(),
+            summary,
+            details,
+            log_path,
+        ),
+    )
+
+    try:
+        settings_store = SettingsStore(paths.settings_path)
+        initial_settings = settings_store.load()
+        theme_manager = ThemeManager(app, initial_mode=initial_settings.get_theme_mode())
+
+        db = CourseDatabase(paths.db_path)
+        image_store = ImageStore(paths.images_dir)
+
+        window = MainWindow(
+            paths=paths,
+            db=db,
+            image_store=image_store,
+            settings_store=settings_store,
+            theme_manager=theme_manager,
+        )
+        window.show()
+        logger.info("CourseShelf v%s started (data_dir=%s)", __version__, paths.base_dir)
+        return app.exec()
+    except Exception as exc:
+        logger.exception("Fatal startup error")
+        show_friendly_error(None, str(exc), "", paths.log_path)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

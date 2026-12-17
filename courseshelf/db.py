@@ -1,0 +1,483 @@
+"""SQLite 資料庫存取、版本控制與結構遷移模組。"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+import sqlite3
+from typing import Callable
+
+from courseshelf.models import Course, CourseInput, SortOrder, TagCount
+from courseshelf.url_parser import normalize_url_for_compare
+
+MigrationFunc = Callable[[sqlite3.Connection], None]
+
+
+def utc_now_iso() -> str:
+    """回傳目前 UTC 時間的 ISO-8601 字串（秒級精度）。"""
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def normalize_tag_list(tags: list[str]) -> list[str]:
+    """清理並去除重複標籤（不分大小寫去重，保留首次輸入的大小寫與順序）。"""
+    result: list[str] = []
+    seen_lower: set[str] = set()
+    for raw in tags:
+        cleaned = raw.strip().lstrip("#").strip()
+        if not cleaned:
+            continue
+        key = cleaned.casefold()
+        if key not in seen_lower:
+            seen_lower.add(key)
+            result.append(cleaned)
+    return result
+
+
+def parse_tags_string(raw: str) -> list[str]:
+    """將以半形或全形逗號分隔的標籤字串解析為去重清單。"""
+    normalized_sep = raw.replace("，", ",").replace("、", ",")
+    parts = normalized_sep.split(",")
+    return normalize_tag_list(parts)
+
+
+def _migration_001_initial(conn: sqlite3.Connection) -> None:
+    """v1 初始資料庫結構：courses、tags 與多對多關聯表 course_tags。"""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS courses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            instructor TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL DEFAULT '',
+            normalized_url TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            image_filename TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS tags (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE
+        );
+
+        CREATE TABLE IF NOT EXISTS course_tags (
+            course_id INTEGER NOT NULL,
+            tag_id INTEGER NOT NULL,
+            PRIMARY KEY (course_id, tag_id),
+            FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+            FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_courses_normalized_url ON courses(normalized_url);
+        CREATE INDEX IF NOT EXISTS idx_courses_created_at ON courses(created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_courses_instructor ON courses(instructor COLLATE NOCASE);
+        CREATE INDEX IF NOT EXISTS idx_courses_title ON courses(title COLLATE NOCASE);
+        CREATE INDEX IF NOT EXISTS idx_course_tags_tag_id ON course_tags(tag_id);
+        """
+    )
+
+
+MIGRATIONS: list[tuple[int, str, MigrationFunc]] = [
+    (1, "Initial schema with courses, tags, and course_tags", _migration_001_initial),
+]
+
+CURRENT_SCHEMA_VERSION: int = MIGRATIONS[-1][0]
+
+
+class CourseDatabase:
+    """封裝 SQLite 連線、遷移與所有課程／標籤 CRUD 操作。"""
+
+    def __init__(
+        self,
+        db_path: Path | str,
+        migrations: list[tuple[int, str, MigrationFunc]] | None = None,
+    ) -> None:
+        self.db_path = Path(db_path)
+        if str(self.db_path) != ":memory:":
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._migrations = migrations if migrations is not None else MIGRATIONS
+        self._conn = sqlite3.connect(str(self.db_path))
+        self._conn.row_factory = sqlite3.Row
+        self._configure_connection()
+        self.apply_migrations()
+
+    def _configure_connection(self) -> None:
+        self._conn.execute("PRAGMA foreign_keys = ON;")
+        if str(self.db_path) != ":memory:":
+            self._conn.execute("PRAGMA journal_mode = WAL;")
+        self._conn.execute("PRAGMA synchronous = NORMAL;")
+
+    def close(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+
+    def get_schema_version(self) -> int:
+        row = self._conn.execute("PRAGMA user_version;").fetchone()
+        return int(row[0]) if row else 0
+
+    def apply_migrations(self) -> int:
+        """依序套用尚未執行的資料庫遷移，並更新 PRAGMA user_version 與遷移紀錄表。"""
+        with self._conn:
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                );
+                """
+            )
+            current_ver = self.get_schema_version()
+            for version, description, func in sorted(self._migrations, key=lambda item: item[0]):
+                if version > current_ver:
+                    func(self._conn)
+                    self._conn.execute(
+                        "INSERT OR REPLACE INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
+                        (version, description, utc_now_iso()),
+                    )
+                    self._conn.execute(f"PRAGMA user_version = {int(version)};")
+                    current_ver = version
+        return self.get_schema_version()
+
+    def list_migration_history(self) -> list[dict[str, object]]:
+        rows = self._conn.execute(
+            "SELECT version, description, applied_at FROM schema_migrations ORDER BY version ASC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    # ------------------------------------------------------------------
+    # CRUD 操作
+    # ------------------------------------------------------------------
+
+    def add_course(
+        self,
+        data: CourseInput,
+        *,
+        created_at: str | None = None,
+        updated_at: str | None = None,
+    ) -> Course:
+        title = data.title.strip()
+        if not title:
+            raise ValueError("課程名稱為必填欄位。")
+
+        instructor = data.instructor.strip()
+        url = data.url.strip()
+        normalized_url = normalize_url_for_compare(url)
+        notes = data.notes.strip()
+        image_filename = data.image_filename.strip()
+        tags = normalize_tag_list(data.tags)
+
+        now = utc_now_iso()
+        c_at = created_at or now
+        u_at = updated_at or c_at
+
+        with self._conn:
+            cur = self._conn.execute(
+                """
+                INSERT INTO courses (
+                    title, instructor, url, normalized_url, notes, image_filename, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (title, instructor, url, normalized_url, notes, image_filename, c_at, u_at),
+            )
+            course_id = int(cur.lastrowid)
+            self._set_course_tags(course_id, tags)
+
+        course = self.get_course(course_id)
+        assert course is not None
+        return course
+
+    def update_course(self, course_id: int, data: CourseInput) -> Course:
+        title = data.title.strip()
+        if not title:
+            raise ValueError("課程名稱為必填欄位。")
+
+        existing = self.get_course(course_id)
+        if existing is None:
+            raise KeyError(f"找不到 ID 為 {course_id} 的課程。")
+
+        instructor = data.instructor.strip()
+        url = data.url.strip()
+        normalized_url = normalize_url_for_compare(url)
+        notes = data.notes.strip()
+        image_filename = data.image_filename.strip()
+        tags = normalize_tag_list(data.tags)
+        u_at = utc_now_iso()
+
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE courses
+                SET title = ?,
+                    instructor = ?,
+                    url = ?,
+                    normalized_url = ?,
+                    notes = ?,
+                    image_filename = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (title, instructor, url, normalized_url, notes, image_filename, u_at, course_id),
+            )
+            self._set_course_tags(course_id, tags)
+            self._prune_unused_tags()
+
+        updated = self.get_course(course_id)
+        assert updated is not None
+        return updated
+
+    def delete_course(self, course_id: int) -> Course | None:
+        existing = self.get_course(course_id)
+        if existing is None:
+            return None
+        with self._conn:
+            self._conn.execute("DELETE FROM courses WHERE id = ?", (course_id,))
+            self._prune_unused_tags()
+        return existing
+
+    def clear_all_courses(self) -> None:
+        with self._conn:
+            self._conn.execute("DELETE FROM course_tags;")
+            self._conn.execute("DELETE FROM courses;")
+            self._conn.execute("DELETE FROM tags;")
+
+    def get_course(self, course_id: int) -> Course | None:
+        row = self._conn.execute(
+            "SELECT * FROM courses WHERE id = ?",
+            (course_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        tags_map = self._fetch_tags_for_courses([course_id])
+        return self._row_to_course(row, tags_map.get(course_id, []))
+
+    def count_courses(self) -> int:
+        row = self._conn.execute("SELECT COUNT(*) FROM courses").fetchone()
+        return int(row[0]) if row else 0
+
+    def find_duplicates_by_url(
+        self,
+        url: str,
+        *,
+        exclude_course_id: int | None = None,
+    ) -> list[Course]:
+        """依標準化網址尋找已存在的重複課程（忽略查詢參數與結尾斜線）。"""
+        normalized = normalize_url_for_compare(url)
+        if not normalized:
+            return []
+
+        if exclude_course_id is not None:
+            rows = self._conn.execute(
+                "SELECT * FROM courses WHERE normalized_url = ? AND id != ? ORDER BY id ASC",
+                (normalized, exclude_course_id),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM courses WHERE normalized_url = ? ORDER BY id ASC",
+                (normalized,),
+            ).fetchall()
+
+        if not rows:
+            return []
+        ids = [int(r["id"]) for r in rows]
+        tags_map = self._fetch_tags_for_courses(ids)
+        return [self._row_to_course(r, tags_map.get(int(r["id"]), [])) for r in rows]
+
+    def list_courses(
+        self,
+        *,
+        search: str = "",
+        selected_tags: list[str] | None = None,
+        tag_match_all: bool = False,
+        sort_order: SortOrder = SortOrder.RECENT,
+    ) -> list[Course]:
+        """依搜尋關鍵字、多選標籤與排序方式查詢課程清單。
+
+        預設多選標籤採聯集（點選多個分類標籤時顯示符合任一所選標籤的課程），
+        亦可傳入 tag_match_all=True 改為交集篩選。
+        """
+        where_clauses: list[str] = []
+        params: list[object] = []
+
+        keyword = search.strip()
+        if keyword:
+            like_pattern = f"%{keyword}%"
+            where_clauses.append(
+                """
+                (
+                    c.title LIKE ?
+                    OR c.instructor LIKE ?
+                    OR c.notes LIKE ?
+                    OR c.url LIKE ?
+                    OR EXISTS (
+                        SELECT 1
+                        FROM course_tags ct_s
+                        JOIN tags t_s ON t_s.id = ct_s.tag_id
+                        WHERE ct_s.course_id = c.id AND t_s.name LIKE ?
+                    )
+                )
+                """
+            )
+            params.extend([like_pattern, like_pattern, like_pattern, like_pattern, like_pattern])
+
+        active_tags = normalize_tag_list(selected_tags or [])
+        if active_tags:
+            placeholders = ", ".join("?" for _ in active_tags)
+            if tag_match_all and len(active_tags) > 1:
+                where_clauses.append(
+                    f"""
+                    c.id IN (
+                        SELECT ct_f.course_id
+                        FROM course_tags ct_f
+                        JOIN tags t_f ON t_f.id = ct_f.tag_id
+                        WHERE t_f.name IN ({placeholders})
+                        GROUP BY ct_f.course_id
+                        HAVING COUNT(DISTINCT LOWER(t_f.name)) = ?
+                    )
+                    """
+                )
+                params.extend(active_tags)
+                params.append(len(active_tags))
+            else:
+                where_clauses.append(
+                    f"""
+                    EXISTS (
+                        SELECT 1
+                        FROM course_tags ct_f
+                        JOIN tags t_f ON t_f.id = ct_f.tag_id
+                        WHERE ct_f.course_id = c.id AND t_f.name IN ({placeholders})
+                    )
+                    """
+                )
+                params.extend(active_tags)
+
+        where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+
+        if sort_order == SortOrder.INSTRUCTOR_AZ:
+            # 無講師名稱的課程排在有講師名稱之後，再依課名排序
+            order_sql = """
+                ORDER BY
+                    CASE WHEN TRIM(c.instructor) = '' THEN 1 ELSE 0 END ASC,
+                    c.instructor COLLATE NOCASE ASC,
+                    c.title COLLATE NOCASE ASC,
+                    c.id DESC
+            """
+        elif sort_order == SortOrder.TITLE:
+            order_sql = "ORDER BY c.title COLLATE NOCASE ASC, c.id DESC"
+        else:
+            order_sql = "ORDER BY c.created_at DESC, c.id DESC"
+
+        query = f"SELECT c.* FROM courses c {where_sql} {order_sql}"
+        rows = self._conn.execute(query, params).fetchall()
+        if not rows:
+            return []
+
+        course_ids = [int(r["id"]) for r in rows]
+        tags_map = self._fetch_tags_for_courses(course_ids)
+        return [self._row_to_course(r, tags_map.get(int(r["id"]), [])) for r in rows]
+
+    def list_tag_counts(self) -> list[TagCount]:
+        """取得所有使用中標籤與其課程數量（依課程數遞減、名稱遞增排序）。"""
+        rows = self._conn.execute(
+            """
+            SELECT t.name AS name, COUNT(ct.course_id) AS cnt
+            FROM tags t
+            JOIN course_tags ct ON ct.tag_id = t.id
+            GROUP BY t.id
+            HAVING cnt > 0
+            ORDER BY cnt DESC, t.name COLLATE NOCASE ASC
+            """
+        ).fetchall()
+        return [TagCount(name=str(r["name"]), count=int(r["cnt"])) for r in rows]
+
+    def list_all_tag_names(self) -> list[str]:
+        rows = self._conn.execute(
+            """
+            SELECT DISTINCT t.name
+            FROM tags t
+            JOIN course_tags ct ON ct.tag_id = t.id
+            ORDER BY t.name COLLATE NOCASE ASC
+            """
+        ).fetchall()
+        return [str(r["name"]) for r in rows]
+
+    def list_all_instructors(self) -> list[str]:
+        rows = self._conn.execute(
+            """
+            SELECT DISTINCT instructor
+            FROM courses
+            WHERE TRIM(instructor) != ''
+            ORDER BY instructor COLLATE NOCASE ASC
+            """
+        ).fetchall()
+        return [str(r["instructor"]) for r in rows]
+
+    # ------------------------------------------------------------------
+    # 內部輔助方法
+    # ------------------------------------------------------------------
+
+    def _set_course_tags(self, course_id: int, tags: list[str]) -> None:
+        self._conn.execute("DELETE FROM course_tags WHERE course_id = ?", (course_id,))
+        for tag_name in tags:
+            row = self._conn.execute(
+                "SELECT id FROM tags WHERE name = ? COLLATE NOCASE",
+                (tag_name,),
+            ).fetchone()
+            if row is not None:
+                tag_id = int(row["id"])
+            else:
+                cur = self._conn.execute(
+                    "INSERT INTO tags (name) VALUES (?)",
+                    (tag_name,),
+                )
+                tag_id = int(cur.lastrowid)
+            self._conn.execute(
+                "INSERT OR IGNORE INTO course_tags (course_id, tag_id) VALUES (?, ?)",
+                (course_id, tag_id),
+            )
+
+    def _prune_unused_tags(self) -> None:
+        self._conn.execute(
+            """
+            DELETE FROM tags
+            WHERE id NOT IN (SELECT DISTINCT tag_id FROM course_tags)
+            """
+        )
+
+    def _fetch_tags_for_courses(self, course_ids: list[int]) -> dict[int, list[str]]:
+        if not course_ids:
+            return {}
+        result: dict[int, list[str]] = {cid: [] for cid in course_ids}
+        # SQLite 預設變數上限為 999～32766，分批查詢確保數千門課程也安全無虞
+        chunk_size = 500
+        for start in range(0, len(course_ids), chunk_size):
+            chunk = course_ids[start : start + chunk_size]
+            placeholders = ", ".join("?" for _ in chunk)
+            rows = self._conn.execute(
+                f"""
+                SELECT ct.course_id AS course_id, t.name AS tag_name
+                FROM course_tags ct
+                JOIN tags t ON t.id = ct.tag_id
+                WHERE ct.course_id IN ({placeholders})
+                ORDER BY ct.rowid ASC
+                """,
+                chunk,
+            ).fetchall()
+            for r in rows:
+                result[int(r["course_id"])].append(str(r["tag_name"]))
+        return result
+
+    @staticmethod
+    def _row_to_course(row: sqlite3.Row, tags: list[str]) -> Course:
+        return Course(
+            id=int(row["id"]),
+            title=str(row["title"]),
+            instructor=str(row["instructor"]),
+            url=str(row["url"]),
+            tags=list(tags),
+            notes=str(row["notes"]),
+            image_filename=str(row["image_filename"]),
+            created_at=str(row["created_at"]),
+            updated_at=str(row["updated_at"]),
+        )

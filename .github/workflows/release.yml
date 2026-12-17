@@ -1,0 +1,144 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows Installer (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest pyinstaller
+
+      - name: Generate icons & sample backup
+        run: |
+          python scripts/generate_assets.py
+          python scripts/generate_sample_backup.py
+
+      - name: Run unit tests
+        run: pytest
+
+      - name: Build executable with PyInstaller
+        run: pyinstaller CourseShelf.spec --noconfirm --clean
+
+      - name: Extract version string
+        id: vars
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $ver = "${{ github.ref_name }}".TrimStart("v")
+          } else {
+            $ver = "0.1.0-dev"
+          }
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+              choco install innosetup --yes --no-progress
+            }
+          }
+
+      - name: Compile Windows Installer with Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = "iscc" }
+          & $iscc "/DMyAppVersion=${{ steps.vars.outputs.version }}" "installer\CourseShelf.iss"
+
+      - name: Upload Windows Installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/CourseShelf-Setup-*.exe
+
+  build-macos:
+    name: Build macOS App & DMG (Unsigned)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest pyinstaller
+
+      - name: Generate icons & sample backup
+        run: |
+          QT_QPA_PLATFORM=offscreen python scripts/generate_assets.py
+          python scripts/generate_sample_backup.py
+
+      - name: Run unit tests
+        run: QT_QPA_PLATFORM=offscreen pytest
+
+      - name: Build CourseShelf.app with PyInstaller
+        run: pyinstaller CourseShelf.spec --noconfirm --clean
+
+      - name: Package unsigned DMG
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="0.1.0-dev"
+          fi
+          mkdir -p dist/dmg_staging
+          cp -R "dist/CourseShelf.app" "dist/dmg_staging/"
+          ln -s /Applications "dist/dmg_staging/Applications"
+          hdiutil create \
+            -volname "CourseShelf" \
+            -srcfolder "dist/dmg_staging" \
+            -ov -format UDZO \
+            "dist/CourseShelf-${VERSION}-macOS.dmg"
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: dist/CourseShelf-*-macOS.dmg
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+
+      - name: Create GitHub Release and upload assets
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release_assets/CourseShelf-Setup-*.exe
+            release_assets/CourseShelf-*-macOS.dmg

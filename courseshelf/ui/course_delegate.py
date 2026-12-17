@@ -1,0 +1,505 @@
+"""課程卡片網格與清單檢視的自訂繪製 Delegate（支援 16:9 縮圖、預設色塊、站別、標籤與兩行筆記）。"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QModelIndex, QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
+from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem
+
+from courseshelf.i18n import S
+from courseshelf.image_store import get_placeholder_info
+from courseshelf.models import Course, ViewMode
+from courseshelf.ui.course_model import COURSE_ROLE, SITE_LABEL_ROLE
+from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors
+from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
+
+
+def _wrap_two_lines(text: str, fm: QFontMetrics, max_width: int) -> tuple[str, str]:
+    """將多行文字壓成最多兩行顯示，超出第二行寬度時自動加上省略號。"""
+    if max_width <= 10 or not text.strip():
+        return ("", "")
+
+    paragraphs = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not paragraphs:
+        return ("", "")
+
+    # 若使用者本來就分成多行，優先保留第一行換行結構
+    first_para = paragraphs[0]
+    if fm.horizontalAdvance(first_para) <= max_width:
+        line1 = first_para
+        remainder = " ".join(paragraphs[1:])
+        line2 = fm.elidedText(remainder, Qt.TextElideMode.ElideRight, max_width) if remainder else ""
+        return (line1, line2)
+
+    # 第一段本身超過一行寬度時，按字元切出第一行，剩餘與後續段落合併成第二行
+    full_joined = " ".join(paragraphs)
+    split_idx = 1
+    lo, hi = 1, len(full_joined)
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if fm.horizontalAdvance(full_joined[:mid]) <= max_width:
+            split_idx = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+
+    line1 = full_joined[:split_idx].rstrip()
+    rest = full_joined[split_idx:].lstrip()
+    line2 = fm.elidedText(rest, Qt.TextElideMode.ElideRight, max_width) if rest else ""
+    return (line1, line2)
+
+
+class CourseItemDelegate(QStyledItemDelegate):
+    """在 QListView 中高效繪製「卡片檢視」與「清單檢視」。"""
+
+    CARD_OUTER_WIDTH = 284
+    CARD_OUTER_HEIGHT = 336
+    CARD_MARGIN = 8
+
+    LIST_ROW_HEIGHT = 112
+    LIST_MARGIN_X = 10
+    LIST_MARGIN_Y = 5
+
+    def __init__(
+        self,
+        thumb_loader: AsyncThumbnailLoader,
+        colors: ThemeColors = LIGHT_COLORS,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self._thumb_loader = thumb_loader
+        self._colors = colors
+        self._view_mode = ViewMode.GRID
+
+    def set_colors(self, colors: ThemeColors) -> None:
+        self._colors = colors
+
+    def set_view_mode(self, mode: ViewMode) -> None:
+        self._view_mode = mode
+
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
+        if self._view_mode == ViewMode.GRID:
+            return QSize(self.CARD_OUTER_WIDTH, self.CARD_OUTER_HEIGHT)
+        viewport_width = option.widget.viewport().width() if option.widget is not None else 760
+        return QSize(max(420, viewport_width - 8), self.LIST_ROW_HEIGHT)
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
+        course: Course | None = index.data(COURSE_ROLE)
+        if course is None:
+            return
+        site_label: str = index.data(SITE_LABEL_ROLE) or ""
+
+        painter.save()
+        painter.setRenderHints(
+            QPainter.RenderHint.Antialiasing
+            | QPainter.RenderHint.TextAntialiasing
+            | QPainter.RenderHint.SmoothPixmapTransform
+        )
+
+        is_selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        is_hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+
+        if self._view_mode == ViewMode.GRID:
+            self._paint_grid_card(painter, option.rect, course, site_label, is_selected, is_hovered)
+        else:
+            self._paint_list_row(painter, option.rect, course, site_label, is_selected, is_hovered)
+
+        painter.restore()
+
+    # ------------------------------------------------------------------
+    # 卡片檢視繪製
+    # ------------------------------------------------------------------
+
+    def _paint_grid_card(
+        self,
+        painter: QPainter,
+        outer_rect: QRect,
+        course: Course,
+        site_label: str,
+        is_selected: bool,
+        is_hovered: bool,
+    ) -> None:
+        c = self._colors
+        card_rect = QRectF(
+            outer_rect.adjusted(
+                self.CARD_MARGIN,
+                self.CARD_MARGIN,
+                -self.CARD_MARGIN,
+                -self.CARD_MARGIN,
+            )
+        )
+        radius = 10.0
+
+        # 卡片底色與邊框
+        bg_color = (
+            QColor(c.bg_card_selected)
+            if is_selected
+            else QColor(c.bg_card_hover)
+            if is_hovered
+            else QColor(c.bg_card)
+        )
+        border_color = (
+            QColor(c.border_selected)
+            if is_selected
+            else QColor(c.border_strong)
+            if is_hovered
+            else QColor(c.border)
+        )
+        border_width = 2.0 if is_selected else 1.0
+
+        card_path = QPainterPath()
+        card_path.addRoundedRect(card_rect, radius, radius)
+        painter.fillPath(card_path, bg_color)
+
+        # 上方 16:9 縮圖區
+        thumb_w = card_rect.width()
+        thumb_h = round(thumb_w * 9.0 / 16.0)
+        thumb_rect = QRectF(card_rect.left(), card_rect.top(), thumb_w, thumb_h)
+
+        painter.save()
+        painter.setClipPath(card_path)
+        self._paint_thumbnail_or_placeholder(painter, thumb_rect, course, font_pt=24)
+        painter.restore()
+
+        # 縮圖下方分隔細線與卡片外框
+        painter.setPen(QPen(QColor(c.border), 1.0))
+        painter.drawLine(
+            QPointF(card_rect.left(), thumb_rect.bottom()),
+            QPointF(card_rect.right(), thumb_rect.bottom()),
+        )
+        painter.setPen(QPen(border_color, border_width))
+        painter.drawPath(card_path)
+
+        # 下方文字內容區
+        pad_x = 12
+        content_left = int(card_rect.left()) + pad_x
+        content_width = int(card_rect.width()) - pad_x * 2
+        cur_y = int(thumb_rect.bottom()) + 10
+
+        base_font = painter.font()
+
+        # 1. 講師 ＋ 站別標籤
+        meta_font = QFont(base_font)
+        meta_font.setPointSize(9)
+        painter.setFont(meta_font)
+        meta_fm = QFontMetrics(meta_font)
+
+        badge_width = 0
+        if site_label:
+            badge_text_w = meta_fm.horizontalAdvance(site_label)
+            badge_width = min(badge_text_w + 14, content_width // 2)
+            badge_rect = QRectF(
+                content_left + content_width - badge_width,
+                cur_y - 1,
+                badge_width,
+                meta_fm.height() + 4,
+            )
+            badge_path = QPainterPath()
+            badge_path.addRoundedRect(badge_rect, 4.0, 4.0)
+            painter.fillPath(badge_path, QColor(c.site_bg))
+            painter.setPen(QColor(c.site_fg))
+            elided_site = meta_fm.elidedText(site_label, Qt.TextElideMode.ElideRight, int(badge_width - 10))
+            painter.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, elided_site)
+
+        instructor_text = course.instructor.strip() or S.card_no_instructor
+        avail_inst_w = content_width - (badge_width + 8 if badge_width else 0)
+        painter.setPen(
+            QColor(c.text_secondary if course.instructor.strip() else c.text_muted)
+        )
+        elided_inst = meta_fm.elidedText(instructor_text, Qt.TextElideMode.ElideRight, max(20, avail_inst_w))
+        painter.drawText(
+            QRect(content_left, cur_y, max(20, avail_inst_w), meta_fm.height() + 2),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            elided_inst,
+        )
+        cur_y += meta_fm.height() + 7
+
+        # 2. 課程名稱（粗體）
+        title_font = QFont(base_font)
+        title_font.setPointSize(11)
+        title_font.setBold(True)
+        painter.setFont(title_font)
+        title_fm = QFontMetrics(title_font)
+        painter.setPen(QColor(c.text_primary))
+        elided_title = title_fm.elidedText(course.title, Qt.TextElideMode.ElideRight, content_width)
+        painter.drawText(
+            QRect(content_left, cur_y, content_width, title_fm.height() + 2),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            elided_title,
+        )
+        cur_y += title_fm.height() + 8
+
+        # 3. 標籤膠囊列
+        cur_y = self._paint_tag_pills(painter, base_font, course.tags, content_left, cur_y, content_width)
+        cur_y += 6
+
+        # 4. 筆記前兩行
+        notes_font = QFont(base_font)
+        notes_font.setPointSize(9)
+        painter.setFont(notes_font)
+        notes_fm = QFontMetrics(notes_font)
+        bottom_limit = int(card_rect.bottom()) - 8
+        if cur_y + notes_fm.height() <= bottom_limit:
+            if course.notes.strip():
+                painter.setPen(QColor(c.text_secondary))
+                line1, line2 = _wrap_two_lines(course.notes, notes_fm, content_width)
+                if line1:
+                    painter.drawText(
+                        QRect(content_left, cur_y, content_width, notes_fm.height() + 2),
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        line1,
+                    )
+                    cur_y += notes_fm.height() + 2
+                if line2 and cur_y + notes_fm.height() <= bottom_limit + 2:
+                    painter.drawText(
+                        QRect(content_left, cur_y, content_width, notes_fm.height() + 2),
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        line2,
+                    )
+            else:
+                painter.setPen(QColor(c.text_muted))
+                painter.drawText(
+                    QRect(content_left, cur_y, content_width, notes_fm.height() + 2),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    S.card_no_notes,
+                )
+
+    # ------------------------------------------------------------------
+    # 清單檢視繪製
+    # ------------------------------------------------------------------
+
+    def _paint_list_row(
+        self,
+        painter: QPainter,
+        outer_rect: QRect,
+        course: Course,
+        site_label: str,
+        is_selected: bool,
+        is_hovered: bool,
+    ) -> None:
+        c = self._colors
+        row_rect = QRectF(
+            outer_rect.adjusted(
+                self.LIST_MARGIN_X,
+                self.LIST_MARGIN_Y,
+                -self.LIST_MARGIN_X,
+                -self.LIST_MARGIN_Y,
+            )
+        )
+        radius = 8.0
+
+        bg_color = (
+            QColor(c.bg_card_selected)
+            if is_selected
+            else QColor(c.bg_card_hover)
+            if is_hovered
+            else QColor(c.bg_card)
+        )
+        border_color = (
+            QColor(c.border_selected)
+            if is_selected
+            else QColor(c.border_strong)
+            if is_hovered
+            else QColor(c.border)
+        )
+        border_width = 2.0 if is_selected else 1.0
+
+        row_path = QPainterPath()
+        row_path.addRoundedRect(row_rect, radius, radius)
+        painter.fillPath(row_path, bg_color)
+
+        # 左側 16:9 縮圖
+        thumb_pad = 8
+        thumb_h = row_rect.height() - thumb_pad * 2
+        thumb_w = round(thumb_h * 16.0 / 9.0)
+        thumb_rect = QRectF(row_rect.left() + thumb_pad, row_rect.top() + thumb_pad, thumb_w, thumb_h)
+
+        thumb_clip = QPainterPath()
+        thumb_clip.addRoundedRect(thumb_rect, 6.0, 6.0)
+        painter.save()
+        painter.setClipPath(thumb_clip)
+        self._paint_thumbnail_or_placeholder(painter, thumb_rect, course, font_pt=16)
+        painter.restore()
+
+        painter.setPen(QPen(border_color, border_width))
+        painter.drawPath(row_path)
+
+        # 右側文字區
+        text_left = int(thumb_rect.right()) + 14
+        text_width = int(row_rect.right()) - text_left - 14
+        if text_width <= 40:
+            return
+
+        cur_y = int(row_rect.top()) + 10
+        base_font = painter.font()
+
+        # 第一列：課程名稱（左） ＋ 講師與站別（右）
+        meta_font = QFont(base_font)
+        meta_font.setPointSize(9)
+        meta_fm = QFontMetrics(meta_font)
+
+        instructor_str = course.instructor.strip() or S.card_no_instructor
+        right_meta = f"{instructor_str}  ·  {site_label}" if site_label else instructor_str
+        meta_w = min(meta_fm.horizontalAdvance(right_meta) + 12, text_width // 2)
+
+        painter.setFont(meta_font)
+        painter.setPen(QColor(c.text_secondary))
+        painter.drawText(
+            QRect(text_left + text_width - meta_w, cur_y + 1, meta_w, meta_fm.height() + 2),
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+            meta_fm.elidedText(right_meta, Qt.TextElideMode.ElideRight, meta_w),
+        )
+
+        title_font = QFont(base_font)
+        title_font.setPointSize(11)
+        title_font.setBold(True)
+        painter.setFont(title_font)
+        title_fm = QFontMetrics(title_font)
+        painter.setPen(QColor(c.text_primary))
+        avail_title_w = max(40, text_width - meta_w - 10)
+        painter.drawText(
+            QRect(text_left, cur_y, avail_title_w, title_fm.height() + 2),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            title_fm.elidedText(course.title, Qt.TextElideMode.ElideRight, avail_title_w),
+        )
+        cur_y += title_fm.height() + 6
+
+        # 第二列：標籤膠囊
+        cur_y = self._paint_tag_pills(painter, base_font, course.tags, text_left, cur_y, text_width)
+        cur_y += 5
+
+        # 第三列：筆記前兩行
+        notes_font = QFont(base_font)
+        notes_font.setPointSize(9)
+        painter.setFont(notes_font)
+        notes_fm = QFontMetrics(notes_font)
+        bottom_limit = int(row_rect.bottom()) - 6
+        if course.notes.strip():
+            painter.setPen(QColor(c.text_secondary))
+            line1, line2 = _wrap_two_lines(course.notes, notes_fm, text_width)
+            if line1 and cur_y + notes_fm.height() <= bottom_limit + 2:
+                painter.drawText(
+                    QRect(text_left, cur_y, text_width, notes_fm.height() + 2),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    line1,
+                )
+                cur_y += notes_fm.height() + 1
+            if line2 and cur_y + notes_fm.height() <= bottom_limit + 2:
+                painter.drawText(
+                    QRect(text_left, cur_y, text_width, notes_fm.height() + 2),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    line2,
+                )
+        else:
+            painter.setPen(QColor(c.text_muted))
+            painter.drawText(
+                QRect(text_left, cur_y, text_width, notes_fm.height() + 2),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                S.card_no_notes,
+            )
+
+    # ------------------------------------------------------------------
+    # 共用元件繪製
+    # ------------------------------------------------------------------
+
+    def _paint_thumbnail_or_placeholder(
+        self,
+        painter: QPainter,
+        rect: QRectF,
+        course: Course,
+        *,
+        font_pt: int,
+    ) -> None:
+        pixmap: QPixmap | None = None
+        if course.image_filename:
+            pixmap = self._thumb_loader.request_pixmap(course.image_filename)
+
+        if pixmap is not None and not pixmap.isNull():
+            # 等比例放大填滿 16:9 區塊並置中裁切（不變形）
+            pw = pixmap.width()
+            ph = pixmap.height()
+            if pw > 0 and ph > 0:
+                target_ratio = rect.width() / max(1.0, rect.height())
+                src_ratio = pw / ph
+                if src_ratio > target_ratio:
+                    crop_w = round(ph * target_ratio)
+                    crop_x = (pw - crop_w) // 2
+                    src_rect = QRectF(crop_x, 0, crop_w, ph)
+                else:
+                    crop_h = round(pw / target_ratio)
+                    crop_y = (ph - crop_h) // 2
+                    src_rect = QRectF(0, crop_y, pw, crop_h)
+                painter.drawPixmap(rect, pixmap, src_rect)
+                return
+
+        # 沒有圖片（或背景載入完成前）：用講師名稱前兩個字與雜湊固定顏色繪製色塊
+        label, bg_hex = get_placeholder_info(course.instructor, course.title)
+        painter.fillRect(rect, QColor(bg_hex))
+
+        ph_font = QFont(painter.font())
+        ph_font.setPointSize(font_pt)
+        ph_font.setBold(True)
+        painter.setFont(ph_font)
+        painter.setPen(QColor("#FFFFFF"))
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
+
+    def _paint_tag_pills(
+        self,
+        painter: QPainter,
+        base_font: QFont,
+        tags: list[str],
+        left: int,
+        top: int,
+        max_width: int,
+    ) -> int:
+        tag_font = QFont(base_font)
+        tag_font.setPointSize(8)
+        painter.setFont(tag_font)
+        fm = QFontMetrics(tag_font)
+        pill_h = fm.height() + 5
+
+        if not tags:
+            return top + pill_h
+
+        c = self._colors
+        x = left
+        right_edge = left + max_width
+
+        for idx, tag in enumerate(tags):
+            remaining = len(tags) - idx
+            pill_text = f"#{tag}"
+            pill_w = min(fm.horizontalAdvance(pill_text) + 14, max_width)
+
+            # 若剩餘空間放不下當前標籤，顯示 +N 膠囊
+            overflow_reserve = 34 if remaining > 1 else 0
+            if x > left and x + pill_w + overflow_reserve > right_edge:
+                more_text = f"+{remaining}"
+                more_w = fm.horizontalAdvance(more_text) + 12
+                if x + more_w <= right_edge:
+                    more_rect = QRectF(x, top, more_w, pill_h)
+                    more_path = QPainterPath()
+                    more_path.addRoundedRect(more_rect, 4.5, 4.5)
+                    painter.fillPath(more_path, QColor(c.site_bg))
+                    painter.setPen(QColor(c.site_fg))
+                    painter.drawText(more_rect, Qt.AlignmentFlag.AlignCenter, more_text)
+                break
+
+            draw_w = min(pill_w, right_edge - x)
+            pill_rect = QRectF(x, top, draw_w, pill_h)
+            pill_path = QPainterPath()
+            pill_path.addRoundedRect(pill_rect, 4.5, 4.5)
+            painter.fillPath(pill_path, QColor(c.tag_bg))
+            painter.setPen(QColor(c.tag_fg))
+            elided = fm.elidedText(pill_text, Qt.TextElideMode.ElideRight, max(10, int(draw_w - 10)))
+            painter.drawText(pill_rect, Qt.AlignmentFlag.AlignCenter, elided)
+            x += int(draw_w) + 5
+
+        return top + pill_h
