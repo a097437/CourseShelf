@@ -1,8 +1,8 @@
-; Inno Setup 6 安裝腳本 — 產出 CourseShelf-Setup-x.y.z.exe
+﻿; Inno Setup 6 安裝腳本 — 產出 CourseShelf-Setup-x.y.z.exe
 ; 支援建立開始功能表與桌面捷徑，並於解除安裝時詢問使用者是否保留個人課程資料。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0"
+  #define MyAppVersion "1.0.0"
 #endif
 
 #define MyAppName "課程收藏簿"

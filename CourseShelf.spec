@@ -5,9 +5,14 @@ from pathlib import Path
 import sys
 
 project_root = Path(SPECPATH)
+if str(project_root) not in sys.path:
+    sys.path.insert(0, str(project_root))
+from courseshelf import __version__ as app_version
+
 assets_src = project_root / "courseshelf" / "assets"
 win_icon = project_root / "assets" / "icon.ico"
 png_icon = project_root / "assets" / "icon.png"
+icns_icon = project_root / "assets" / "icon.icns"
 
 block_cipher = None
 
@@ -55,9 +60,14 @@ a = Analysis(
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
-icon_file = str(win_icon) if sys.platform == "win32" and win_icon.exists() else (
-    str(png_icon) if png_icon.exists() else None
-)
+if sys.platform == "win32" and win_icon.exists():
+    icon_file = str(win_icon)
+elif sys.platform == "darwin" and icns_icon.exists():
+    icon_file = str(icns_icon)
+elif png_icon.exists():
+    icon_file = str(png_icon)
+else:
+    icon_file = None
 
 exe = EXE(
     pyz,
@@ -98,7 +108,7 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleDisplayName": "課程收藏簿",
             "CFBundleName": "CourseShelf",
-            "CFBundleShortVersionString": "0.1.0",
+            "CFBundleShortVersionString": app_version,
             "NSHighResolutionCapable": True,
         },
     )

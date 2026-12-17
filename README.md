@@ -139,17 +139,17 @@ pyinstaller CourseShelf.spec --noconfirm --clean
 2. 先完成上方 PyInstaller 打包步驟，確認 `dist\CourseShelf\CourseShelf.exe` 已產生。
 3. 以 Inno Setup Compiler 開啟 [`installer/CourseShelf.iss`](installer/CourseShelf.iss) 進行編譯，或在終端機執行：
    ```powershell
-   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=0.1.0 installer\CourseShelf.iss
+   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.0.0 installer\CourseShelf.iss
    ```
-4. 編譯完成後將於 `dist\` 產出 `CourseShelf-Setup-0.1.0.exe`。
+4. 編譯完成後將於 `dist\` 產出 `CourseShelf-Setup-1.0.0.exe`。
 
 ### 3. GitHub Actions 自動建置發佈
 
-本專案已設定 [`.github/workflows/release.yml`](.github/workflows/release.yml)。只要推送 `v*` 格式的版本標籤（例如 `v0.1.0`）：
+本專案已設定 [`.github/workflows/release.yml`](.github/workflows/release.yml)。只要推送 `v*` 格式的版本標籤（例如 `v1.0.0`）：
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 GitHub Actions 便會自動在 Windows 與 macOS 環境跑完測試、打包 Windows 安裝檔（`.exe`）與 macOS 映像檔（`.dmg`），並上傳至對應的 GitHub Release。
