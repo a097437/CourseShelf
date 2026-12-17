@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QSize, QTimer, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QImage
 from PySide6.QtWidgets import QApplication
 
@@ -240,7 +240,7 @@ def test_quick_paste_url_and_image_and_geometry_persistence(
     """測試主視窗 Ctrl+V 快速新增（剪貼簿網址與剪貼簿圖片）及視窗設定持久化還原。"""
     base_dir = tmp_path / "app_quick_paste"
     win = _create_main_window(qapp, base_dir)
-    win.resize(1060, 710)
+    win.resize(940, 620)
     win.show()
     qapp.processEvents()
 
@@ -283,9 +283,21 @@ def test_quick_paste_url_and_image_and_geometry_persistence(
     win.set_view_mode(ViewMode.LIST)
     win.close()
 
-    # 重新啟動視窗，驗證視窗尺寸與檢視模式已還原
+    persisted = win.settings_store.load()
+    assert persisted.window_geometry_b64 != ""
+    assert persisted.get_view_mode() == ViewMode.LIST
+
+    # 重新啟動視窗，驗證視窗尺寸與檢視模式已還原（相容 CI 較小虛擬螢幕與 offscreen 自動夾限）
     win_reopened = _create_main_window(qapp, base_dir)
-    assert win_reopened.size() == saved_size
+    assert win_reopened.size() != QSize(1180, 760)
+    primary = QGuiApplication.primaryScreen()
+    if primary is not None:
+        avail = primary.availableGeometry()
+        if avail.width() >= saved_size.width() + 80 and avail.height() >= saved_size.height() + 80:
+            assert win_reopened.size() == saved_size
+        else:
+            assert win_reopened.minimumWidth() <= win_reopened.width() <= saved_size.width()
+            assert win_reopened.minimumHeight() <= win_reopened.height() <= saved_size.height()
     assert win_reopened.btn_view_list.isChecked() is True
     win_reopened.close()
 
