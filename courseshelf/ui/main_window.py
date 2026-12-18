@@ -5,12 +5,14 @@ from __future__ import annotations
 import base64
 from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
-from PySide6.QtCore import QByteArray, QEvent, QModelIndex, QPoint, QTimer, Qt
+from PySide6.QtCore import QByteArray, QEvent, QModelIndex, QPoint, QThread, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QCloseEvent,
+    QDesktopServices,
     QFont,
     QGuiApplication,
     QIcon,
@@ -40,12 +42,12 @@ from PySide6.QtWidgets import (
 )
 
 from courseshelf import __version__
-from courseshelf.backup import export_backup_zip, import_backup_zip
+from courseshelf.backup import create_auto_safety_backup, export_backup_zip, import_backup_zip
 from courseshelf.db import CourseDatabase, format_spending_summary, summarize_courses
 from courseshelf.exporter import format_courses_as_text
 from courseshelf.i18n import S
 from courseshelf.image_store import ImageStore
-from courseshelf.models import Course, CourseInput, SortOrder, ViewMode
+from courseshelf.models import CopyListMode, Course, CourseInput, SortOrder, UpdateCheckResult, ViewMode
 from courseshelf.paths import DataPaths, get_package_assets_dir
 from courseshelf.settings_store import AppSettings, SettingsStore
 from courseshelf.ui.course_delegate import CourseItemDelegate
@@ -60,20 +62,99 @@ from courseshelf.ui.course_form_dialog import (
     watch_status_options,
 )
 from courseshelf.ui.course_model import CourseListModel
-from courseshelf.ui.dialogs_misc import BackupImportModeDialog, SettingsDialog
+from courseshelf.ui.dialogs_misc import BackupImportModeDialog, SettingsDialog, UpdateDialog
 from courseshelf.ui.error_dialog import run_safely
 from courseshelf.ui.image_drop import extract_clipboard_image_bytes
 from courseshelf.ui.theme import ThemeColors, ThemeManager
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
+from courseshelf.updater import (
+    GITHUB_RELEASES_PAGE_URL,
+    check_latest_release,
+    download_update_installer,
+    launch_installer_executable,
+)
 from courseshelf.url_parser import is_safe_https_url, looks_like_url, parse_cloud_share_text
 
 
+class _UpdateCheckThread(QThread):
+    """在背景執行緒查詢 GitHub 最新版本，避免網路延遲影響主視窗流暢度。"""
+
+    check_finished = Signal(object, bool)
+
+    def __init__(
+        self,
+        check_fn: Callable[[], UpdateCheckResult],
+        manual: bool,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self._check_fn = check_fn
+        self._manual = manual
+
+    def run(self) -> None:
+        try:
+            res = self._check_fn()
+        except Exception as exc:
+            res = UpdateCheckResult(current_version=__version__, error_message=str(exc))
+        self.check_finished.emit(res, self._manual)
+
+
 class _ResponsiveCourseListView(QListView):
-    """在視窗寬度變動時自動重排清單列寬度或卡片網格。"""
+    """在視窗寬度變動時自動重排清單列寬度或卡片網格；並處理卡片／清單上的勾選框點擊。"""
+
+    checkbox_toggled = Signal(int)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self.scheduleDelayedItemsLayout()
+
+    def _checkbox_index_at(self, pos) -> QModelIndex | None:
+        index = self.indexAt(pos)
+        if not index.isValid():
+            return None
+        delegate = self.itemDelegate()
+        hit_fn = getattr(delegate, "checkbox_hit_rect", None)
+        if hit_fn is None:
+            return None
+        if hit_fn(self.visualRect(index)).contains(pos):
+            return index
+        return None
+
+    def _toggle_index(self, index: QModelIndex) -> None:
+        model = self.model()
+        course = model.course_at(index) if hasattr(model, "course_at") else None
+        if course is None or course.id is None:
+            return
+        model.toggle_checked(course.id)
+        self.checkbox_toggled.emit(int(course.id))
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            index = self._checkbox_index_at(event.position().toPoint())
+            if index is not None:
+                self._toggle_index(index)
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        # 快速連點勾選框時不要誤開詳細資訊，視為再切換一次
+        if event.button() == Qt.MouseButton.LeftButton:
+            index = self._checkbox_index_at(event.position().toPoint())
+            if index is not None:
+                self._toggle_index(index)
+                event.accept()
+                return
+        super().mouseDoubleClickEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Space and event.modifiers() == Qt.KeyboardModifier.NoModifier:
+            index = self.currentIndex()
+            if index.isValid():
+                self._toggle_index(index)
+                event.accept()
+                return
+        super().keyPressEvent(event)
 
 
 class MainWindow(QMainWindow):
@@ -88,6 +169,11 @@ class MainWindow(QMainWindow):
         image_store: ImageStore,
         settings_store: SettingsStore,
         theme_manager: ThemeManager,
+        *,
+        enable_startup_update_check: bool = False,
+        update_check_fn: Callable[[], UpdateCheckResult] = check_latest_release,
+        update_download_fn: Callable[..., Path] = download_update_installer,
+        installer_launch_fn: Callable[[Path | str], None] = launch_installer_executable,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -96,8 +182,15 @@ class MainWindow(QMainWindow):
         self.image_store = image_store
         self.settings_store = settings_store
         self.theme_manager = theme_manager
+        self._update_check_fn = update_check_fn
+        self._update_download_fn = update_download_fn
+        self._installer_launch_fn = installer_launch_fn
+        self._update_thread: _UpdateCheckThread | None = None
+        self._latest_update_result: UpdateCheckResult | None = None
         self._settings: AppSettings = self.settings_store.load()
         self._suppress_tag_signal = False
+
+        self._handle_version_transition_safety_backup()
 
         self.setWindowTitle(S.app_title)
         self.setMinimumSize(920, 600)
@@ -130,6 +223,30 @@ class MainWindow(QMainWindow):
         # 預設焦點放在課程清單區，讓剛開啟程式時直接按 Ctrl+V 即可觸發快速新增
         self.course_view.setFocus()
 
+        if enable_startup_update_check and self._settings.auto_check_updates:
+            QTimer.singleShot(800, lambda: self.start_update_check(manual=False))
+
+    def _handle_version_transition_safety_backup(self) -> None:
+        """若偵測到程式版本與上次執行不同（已完成升級），自動建立一份資料與圖片快照備份。"""
+        prev_ver = self._settings.last_app_version.strip()
+        if prev_ver and prev_ver != __version__:
+            try:
+                create_auto_safety_backup(
+                    self.db,
+                    self.image_store,
+                    self.paths.backups_dir,
+                    reason=f"upgraded-from-{prev_ver}-to",
+                    version_tag=__version__,
+                )
+            except Exception:
+                pass
+        if prev_ver != __version__:
+            self._settings.last_app_version = __version__
+            try:
+                self.settings_store.save(self._settings)
+            except OSError:
+                pass
+
     def _apply_window_icon(self) -> None:
         assets_dir = get_package_assets_dir()
         for candidate in ("icon.ico", "icon.png", "icon.svg"):
@@ -153,9 +270,19 @@ class MainWindow(QMainWindow):
         self.act_add.triggered.connect(self.action_add_course)
         file_menu.addAction(self.act_add)
 
-        self.act_copy_list = QAction(S.action_copy_list_menu, self)
-        self.act_copy_list.triggered.connect(self.action_copy_list)
-        file_menu.addAction(self.act_copy_list)
+        self.act_copy_url_list = QAction(S.action_copy_url_list_menu, self)
+        self.act_copy_url_list.triggered.connect(self.action_copy_url_list)
+        file_menu.addAction(self.act_copy_url_list)
+
+        self.act_copy_cloud_list = QAction(S.action_copy_cloud_list_menu, self)
+        self.act_copy_cloud_list.triggered.connect(self.action_copy_cloud_list)
+        file_menu.addAction(self.act_copy_cloud_list)
+
+        self.act_copy_list = self.act_copy_url_list
+
+        self.act_open_copy_picker = QAction(S.action_open_copy_picker_menu, self)
+        self.act_open_copy_picker.triggered.connect(self.action_open_copy_select_dialog)
+        file_menu.addAction(self.act_open_copy_picker)
 
         file_menu.addSeparator()
 
@@ -222,6 +349,10 @@ class MainWindow(QMainWindow):
 
         # 說明選單
         help_menu = menubar.addMenu(S.menu_help)
+        self.act_check_update = QAction(S.action_check_update, self)
+        self.act_check_update.triggered.connect(lambda: self.start_update_check(manual=True))
+        help_menu.addAction(self.act_check_update)
+        help_menu.addSeparator()
         self.act_about = QAction(S.action_about, self)
         self.act_about.triggered.connect(self.action_show_about)
         help_menu.addAction(self.act_about)
@@ -281,10 +412,18 @@ class MainWindow(QMainWindow):
         tb_layout.addWidget(self.btn_view_grid)
         tb_layout.addWidget(self.btn_view_list)
 
-        # 複製清單按鈕
-        self.btn_copy_list = QPushButton(S.action_copy_list, toolbar)
+        # 複製清單下拉按鈕（選擇性一鍵複製「網址與標題」或「百度網盤與標題」）
+        self.btn_copy_list = QPushButton(S.action_copy_list_btn, toolbar)
         self.btn_copy_list.setToolTip(S.tooltip_copy_list)
-        self.btn_copy_list.clicked.connect(self.action_copy_list)
+        copy_menu = QMenu(self.btn_copy_list)
+        self.toolbar_act_copy_url = copy_menu.addAction(S.action_copy_url_list)
+        self.toolbar_act_copy_url.triggered.connect(self.action_copy_url_list)
+        self.toolbar_act_copy_cloud = copy_menu.addAction(S.action_copy_cloud_list)
+        self.toolbar_act_copy_cloud.triggered.connect(self.action_copy_cloud_list)
+        copy_menu.addSeparator()
+        self.toolbar_act_open_picker = copy_menu.addAction(S.action_open_copy_picker)
+        self.toolbar_act_open_picker.triggered.connect(self.action_open_copy_select_dialog)
+        self.btn_copy_list.setMenu(copy_menu)
         tb_layout.addWidget(self.btn_copy_list)
 
         # 備份下拉按鈕
@@ -343,7 +482,51 @@ class MainWindow(QMainWindow):
         fb_layout.addWidget(self.btn_reset_quick_filters)
 
         fb_layout.addStretch(1)
+
+        # 勾選控制：已勾選數量／全選本頁／清除勾選
+        self.lbl_checked_count = QLabel("", filter_bar)
+        self.lbl_checked_count.setObjectName("SecondaryLabel")
+        self.lbl_checked_count.setVisible(False)
+        fb_layout.addWidget(self.lbl_checked_count)
+
+        self.btn_check_all_visible = QPushButton(S.btn_check_all_visible, filter_bar)
+        self.btn_check_all_visible.setToolTip(S.tooltip_check_all_visible)
+        self.btn_check_all_visible.clicked.connect(self.action_check_all_visible)
+        fb_layout.addWidget(self.btn_check_all_visible)
+
+        self.btn_clear_checked = QPushButton(S.btn_clear_checked, filter_bar)
+        self.btn_clear_checked.setVisible(False)
+        self.btn_clear_checked.clicked.connect(self.action_clear_checked)
+        fb_layout.addWidget(self.btn_clear_checked)
+
         root_layout.addWidget(filter_bar)
+
+        # 1c. 新版本通知橫幅（預設隱藏，背景檢查到新版且未略過時顯示）
+        self.update_banner = QFrame(central)
+        self.update_banner.setObjectName("UpdateBanner")
+        self.update_banner.setVisible(False)
+        ub_layout = QHBoxLayout(self.update_banner)
+        ub_layout.setContentsMargins(14, 7, 14, 7)
+        ub_layout.setSpacing(10)
+
+        self.update_banner_label = QLabel("", self.update_banner)
+        self.update_banner_label.setObjectName("UpdateBannerText")
+        ub_layout.addWidget(self.update_banner_label, stretch=1)
+
+        self.btn_banner_view_update = QPushButton(S.update_banner_btn_view, self.update_banner)
+        self.btn_banner_view_update.setObjectName("PrimaryButton")
+        self.btn_banner_view_update.clicked.connect(self._on_banner_view_update_clicked)
+        ub_layout.addWidget(self.btn_banner_view_update)
+
+        self.btn_banner_skip_update = QPushButton(S.update_banner_btn_skip, self.update_banner)
+        self.btn_banner_skip_update.clicked.connect(self._on_banner_skip_update_clicked)
+        ub_layout.addWidget(self.btn_banner_skip_update)
+
+        self.btn_banner_dismiss = QPushButton(S.update_banner_btn_dismiss, self.update_banner)
+        self.btn_banner_dismiss.clicked.connect(lambda: self.update_banner.setVisible(False))
+        ub_layout.addWidget(self.btn_banner_dismiss)
+
+        root_layout.addWidget(self.update_banner)
 
         # 2. 下方主體分割區（左側標籤欄 ＋ 右側課程內容區）
         self.splitter = QSplitter(Qt.Orientation.Horizontal, central)
@@ -507,6 +690,7 @@ class MainWindow(QMainWindow):
 
         view.doubleClicked.connect(self._on_course_double_clicked)
         view.customContextMenuRequested.connect(self._on_course_context_menu)
+        self.course_model.checked_changed.connect(self._on_checked_changed)
         self._apply_list_view_mode(view, ViewMode.GRID)
         return view
 
@@ -607,6 +791,10 @@ class MainWindow(QMainWindow):
         )
 
         self.course_model.set_courses(courses)
+        if self.course_model.checked_ids:
+            all_ids = {c.id for c in self.db.list_courses()}
+            self.course_model.prune_valid_ids(all_ids)
+        self._on_checked_changed(len(self.course_model.checked_ids))
         summary = summarize_courses(courses)
         status_parts = [S.status_course_count.format(shown=len(courses), total=total_count)]
         downloaded_cnt = int(summary["downloaded_count"])
@@ -817,18 +1005,97 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(S.status_quick_paste_nothing, 3500)
         return None
 
-    def action_copy_list(self) -> str:
-        """將目前篩選與排序結果複製為文字清單放入剪貼簿。"""
-        courses = self.course_model.courses
-        if not courses:
-            self.statusBar().showMessage(S.status_copy_empty, 3500)
-            return ""
-        text = format_courses_as_text(courses)
+    def _collect_checked_courses(self) -> list[Course]:
+        """依目前畫面排序列出已勾選課程，再補上被搜尋／篩選隱藏的已勾選課程。"""
+        checked = self.course_model.checked_ids
+        if not checked:
+            return []
+        result = [c for c in self.course_model.courses if c.id in checked]
+        seen = {c.id for c in result}
+        if len(seen) < len(checked):
+            for c in self.db.list_courses(sort_order=self.get_current_sort_order()):
+                if c.id in checked and c.id not in seen:
+                    result.append(c)
+                    seen.add(c.id)
+        return result
+
+    def _copy_courses_to_clipboard(self, courses: list[Course], mode: CopyListMode) -> str:
+        text = format_courses_as_text(courses, mode=mode)
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(text)
-        self.statusBar().showMessage(S.status_copied_list.format(count=len(courses)), 4000)
+        msg_tpl = (
+            S.status_copied_cloud_list
+            if mode == CopyListMode.CLOUD_AND_TITLE
+            else S.status_copied_url_list
+        )
+        self.statusBar().showMessage(msg_tpl.format(count=len(courses)), 4000)
         return text
+
+    def action_copy_list(self, mode: CopyListMode = CopyListMode.URL_AND_TITLE) -> str:
+        """依指定模式複製清單：有勾選時只複製勾選的課程，否則複製目前篩選結果。"""
+        courses = self._collect_checked_courses() or self.course_model.courses
+        if not courses:
+            self.statusBar().showMessage(S.status_copy_empty, 3500)
+            return ""
+        return self._copy_courses_to_clipboard(courses, mode)
+
+    def action_check_all_visible(self) -> None:
+        self.course_model.check_all_visible()
+
+    def action_clear_checked(self) -> None:
+        self.course_model.clear_checked()
+
+    def _on_checked_changed(self, count: int) -> None:
+        has = count > 0
+        self.lbl_checked_count.setText(S.status_checked_count.format(count=count))
+        self.lbl_checked_count.setVisible(has)
+        self.btn_clear_checked.setVisible(has)
+        self.btn_copy_list.setText(
+            S.action_copy_selected_btn.format(count=count) if has else S.action_copy_list_btn
+        )
+        if has:
+            url_text = S.action_copy_selected_url.format(count=count)
+            cloud_text = S.action_copy_selected_cloud.format(count=count)
+        else:
+            url_text = S.action_copy_all_url
+            cloud_text = S.action_copy_all_cloud
+        self.toolbar_act_copy_url.setText(url_text)
+        self.toolbar_act_copy_cloud.setText(cloud_text)
+        self.act_copy_url_list.setText(url_text + "(&C)")
+        self.act_copy_cloud_list.setText(cloud_text + "(&B)")
+
+    def action_open_copy_select_dialog(self, *, exec_dialog: bool = True):
+        """開啟挑課勾選視窗；候選為全部課程（依目前排序），預先帶入主畫面已勾選。"""
+        from courseshelf.ui.copy_select_dialog import CopySelectDialog
+
+        all_courses = self.db.list_courses(sort_order=self.get_current_sort_order())
+        if not all_courses:
+            self.statusBar().showMessage(S.status_copy_empty, 3500)
+            return None
+        dialog = CopySelectDialog(all_courses, self.course_model.checked_ids, self)
+        if not exec_dialog:
+            return dialog
+        dialog.exec()
+        return self.apply_copy_select_result(dialog)
+
+    def apply_copy_select_result(self, dialog) -> str:
+        """依挑課視窗結果複製並同步主畫面勾選狀態。"""
+        if dialog.chosen_mode is None:
+            return ""
+        self.course_model.set_checked_ids(dialog.checked_ids)
+        courses = dialog.checked_courses()
+        if not courses:
+            return ""
+        return self._copy_courses_to_clipboard(courses, dialog.chosen_mode)
+
+    def action_copy_url_list(self) -> str:
+        """一鍵複製「網址與標題」清單。"""
+        return self.action_copy_list(CopyListMode.URL_AND_TITLE)
+
+    def action_copy_cloud_list(self) -> str:
+        """一鍵複製「百度網盤與標題」清單。"""
+        return self.action_copy_list(CopyListMode.CLOUD_AND_TITLE)
 
     def action_export_backup(self) -> None:
         today_str = datetime.now().strftime("%Y%m%d")
@@ -905,10 +1172,101 @@ class MainWindow(QMainWindow):
         run_safely(self, self.paths.log_path, _do_import)
 
     def action_open_settings(self) -> None:
-        dlg = SettingsDialog(self.paths.base_dir, self.theme_manager, parent=self)
+        dlg = SettingsDialog(
+            self.paths.base_dir,
+            self.theme_manager,
+            auto_check_updates=self._settings.auto_check_updates,
+            on_check_update_callback=lambda: self.start_update_check(manual=True),
+            parent=self,
+        )
         dlg.exec()
         self._settings.theme_mode = self.theme_manager.mode.value
+        self._settings.auto_check_updates = dlg.auto_check_updates
         self._save_current_state()
+
+    def start_update_check(self, *, manual: bool = True) -> None:
+        """啟動背景執行緒檢查 GitHub Releases 最新版本。"""
+        if self._update_thread is not None and self._update_thread.isRunning():
+            return
+        if manual:
+            self.statusBar().showMessage(S.update_checking_status, 5000)
+        thread = _UpdateCheckThread(self._update_check_fn, manual=manual, parent=self)
+        thread.check_finished.connect(self._on_update_check_finished)
+        self._update_thread = thread
+        thread.start()
+
+    def _on_update_check_finished(self, result: UpdateCheckResult, manual: bool) -> None:
+        if result.error_message:
+            if manual:
+                reply = QMessageBox.warning(
+                    self,
+                    S.update_check_failed_title,
+                    S.update_check_failed_msg.format(error=result.error_message),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+                )
+                if reply == QMessageBox.StandardButton.Yes:
+                    QDesktopServices.openUrl(QUrl(GITHUB_RELEASES_PAGE_URL))
+            return
+
+        if result.has_update:
+            self._latest_update_result = result
+            self.update_banner_label.setText(
+                S.update_banner_text.format(
+                    latest=result.latest_version,
+                    current=result.current_version,
+                )
+            )
+            if manual:
+                self.update_banner.setVisible(True)
+                self.open_update_dialog(result)
+            elif result.latest_version != self._settings.skipped_update_version:
+                self.update_banner.setVisible(True)
+        else:
+            self.update_banner.setVisible(False)
+            if manual:
+                QMessageBox.information(
+                    self,
+                    S.update_up_to_date_title,
+                    S.update_up_to_date_msg.format(version=__version__),
+                )
+
+    def _on_banner_view_update_clicked(self) -> None:
+        if self._latest_update_result is not None:
+            self.open_update_dialog(self._latest_update_result)
+
+    def _on_banner_skip_update_clicked(self) -> None:
+        if self._latest_update_result is not None:
+            self._settings.skipped_update_version = self._latest_update_result.latest_version
+            self._save_current_state()
+        self.update_banner.setVisible(False)
+
+    def open_update_dialog(self, result: UpdateCheckResult) -> bool:
+        """開啟版本更新對話框；若使用者完成一鍵下載安裝，則自動備份、關閉資料庫並啟動安裝檔。"""
+        dlg = UpdateDialog(
+            result,
+            pre_update_backup_fn=lambda: create_auto_safety_backup(
+                self.db,
+                self.image_store,
+                self.paths.backups_dir,
+                reason="before-update",
+                version_tag=f"{__version__}-to-{result.latest_version}",
+            ),
+            download_fn=self._update_download_fn,
+            parent=self,
+        )
+        if dlg.exec() == UpdateDialog.DialogCode.Accepted and dlg.downloaded_installer_path is not None:
+            self._apply_downloaded_installer_and_quit(dlg.downloaded_installer_path)
+            return True
+        return False
+
+    def _apply_downloaded_installer_and_quit(self, installer_path: Path) -> None:
+        """在啟動安裝精靈前先完整儲存狀態並關閉 SQLite 連線（WAL 完整落盤），確保更新後零資料遺失。"""
+        self._save_current_state()
+        self.thumb_loader.shutdown()
+        self.db.close()
+        self._installer_launch_fn(installer_path)
+        self.close()
 
     def action_show_about(self) -> None:
         QMessageBox.about(
@@ -969,6 +1327,11 @@ class MainWindow(QMainWindow):
             return
 
         menu = QMenu(self)
+        is_checked = self.course_model.is_checked(course.id)
+        act_toggle_check = menu.addAction(
+            S.context_uncheck_course if is_checked else S.context_check_course
+        )
+        menu.addSeparator()
         act_detail = menu.addAction(S.context_open_detail)
         act_open_url = menu.addAction(S.context_open_url)
         act_open_url.setEnabled(is_safe_https_url(course.url))
@@ -987,6 +1350,9 @@ class MainWindow(QMainWindow):
         act_copy_archive = None
         if course.archive_password.strip():
             act_copy_archive = menu.addAction(S.context_copy_archive_pwd)
+
+        act_copy_single_url = menu.addAction(S.context_copy_single_url_title)
+        act_copy_single_cloud = menu.addAction(S.context_copy_single_cloud_title)
 
         menu.addSeparator()
 
@@ -1013,7 +1379,9 @@ class MainWindow(QMainWindow):
         chosen = menu.exec(self.course_view.viewport().mapToGlobal(pos))
         if chosen is None:
             return
-        if chosen == act_detail:
+        if chosen == act_toggle_check:
+            self.course_model.toggle_checked(course.id)
+        elif chosen == act_detail:
             self._on_course_double_clicked(index)
         elif chosen == act_open_url:
             open_course_url_safely(self, course.url)
@@ -1030,6 +1398,16 @@ class MainWindow(QMainWindow):
             cb = QGuiApplication.clipboard()
             if cb is not None:
                 cb.setText(course.archive_password.strip())
+            self.statusBar().showMessage(S.status_copied_text, 2500)
+        elif chosen == act_copy_single_url:
+            cb = QGuiApplication.clipboard()
+            if cb is not None:
+                cb.setText(format_courses_as_text([course], mode=CopyListMode.URL_AND_TITLE))
+            self.statusBar().showMessage(S.status_copied_text, 2500)
+        elif chosen == act_copy_single_cloud:
+            cb = QGuiApplication.clipboard()
+            if cb is not None:
+                cb.setText(format_courses_as_text([course], mode=CopyListMode.CLOUD_AND_TITLE))
             self.statusBar().showMessage(S.status_copied_text, 2500)
         elif chosen in watch_actions:
             self._quick_update_course_status(course, watch_status=watch_actions[chosen])
@@ -1137,6 +1515,12 @@ class MainWindow(QMainWindow):
             pass
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self._update_thread is not None and self._update_thread.isRunning():
+            try:
+                self._update_thread.check_finished.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+            self._update_thread.wait(1200)
         self._save_current_state()
         self.thumb_loader.shutdown()
         self.db.close()

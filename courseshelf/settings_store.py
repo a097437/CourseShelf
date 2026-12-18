@@ -17,6 +17,9 @@ class AppSettings:
     window_geometry_b64: str = ""
     window_maximized: bool = False
     splitter_sizes: list[int] | None = None
+    auto_check_updates: bool = True
+    skipped_update_version: str = ""
+    last_app_version: str = ""
 
     def get_theme_mode(self) -> ThemeMode:
         try:
@@ -61,6 +64,9 @@ class SettingsStore:
                     if isinstance(raw.get("splitter_sizes"), list)
                     else None
                 ),
+                auto_check_updates=bool(raw.get("auto_check_updates", True)),
+                skipped_update_version=str(raw.get("skipped_update_version", "")),
+                last_app_version=str(raw.get("last_app_version", "")),
             )
         except (OSError, ValueError, TypeError):
             return AppSettings()

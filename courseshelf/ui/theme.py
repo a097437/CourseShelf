@@ -240,6 +240,19 @@ class ThemeManager(QObject):
             color: {c.warn_fg};
             font-weight: 600;
         }}
+        QFrame#UpdateBanner {{
+            background-color: {c.tag_bg};
+            border-bottom: 1px solid {c.border_selected};
+        }}
+        QFrame#SafetyNoteBox {{
+            background-color: {c.tag_bg};
+            border: 1px solid {c.border_selected};
+            border-radius: 8px;
+        }}
+        QLabel#UpdateBannerText {{
+            color: {c.tag_fg};
+            font-weight: 600;
+        }}
         QLabel#MutedLabel {{
             color: {c.text_muted};
         }}

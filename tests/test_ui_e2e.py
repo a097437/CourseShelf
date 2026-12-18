@@ -150,8 +150,9 @@ def test_main_window_full_workflow(qapp: QApplication, tmp_path: Path) -> None:
     assert [c.instructor for c in win.course_model.courses] == ["Alice", "Kanda"]
 
     copied_text = win.action_copy_list()
-    assert "Alice｜Blender 場景設計\u3000#3D #場景\nhttp://insecure.example.com/course" in copied_text
-    assert "Kanda｜日系角色光影插畫（進階篇）\u3000#插畫 #角色設計" in copied_text
+    assert "Alice｜Blender 場景設計\nhttp://insecure.example.com/course" in copied_text
+    assert "Kanda｜日系角色光影插畫（進階篇）\nhttps://coloso.global/products/illustrator-kanda-us" in copied_text
+    assert "#3D" not in copied_text
     assert clipboard.text() == copied_text
 
     # 點選左側「3D」標籤篩選

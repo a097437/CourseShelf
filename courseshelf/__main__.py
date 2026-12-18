@@ -58,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
             image_store=image_store,
             settings_store=settings_store,
             theme_manager=theme_manager,
+            enable_startup_update_check=True,
         )
         window.show()
         logger.info("CourseShelf v%s started (data_dir=%s)", __version__, paths.base_dir)

@@ -24,7 +24,7 @@ from courseshelf.models import (
     WatchStatus,
     format_price,
 )
-from courseshelf.ui.course_model import COURSE_ROLE, SITE_LABEL_ROLE
+from courseshelf.ui.course_model import CHECKED_ROLE, COURSE_ROLE, SITE_LABEL_ROLE
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
 from courseshelf.url_parser import detect_cloud_provider_label
@@ -104,6 +104,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         if course is None:
             return
         site_label: str = index.data(SITE_LABEL_ROLE) or ""
+        is_checked = bool(index.data(CHECKED_ROLE))
 
         painter.save()
         painter.setRenderHints(
@@ -116,10 +117,72 @@ class CourseItemDelegate(QStyledItemDelegate):
         is_hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
 
         if self._view_mode == ViewMode.GRID:
-            self._paint_grid_card(painter, option.rect, course, site_label, is_selected, is_hovered)
+            self._paint_grid_card(
+                painter, option.rect, course, site_label, is_selected, is_hovered, is_checked
+            )
         else:
-            self._paint_list_row(painter, option.rect, course, site_label, is_selected, is_hovered)
+            self._paint_list_row(
+                painter, option.rect, course, site_label, is_selected, is_hovered, is_checked
+            )
 
+        painter.restore()
+
+    # ------------------------------------------------------------------
+    # 勾選框
+    # ------------------------------------------------------------------
+
+    CHECKBOX_SIZE = 22
+
+    def checkbox_rect(self, outer_rect: QRect) -> QRect:
+        """勾選框實際繪製位置。"""
+        s = self.CHECKBOX_SIZE
+        if self._view_mode == ViewMode.GRID:
+            left = outer_rect.left() + self.CARD_MARGIN + 7
+            top = outer_rect.top() + self.CARD_MARGIN + 7
+        else:
+            left = outer_rect.left() + self.LIST_MARGIN_X + 11
+            top = outer_rect.center().y() - s // 2
+        return QRect(left, top, s, s)
+
+    def checkbox_hit_rect(self, outer_rect: QRect) -> QRect:
+        """滑鼠點擊判定範圍（比繪製範圍稍大，較好點）。"""
+        box = self.checkbox_rect(outer_rect)
+        if self._view_mode == ViewMode.GRID:
+            return box.adjusted(-5, -5, 5, 5)
+        top = outer_rect.top() + self.LIST_MARGIN_Y
+        bottom = outer_rect.bottom() - self.LIST_MARGIN_Y
+        left = outer_rect.left() + self.LIST_MARGIN_X
+        return QRect(left, top, 38, max(1, bottom - top))
+
+    def _paint_checkbox(self, painter: QPainter, box: QRect, is_checked: bool) -> None:
+        c = self._colors
+        rect = QRectF(box)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 5.0, 5.0)
+        painter.save()
+        if is_checked:
+            painter.fillPath(path, QColor(c.accent))
+            painter.setPen(QPen(QColor("#FFFFFF"), 1.5))
+            painter.drawPath(path)
+            pen = QPen(QColor("#FFFFFF"), 2.6)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            w = rect.width()
+            h = rect.height()
+            x0 = rect.left()
+            y0 = rect.top()
+            painter.drawPolyline(
+                [
+                    QPointF(x0 + w * 0.24, y0 + h * 0.52),
+                    QPointF(x0 + w * 0.43, y0 + h * 0.70),
+                    QPointF(x0 + w * 0.77, y0 + h * 0.32),
+                ]
+            )
+        else:
+            painter.fillPath(path, QColor(18, 22, 32, 150))
+            painter.setPen(QPen(QColor(255, 255, 255, 230), 1.6))
+            painter.drawPath(path)
         painter.restore()
 
     # ------------------------------------------------------------------
@@ -134,6 +197,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         site_label: str,
         is_selected: bool,
         is_hovered: bool,
+        is_checked: bool = False,
     ) -> None:
         c = self._colors
         card_rect = QRectF(
@@ -162,6 +226,9 @@ class CourseItemDelegate(QStyledItemDelegate):
             else QColor(c.border)
         )
         border_width = 2.0 if is_selected else 1.0
+        if is_checked and not is_selected:
+            border_color = QColor(c.border_selected)
+            border_width = 2.0
 
         card_path = QPainterPath()
         card_path.addRoundedRect(card_rect, radius, radius)
@@ -175,8 +242,11 @@ class CourseItemDelegate(QStyledItemDelegate):
         painter.save()
         painter.setClipPath(card_path)
         self._paint_thumbnail_or_placeholder(painter, thumb_rect, course, font_pt=24)
-        self._paint_thumbnail_overlays(painter, thumb_rect, course, show_price=True)
+        self._paint_thumbnail_overlays(
+            painter, thumb_rect, course, show_price=True, left_offset=28.0
+        )
         painter.restore()
+        self._paint_checkbox(painter, self.checkbox_rect(outer_rect), is_checked)
 
         # 縮圖下方分隔細線與卡片外框
         painter.setPen(QPen(QColor(c.border), 1.0))
@@ -301,6 +371,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         site_label: str,
         is_selected: bool,
         is_hovered: bool,
+        is_checked: bool = False,
     ) -> None:
         c = self._colors
         row_rect = QRectF(
@@ -328,6 +399,9 @@ class CourseItemDelegate(QStyledItemDelegate):
             else QColor(c.border)
         )
         border_width = 2.0 if is_selected else 1.0
+        if is_checked and not is_selected:
+            border_color = QColor(c.border_selected)
+            border_width = 2.0
 
         row_path = QPainterPath()
         row_path.addRoundedRect(row_rect, radius, radius)
@@ -337,7 +411,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         thumb_pad = 8
         thumb_h = row_rect.height() - thumb_pad * 2
         thumb_w = round(thumb_h * 16.0 / 9.0)
-        thumb_rect = QRectF(row_rect.left() + thumb_pad, row_rect.top() + thumb_pad, thumb_w, thumb_h)
+        thumb_rect = QRectF(row_rect.left() + 42, row_rect.top() + thumb_pad, thumb_w, thumb_h)
 
         thumb_clip = QPainterPath()
         thumb_clip.addRoundedRect(thumb_rect, 6.0, 6.0)
@@ -349,6 +423,7 @@ class CourseItemDelegate(QStyledItemDelegate):
 
         painter.setPen(QPen(border_color, border_width))
         painter.drawPath(row_path)
+        self._paint_checkbox(painter, self.checkbox_rect(outer_rect), is_checked)
 
         # 右側文字區
         text_left = int(thumb_rect.right()) + 14
@@ -526,6 +601,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         course: Course,
         *,
         show_price: bool,
+        left_offset: float = 0.0,
     ) -> None:
         badge_font = QFont(painter.font())
         badge_font.setPointSize(8)
@@ -547,7 +623,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         if dl_badge is not None:
             text, bg = dl_badge
             w = fm.horizontalAdvance(text) + 12
-            pill_rect = QRectF(rect.left() + pad, rect.top() + pad, w, pill_h)
+            pill_rect = QRectF(rect.left() + pad + left_offset, rect.top() + pad, w, pill_h)
             self._draw_overlay_pill(painter, pill_rect, text, bg, QColor("#FFFFFF"))
 
         # 右上角：觀看進度

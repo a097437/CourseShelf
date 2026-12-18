@@ -25,6 +25,11 @@ class ThemeMode(str, Enum):
     DARK = "dark"
 
 
+class CopyListMode(str, Enum):
+    URL_AND_TITLE = "url"
+    CLOUD_AND_TITLE = "cloud"
+
+
 class CurrencyCode(str, Enum):
     TWD = "TWD"
     CNY = "CNY"
@@ -219,3 +224,20 @@ class ImportResult:
     mode: str
     imported_count: int
     skipped_count: int
+
+
+@dataclass(frozen=True)
+class UpdateCheckResult:
+    """GitHub Releases 最新版本檢查結果。"""
+
+    current_version: str
+    latest_version: str = ""
+    has_update: bool = False
+    release_url: str = ""
+    installer_url: str = ""
+    installer_name: str = ""
+    installer_size: int = 0
+    installer_sha256: str = ""
+    release_notes: str = ""
+    published_at: str = ""
+    error_message: str = ""

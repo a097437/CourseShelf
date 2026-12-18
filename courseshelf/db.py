@@ -134,6 +134,7 @@ class CourseDatabase:
         if str(self.db_path) != ":memory:":
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._migrations = migrations if migrations is not None else MIGRATIONS
+        self._closed = False
         self._conn = sqlite3.connect(str(self.db_path))
         self._conn.row_factory = sqlite3.Row
         self._configure_connection()
@@ -145,9 +146,25 @@ class CourseDatabase:
             self._conn.execute("PRAGMA journal_mode = WAL;")
         self._conn.execute("PRAGMA synchronous = NORMAL;")
 
+    def checkpoint_wal(self) -> None:
+        """將 SQLite WAL 日誌強制完整寫回主資料庫檔案，確保升級或關閉時零資料遺失。"""
+        if self._closed or self._conn is None or str(self.db_path) == ":memory:":
+            return
+        try:
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        except sqlite3.Error:
+            pass
+
     def close(self) -> None:
+        if self._closed:
+            return
         if self._conn is not None:
-            self._conn.close()
+            self.checkpoint_wal()
+            try:
+                self._conn.close()
+            except sqlite3.Error:
+                pass
+        self._closed = True
 
     def get_schema_version(self) -> int:
         row = self._conn.execute("PRAGMA user_version;").fetchone()

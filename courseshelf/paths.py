@@ -51,6 +51,10 @@ class DataPaths:
         return self.images_dir / "thumbs"
 
     @property
+    def backups_dir(self) -> Path:
+        return self.base_dir / "backups"
+
+    @property
     def settings_path(self) -> Path:
         return self.base_dir / "settings.json"
 
@@ -62,6 +66,7 @@ class DataPaths:
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self.images_dir.mkdir(parents=True, exist_ok=True)
         self.thumbs_dir.mkdir(parents=True, exist_ok=True)
+        self.backups_dir.mkdir(parents=True, exist_ok=True)
 
 
 def get_package_assets_dir() -> Path:

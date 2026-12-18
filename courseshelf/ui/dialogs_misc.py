@@ -1,27 +1,35 @@
-"""備份匯入模式選擇對話框（合併 vs 全部取代）與設定對話框。"""
+"""備份匯入模式選擇對話框、設定對話框與版本更新升級對話框。"""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Callable
 
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QThread, QUrl, Signal
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QFont
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QRadioButton,
     QVBoxLayout,
 )
 
+from courseshelf import __version__
 from courseshelf.i18n import S
-from courseshelf.models import ThemeMode
+from courseshelf.models import ThemeMode, UpdateCheckResult
 from courseshelf.ui.theme import ThemeManager
+from courseshelf.updater import GITHUB_RELEASES_PAGE_URL, download_update_installer
 
 
 class BackupImportModeDialog(QDialog):
@@ -83,26 +91,31 @@ class BackupImportModeDialog(QDialog):
 
 
 class SettingsDialog(QDialog):
-    """設定對話框：顯示資料存放位置（附開啟資料夾按鈕）與切換淺色／深色／跟隨系統主題。"""
+    """設定對話框：顯示資料存放與備份位置、切換外觀主題與管理自動檢查新版本。"""
 
     def __init__(
         self,
         data_dir: Path,
         theme_manager: ThemeManager,
+        *,
+        auto_check_updates: bool = True,
+        on_check_update_callback: Callable[[], None] | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._data_dir = Path(data_dir)
+        self._backups_dir = self._data_dir / "backups"
         self._theme_manager = theme_manager
+        self._on_check_update_callback = on_check_update_callback
 
         self.setWindowTitle(S.settings_title)
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(540)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 18, 20, 18)
         root.setSpacing(14)
 
-        # 1. 資料存放位置
+        # 1. 資料存放位置與更新保護
         data_group = QGroupBox(S.settings_data_group, self)
         data_layout = QVBoxLayout(data_group)
         data_layout.setSpacing(8)
@@ -118,8 +131,11 @@ class SettingsDialog(QDialog):
         self.path_edit.setReadOnly(True)
         self.btn_open_dir = QPushButton(S.settings_btn_open_folder, data_group)
         self.btn_open_dir.clicked.connect(self._open_data_folder)
+        self.btn_open_backups = QPushButton(S.settings_btn_open_backups, data_group)
+        self.btn_open_backups.clicked.connect(self._open_backups_folder)
         path_row.addWidget(self.path_edit, stretch=1)
         path_row.addWidget(self.btn_open_dir)
+        path_row.addWidget(self.btn_open_backups)
         data_layout.addLayout(path_row)
 
         root.addWidget(data_group)
@@ -143,6 +159,28 @@ class SettingsDialog(QDialog):
 
         root.addWidget(appearance_group)
 
+        # 3. 版本與自動更新檢查
+        update_group = QGroupBox(S.settings_update_group, self)
+        upd_layout = QVBoxLayout(update_group)
+        upd_layout.setContentsMargins(14, 12, 14, 12)
+        upd_layout.setSpacing(8)
+
+        ver_row = QHBoxLayout()
+        lbl_ver = QLabel(S.settings_current_version_label.format(version=__version__), update_group)
+        ver_row.addWidget(lbl_ver)
+        ver_row.addStretch(1)
+
+        self.btn_check_update_now = QPushButton(S.settings_btn_check_now, update_group)
+        self.btn_check_update_now.clicked.connect(self._on_check_now_clicked)
+        ver_row.addWidget(self.btn_check_update_now)
+        upd_layout.addLayout(ver_row)
+
+        self.chk_auto_update = QCheckBox(S.settings_auto_check_checkbox, update_group)
+        self.chk_auto_update.setChecked(auto_check_updates)
+        upd_layout.addWidget(self.chk_auto_update)
+
+        root.addWidget(update_group)
+
         # 關閉按鈕
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
@@ -152,9 +190,17 @@ class SettingsDialog(QDialog):
         btn_row.addWidget(btn_close)
         root.addLayout(btn_row)
 
+    @property
+    def auto_check_updates(self) -> bool:
+        return self.chk_auto_update.isChecked()
+
     def _open_data_folder(self) -> None:
         self._data_dir.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._data_dir)))
+
+    def _open_backups_folder(self) -> None:
+        self._backups_dir.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._backups_dir)))
 
     def _on_theme_changed(self) -> None:
         raw_val = self.theme_combo.currentData()
@@ -163,3 +209,222 @@ class SettingsDialog(QDialog):
         except ValueError:
             mode = ThemeMode.SYSTEM
         self._theme_manager.set_theme_mode(mode)
+
+    def _on_check_now_clicked(self) -> None:
+        if self._on_check_update_callback is not None:
+            self.accept()
+            self._on_check_update_callback()
+
+
+class _UpdateDownloadThread(QThread):
+    """在背景執行緒下載並校驗新版安裝程式，即時回報進度。"""
+
+    progress_changed = Signal(int, int)
+    download_finished = Signal(str, str)  # (installer_path, error_message)
+
+    def __init__(
+        self,
+        update_info: UpdateCheckResult,
+        download_fn: Callable[..., Path],
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self._update_info = update_info
+        self._download_fn = download_fn
+
+    def run(self) -> None:
+        try:
+            saved_path = self._download_fn(
+                self._update_info,
+                progress_callback=lambda done, total: self.progress_changed.emit(done, total),
+            )
+            self.download_finished.emit(str(saved_path), "")
+        except Exception as exc:
+            self.download_finished.emit("", str(exc))
+
+
+class UpdateDialog(QDialog):
+    """顯示最新版本資訊、更新日誌、資料安全保護說明與一鍵下載安裝流程。"""
+
+    def __init__(
+        self,
+        update_info: UpdateCheckResult,
+        *,
+        pre_update_backup_fn: Callable[[], Path | None] | None = None,
+        download_fn: Callable[..., Path] = download_update_installer,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.update_info = update_info
+        self._pre_update_backup_fn = pre_update_backup_fn
+        self._download_fn = download_fn
+        self._download_thread: _UpdateDownloadThread | None = None
+        self.downloaded_installer_path: Path | None = None
+        self.created_backup_path: Path | None = None
+
+        self.setWindowTitle(S.update_dialog_title.format(latest=update_info.latest_version))
+        self.setMinimumWidth(560)
+        self.setMinimumHeight(420)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(22, 18, 22, 18)
+        root.setSpacing(12)
+
+        header = QLabel(S.update_dialog_header, self)
+        h_font = QFont(header.font())
+        h_font.setPointSize(13)
+        h_font.setBold(True)
+        header.setFont(h_font)
+        root.addWidget(header)
+
+        versions_lbl = QLabel(
+            S.update_dialog_versions.format(
+                current=update_info.current_version,
+                latest=update_info.latest_version,
+            ),
+            self,
+        )
+        versions_lbl.setObjectName("SecondaryLabel")
+        root.addWidget(versions_lbl)
+
+        # 資料安全保護提示框
+        safety_box = QFrame(self)
+        safety_box.setObjectName("SafetyNoteBox")
+        safety_layout = QVBoxLayout(safety_box)
+        safety_layout.setContentsMargins(12, 10, 12, 10)
+        safety_lbl = QLabel(S.update_dialog_safety_note, safety_box)
+        safety_lbl.setObjectName("UpdateBannerText")
+        safety_lbl.setWordWrap(True)
+        safety_layout.addWidget(safety_lbl)
+        root.addWidget(safety_box)
+
+        notes_lbl = QLabel(S.update_dialog_notes_label, self)
+        root.addWidget(notes_lbl)
+
+        self.notes_view = QPlainTextEdit(self)
+        self.notes_view.setReadOnly(True)
+        self.notes_view.setPlainText(
+            update_info.release_notes.strip() or S.update_dialog_notes_empty
+        )
+        root.addWidget(self.notes_view, stretch=1)
+
+        # 下載進度區（點擊一鍵更新後顯示）
+        self.progress_label = QLabel("", self)
+        self.progress_label.setObjectName("SecondaryLabel")
+        self.progress_label.setVisible(False)
+        root.addWidget(self.progress_label)
+
+        self.progress_bar = QProgressBar(self)
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setVisible(False)
+        root.addWidget(self.progress_bar)
+
+        # 下方按鈕列
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
+
+        self.btn_open_release = QPushButton(S.update_btn_open_release, self)
+        self.btn_open_release.clicked.connect(self._open_release_page)
+        btn_row.addWidget(self.btn_open_release)
+
+        btn_row.addStretch(1)
+
+        self.btn_later = QPushButton(S.update_btn_later, self)
+        self.btn_later.clicked.connect(self.reject)
+        btn_row.addWidget(self.btn_later)
+
+        self.btn_install_now = QPushButton(S.update_btn_install_now, self)
+        self.btn_install_now.setObjectName("PrimaryButton")
+        self.btn_install_now.setDefault(True)
+        self.btn_install_now.setEnabled(bool(update_info.installer_url.strip()))
+        self.btn_install_now.clicked.connect(self.start_download_and_install)
+        btn_row.addWidget(self.btn_install_now)
+
+        root.addLayout(btn_row)
+
+    def _open_release_page(self) -> None:
+        url = self.update_info.release_url.strip() or GITHUB_RELEASES_PAGE_URL
+        QDesktopServices.openUrl(QUrl(url))
+
+    def start_download_and_install(self) -> None:
+        if self._download_thread is not None and self._download_thread.isRunning():
+            return
+
+        self.btn_install_now.setEnabled(False)
+        self.btn_later.setEnabled(False)
+        self.progress_label.setVisible(True)
+        self.progress_bar.setVisible(True)
+        self.progress_bar.setRange(0, 0)
+        self.progress_label.setText(S.update_progress_backup)
+
+        # 1. 先在主執行緒對開啟中的資料庫與圖片目錄建立完整保險備份
+        if self._pre_update_backup_fn is not None:
+            try:
+                self.created_backup_path = self._pre_update_backup_fn()
+            except Exception:
+                self.created_backup_path = None
+
+        # 2. 啟動背景下載與安全雜湊校驗
+        self.progress_label.setText(
+            S.update_progress_downloading_unknown.format(downloaded_mb=0.0)
+        )
+        thread = _UpdateDownloadThread(
+            self.update_info,
+            self._download_fn,
+            parent=self,
+        )
+        thread.progress_changed.connect(self._on_download_progress)
+        thread.download_finished.connect(self._on_download_finished)
+        self._download_thread = thread
+        thread.start()
+
+    def _on_download_progress(self, downloaded_bytes: int, total_bytes: int) -> None:
+        dl_mb = downloaded_bytes / (1024 * 1024)
+        if total_bytes > 0:
+            total_mb = total_bytes / (1024 * 1024)
+            pct = min(100, max(0, int(downloaded_bytes * 100 / total_bytes)))
+            self.progress_bar.setRange(0, 100)
+            self.progress_bar.setValue(pct)
+            self.progress_label.setText(
+                S.update_progress_downloading.format(
+                    percent=pct,
+                    downloaded_mb=dl_mb,
+                    total_mb=total_mb,
+                )
+            )
+        else:
+            self.progress_bar.setRange(0, 0)
+            self.progress_label.setText(
+                S.update_progress_downloading_unknown.format(downloaded_mb=dl_mb)
+            )
+
+    def _on_download_finished(self, installer_path_str: str, error_msg: str) -> None:
+        if installer_path_str and not error_msg:
+            self.progress_bar.setRange(0, 100)
+            self.progress_bar.setValue(100)
+            self.progress_label.setText(S.update_progress_launching)
+            self.downloaded_installer_path = Path(installer_path_str)
+            self.accept()
+            return
+
+        self.btn_install_now.setEnabled(bool(self.update_info.installer_url.strip()))
+        self.btn_later.setEnabled(True)
+        self.progress_bar.setVisible(False)
+        self.progress_label.setVisible(False)
+
+        reply = QMessageBox.warning(
+            self,
+            S.update_download_failed_title,
+            S.update_download_failed_msg.format(error=error_msg or "Unknown error"),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self._open_release_page()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._download_thread is not None and self._download_thread.isRunning():
+            event.ignore()
+            return
+        super().closeEvent(event)

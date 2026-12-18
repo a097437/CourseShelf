@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import json
 from pathlib import Path
+import re
 import zipfile
 
 from courseshelf import __version__
@@ -299,3 +301,50 @@ def import_backup_zip(
         imported_count=imported_count,
         skipped_count=skipped_count,
     )
+
+
+def create_auto_safety_backup(
+    db: CourseDatabase,
+    image_store: ImageStore,
+    backups_dir: Path | str,
+    *,
+    reason: str = "before-update",
+    version_tag: str = "",
+    max_keep: int = 5,
+) -> Path | None:
+    """在自動更新或版本升級時建立完整資料與圖片的自動保護備份。
+
+    若目前資料庫尚無任何課程則略過回傳 None；建立後會自動保留最近 max_keep 份自動備份檔。
+    """
+    if db.count_courses() <= 0:
+        return None
+
+    target_dir = Path(backups_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    safe_reason = re.sub(r"[^A-Za-z0-9._-]+", "_", reason.strip() or "auto")
+    safe_ver = re.sub(r"[^A-Za-z0-9._-]+", "_", (version_tag or __version__).strip())
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+
+    base_stem = f"auto-{safe_reason}-v{safe_ver}-{timestamp}"
+    dest_zip = target_dir / f"{base_stem}.zip"
+    counter = 1
+    while dest_zip.exists():
+        dest_zip = target_dir / f"{base_stem}-{counter}.zip"
+        counter += 1
+
+    export_backup_zip(db, image_store, dest_zip)
+
+    if max_keep > 0:
+        auto_files = sorted(
+            target_dir.glob("auto-*.zip"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for old_file in auto_files[max_keep:]:
+            try:
+                old_file.unlink()
+            except OSError:
+                pass
+
+    return dest_zip
