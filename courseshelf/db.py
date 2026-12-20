@@ -480,21 +480,23 @@ class CourseDatabase:
 
         keyword = search.strip()
         if keyword:
-            like_pattern = f"%{keyword}%"
+            # 跳脫 LIKE 萬用字元，讓搜尋「100%」或「a_b」時是字面比對
+            escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            like_pattern = f"%{escaped}%"
             where_clauses.append(
                 """
                 (
-                    c.title LIKE ?
-                    OR c.instructor LIKE ?
-                    OR c.notes LIKE ?
-                    OR c.url LIKE ?
-                    OR c.cloud_url LIKE ?
-                    OR c.local_folder LIKE ?
+                    c.title LIKE ? ESCAPE '\\'
+                    OR c.instructor LIKE ? ESCAPE '\\'
+                    OR c.notes LIKE ? ESCAPE '\\'
+                    OR c.url LIKE ? ESCAPE '\\'
+                    OR c.cloud_url LIKE ? ESCAPE '\\'
+                    OR c.local_folder LIKE ? ESCAPE '\\'
                     OR EXISTS (
                         SELECT 1
                         FROM course_tags ct_s
                         JOIN tags t_s ON t_s.id = ct_s.tag_id
-                        WHERE ct_s.course_id = c.id AND t_s.name LIKE ?
+                        WHERE ct_s.course_id = c.id AND t_s.name LIKE ? ESCAPE '\\'
                     )
                 )
                 """

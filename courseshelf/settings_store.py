@@ -6,7 +6,13 @@ from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 
-from courseshelf.models import SortOrder, ThemeMode, ViewMode
+from courseshelf.models import (
+    CopyImageMode,
+    SortOrder,
+    ThemeMode,
+    ViewMode,
+    normalize_copy_image_mode,
+)
 
 
 @dataclass
@@ -20,6 +26,7 @@ class AppSettings:
     auto_check_updates: bool = True
     skipped_update_version: str = ""
     last_app_version: str = ""
+    copy_image_mode: str = CopyImageMode.NONE.value
 
     def get_theme_mode(self) -> ThemeMode:
         try:
@@ -38,6 +45,9 @@ class AppSettings:
             return SortOrder(self.sort_order)
         except ValueError:
             return SortOrder.RECENT
+
+    def get_copy_image_mode(self) -> CopyImageMode:
+        return CopyImageMode(normalize_copy_image_mode(self.copy_image_mode))
 
 
 class SettingsStore:
@@ -67,6 +77,7 @@ class SettingsStore:
                 auto_check_updates=bool(raw.get("auto_check_updates", True)),
                 skipped_update_version=str(raw.get("skipped_update_version", "")),
                 last_app_version=str(raw.get("last_app_version", "")),
+                copy_image_mode=normalize_copy_image_mode(str(raw.get("copy_image_mode", ""))),
             )
         except (OSError, ValueError, TypeError):
             return AppSettings()

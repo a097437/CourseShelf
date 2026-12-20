@@ -63,6 +63,25 @@ class Strings:
     picker_tag_cloud: str = "[雲端]"
     picker_tag_none: str = "[無雲端]"
     picker_nothing_checked: str = "請先勾選至少一門課程"
+    picker_check_images: str = "只勾選有封面圖片"
+    picker_image_label: str = "圖片："
+    picker_image_info: str = "已勾選中有 {with_image} 門有封面圖片"
+    copy_image_mode_menu: str = "複製時附上封面圖片"
+    copy_image_mode_none: str = "不含圖片（只複製文字）"
+    copy_image_mode_embed: str = "圖文一起（貼到 Word、OneNote、Gmail、Notion）"
+    copy_image_mode_files: str = "附上圖片檔（貼到資料夾、LINE、Discord）"
+    copy_image_mode_none_tip: str = "和原本一樣，只複製文字清單。"
+    copy_image_mode_embed_tip: str = (
+        "每門課的封面圖會接在標題和連結下面。貼到支援格式文字的地方會圖文並茂，"
+        "貼到記事本等純文字的地方則只會貼上文字。"
+    )
+    copy_image_mode_files_tip: str = (
+        "文字之外附上封面圖檔（以「繪師｜課名」命名）。貼到資料夾會得到圖片檔，"
+        "貼到聊天軟體會變成附件；只有一張圖時會直接貼成圖片。"
+    )
+    copy_with_images_suffix: str = "＋圖片"
+    status_copied_images_part: str = "，含 {count} 張封面圖片"
+    status_copied_images_missing_part: str = "（{count} 門沒有封面圖）"
     action_export_backup: str = "匯出備份(&E)..."
     action_import_backup: str = "匯入備份(&I)..."
     action_settings: str = "設定(&S)..."
@@ -309,7 +328,8 @@ class Strings:
     import_replace_confirm_msg: str = (
         "你選擇了「全部取代」！\n\n"
         "目前清單中的所有課程（共 {current_count} 門）與封面圖片都會被永久刪除，"
-        "並替換成備份檔中的資料。\n\n"
+        "並替換成備份檔中的資料。\n"
+        "（取代前會自動在資料夾的 backups 內留一份保險備份。）\n\n"
         "確定要繼續執行全部取代嗎？"
     )
     import_success_title: str = "匯入備份完成"

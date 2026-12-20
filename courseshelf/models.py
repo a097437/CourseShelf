@@ -30,6 +30,20 @@ class CopyListMode(str, Enum):
     CLOUD_AND_TITLE = "cloud"
 
 
+class CopyImageMode(str, Enum):
+    """一鍵複製清單時，封面圖片要怎麼放進剪貼簿。"""
+
+    NONE = "none"  # 只複製文字
+    EMBED = "embed"  # 圖文一起（Word、OneNote、Gmail、Notion 等支援格式文字的地方）
+    FILES = "files"  # 附上圖片檔（貼到資料夾、LINE、Discord 等會變成附件）
+
+
+def normalize_copy_image_mode(value: str) -> str:
+    cleaned = (value or "").strip().lower()
+    valid = {item.value for item in CopyImageMode}
+    return cleaned if cleaned in valid else CopyImageMode.NONE.value
+
+
 class CurrencyCode(str, Enum):
     TWD = "TWD"
     CNY = "CNY"

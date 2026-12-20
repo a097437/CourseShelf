@@ -27,7 +27,12 @@ def qapp() -> QApplication:
     app = QApplication.instance()
     if app is None:
         app = QApplication([])
-    return app  # type: ignore[return-value]
+    yield app  # type: ignore[misc]
+    # offscreen 平台在結束時若剪貼簿仍持有 QMimeData 會崩潰（真正的 Windows 剪貼簿不會），
+    # 測試結束前先清空
+    clipboard = app.clipboard()
+    if clipboard is not None:
+        clipboard.clear()
 
 
 @pytest.fixture()
