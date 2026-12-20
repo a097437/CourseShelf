@@ -9,6 +9,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication
 
 from courseshelf.models import ThemeMode
+from courseshelf.ui.icons import icon_png_path
 
 
 @dataclass(frozen=True)
@@ -186,7 +187,37 @@ class ThemeManager(QObject):
 
     @staticmethod
     def _build_stylesheet(c: ThemeColors) -> str:
-        return f"""
+        try:
+            arrow = icon_png_path("chevron", c.text_secondary)
+            arrow_off = icon_png_path("chevron", c.text_muted)
+        except Exception:  # 暫存資料夾無法寫入時仍維持可用的樣式
+            arrow = arrow_off = ""
+        arrow_css = (
+            f"""
+        QComboBox::down-arrow, QDateEdit::down-arrow {{
+            image: url("{arrow}");
+            width: 11px;
+            height: 11px;
+        }}
+        QComboBox::down-arrow:disabled, QDateEdit::down-arrow:disabled {{
+            image: url("{arrow_off}");
+        }}
+        QPushButton::menu-indicator {{
+            image: url("{arrow}");
+            subcontrol-origin: padding;
+            subcontrol-position: center right;
+            width: 10px;
+            height: 10px;
+            right: 6px;
+        }}
+        QToolButton#SectionHeader {{
+            qproperty-iconSize: 12px 12px;
+        }}
+        """
+            if arrow
+            else ""
+        )
+        return arrow_css + f"""
         QMainWindow, QDialog {{
             background-color: {c.bg_window};
             color: {c.text_primary};
@@ -271,9 +302,134 @@ class ThemeManager(QObject):
         QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus {{
             border: 1.5px solid {c.accent};
         }}
-        QComboBox::drop-down {{
+        QDateEdit {{
+            background-color: {c.bg_input};
+            color: {c.text_primary};
+            border: 1px solid {c.border_strong};
+            border-radius: 7px;
+            padding: 5px 8px;
+        }}
+        QDateEdit:focus {{
+            border: 1.5px solid {c.accent};
+        }}
+        QComboBox {{
+            padding-right: 26px;
+        }}
+        QComboBox::drop-down, QDateEdit::drop-down {{
+            subcontrol-origin: padding;
+            subcontrol-position: center right;
             border: none;
             width: 24px;
+        }}
+        QComboBox QAbstractItemView {{
+            background-color: {c.bg_surface};
+            color: {c.text_primary};
+            border: 1px solid {c.border_strong};
+            selection-background-color: {c.accent};
+            selection-color: {c.accent_fg};
+            outline: none;
+        }}
+        QPushButton[hasMenu="true"] {{
+            padding-right: 24px;
+        }}
+        QFrame#Segmented {{
+            background-color: {c.bg_window};
+            border: 1px solid {c.border_strong};
+            border-radius: 8px;
+        }}
+        QFrame#Segmented QPushButton {{
+            background-color: transparent;
+            border: none;
+            border-radius: 6px;
+            margin: 2px;
+            padding: 4px 12px;
+            color: {c.text_secondary};
+        }}
+        QFrame#Segmented QPushButton:hover {{
+            background-color: {c.bg_card_hover};
+            color: {c.text_primary};
+        }}
+        QFrame#Segmented QPushButton:checked {{
+            background-color: {c.bg_surface};
+            color: {c.accent};
+            font-weight: 600;
+            border: 1px solid {c.border};
+        }}
+        QPushButton#IconButton {{
+            padding: 6px 8px;
+        }}
+        QFrame#BatchBar {{
+            background-color: {c.tag_bg};
+            border-bottom: 1px solid {c.border_selected};
+        }}
+        QLabel#BatchBarCount {{
+            color: {c.tag_fg};
+            font-weight: 600;
+        }}
+        QFrame#DetailDrawer {{
+            background-color: {c.bg_surface};
+            border-left: 1px solid {c.border};
+        }}
+        QScrollArea#DrawerScroll, QWidget#DrawerBody {{
+            background-color: {c.bg_surface};
+            border: none;
+        }}
+        QLabel#DrawerTitle {{
+            color: {c.text_primary};
+        }}
+        QLabel#DrawerSectionTitle {{
+            color: {c.text_muted};
+            font-weight: 600;
+            padding-top: 6px;
+        }}
+        QLabel#DrawerValue {{
+            color: {c.text_primary};
+        }}
+        QLabel#DrawerWarn {{
+            color: {c.warn_fg};
+            background-color: {c.warn_bg};
+            border: 1px solid {c.warn_border};
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-weight: 600;
+        }}
+        QLabel#Pill {{
+            background-color: {c.site_bg};
+            color: {c.site_fg};
+            border-radius: 5px;
+            padding: 2px 7px;
+        }}
+        QLabel#TagPill {{
+            background-color: {c.tag_bg};
+            color: {c.tag_fg};
+            border-radius: 5px;
+            padding: 2px 7px;
+        }}
+        QPushButton#DrawerLinkButton {{
+            padding: 3px 8px;
+            border-radius: 6px;
+        }}
+        QToolButton#SectionHeader {{
+            background-color: transparent;
+            border: none;
+            color: {c.text_muted};
+            font-weight: 600;
+            padding: 6px 2px 4px 2px;
+            text-align: left;
+        }}
+        QToolButton#SectionHeader:hover {{
+            color: {c.text_primary};
+        }}
+        QListView#NavList {{
+            background-color: transparent;
+            border: none;
+            outline: none;
+        }}
+        QSplitter::handle {{
+            background-color: {c.border};
+        }}
+        QSplitter::handle:horizontal {{
+            width: 1px;
         }}
         QPushButton {{
             background-color: {c.bg_surface};

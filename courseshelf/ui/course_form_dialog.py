@@ -36,10 +36,13 @@ from courseshelf.models import (
     CurrencyCode,
     DownloadStatus,
     ImageOcrResult,
+    IntegrityStatus,
+    Ownership,
     SubtitleType,
     WatchStatus,
     WebPageMetadata,
 )
+from courseshelf.ui.form_widgets import OptionalDateField, ResourceTable
 from courseshelf.ui.image_drop import ImagePickerWidget, extract_clipboard_image_bytes
 from courseshelf.ui.tag_input import CommaTagLineEdit
 from courseshelf.url_parser import (
@@ -139,6 +142,22 @@ def subtitle_type_options() -> list[tuple[str, str]]:
     ]
 
 
+def integrity_status_options() -> list[tuple[str, str]]:
+    return [
+        (IntegrityStatus.UNKNOWN.value, S.integrity_unknown),
+        (IntegrityStatus.VERIFIED.value, S.integrity_verified),
+        (IntegrityStatus.ONGOING.value, S.integrity_ongoing),
+        (IntegrityStatus.DEFECTIVE.value, S.integrity_defective),
+    ]
+
+
+def ownership_options() -> list[tuple[str, str]]:
+    return [
+        (Ownership.OWNED.value, S.ownership_owned),
+        (Ownership.WISHLIST.value, S.ownership_wishlist),
+    ]
+
+
 def currency_options() -> list[tuple[str, str]]:
     return [
         (CurrencyCode.TWD.value, "TWD (NT$)"),
@@ -166,10 +185,12 @@ class CourseFormDialog(QDialog):
         web_fetcher_fn: WebFetcherFn | None = None,
         image_ocr_fn: ImageOcrFn | None = None,
         auto_fetch_web: bool | None = None,
+        initial_ownership: str = Ownership.OWNED.value,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._db = db
+        self._initial_ownership = initial_ownership
         self._image_store = image_store
         self._editing_course = course
         self._web_fetcher_fn: WebFetcherFn = web_fetcher_fn or fetch_course_web_info
@@ -205,7 +226,7 @@ class CourseFormDialog(QDialog):
 
         self.setWindowTitle(S.form_edit_title if course is not None else S.form_add_title)
         self.setMinimumSize(580, 520)
-        self.resize(660, 720)
+        self.resize(700, 760)
         self.setAcceptDrops(True)
 
         self._build_ui()
@@ -249,6 +270,13 @@ class CourseFormDialog(QDialog):
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         form.setHorizontalSpacing(12)
         form.setVerticalSpacing(10)
+
+        def section(text: str) -> None:
+            lbl = QLabel(text, form_host)
+            lbl.setObjectName("DrawerSectionTitle")
+            form.addRow(lbl)
+
+        section(S.form_section_basic)
 
         # 1. 課程網址 ＋ 自動辨識按鈕 ＋ 狀態與重複提醒橫幅
         url_box = QVBoxLayout()
@@ -328,6 +356,8 @@ class CourseFormDialog(QDialog):
         self.tags_edit.setPlaceholderText(S.form_tags_placeholder)
         form.addRow(S.form_tags_label, self.tags_edit)
 
+        section(S.form_section_files)
+
         # 6. 雲端連結（百度網盤／Google Drive 分享文自動拆解）
         cloud_box = QVBoxLayout()
         cloud_box.setContentsMargins(0, 0, 0, 0)
@@ -364,6 +394,85 @@ class CourseFormDialog(QDialog):
         pwd_row.addWidget(self.archive_password_edit, stretch=2)
         form.addRow(S.form_cloud_passcode_label, pwd_row)
 
+        # 7b. 來源連結到期日
+        self.expires_field = OptionalDateField(form_host)
+        form.addRow(S.form_expires_label, self.expires_field)
+
+        # 7c. 額外資源（筆刷包、字幕補丁、第二個分享連結…）
+        res_box = QVBoxLayout()
+        res_box.setContentsMargins(0, 0, 0, 0)
+        res_box.setSpacing(3)
+        self.resource_table = ResourceTable(form_host)
+        res_box.addWidget(self.resource_table)
+        res_hint = QLabel(S.form_resources_hint, form_host)
+        res_hint.setObjectName("MutedLabel")
+        res_hint.setWordWrap(True)
+        res_box.addWidget(res_hint)
+        form.addRow(S.form_resources_label, res_box)
+
+        # 7d. 個人歸檔連結（與賣家來源分開）
+        self.archive_url_edit = QLineEdit(form_host)
+        self.archive_url_edit.setPlaceholderText(S.form_archive_url_placeholder)
+        self.archive_url_edit.setClearButtonEnabled(True)
+        form.addRow(S.form_archive_url_label, self.archive_url_edit)
+
+        # 10. 本機資料夾路徑
+        folder_row = QHBoxLayout()
+        folder_row.setContentsMargins(0, 0, 0, 0)
+        folder_row.setSpacing(6)
+
+        self.local_folder_edit = QLineEdit(form_host)
+        self.local_folder_edit.setPlaceholderText(S.form_local_folder_placeholder)
+        self.local_folder_edit.setClearButtonEnabled(True)
+        folder_row.addWidget(self.local_folder_edit, stretch=1)
+
+        self.btn_browse_folder = QPushButton(S.form_btn_browse_folder, form_host)
+        self.btn_browse_folder.clicked.connect(self._on_browse_folder)
+        folder_row.addWidget(self.btn_browse_folder)
+        form.addRow(S.form_local_folder_label, folder_row)
+
+        # 10b. 歸檔硬碟標籤
+        self.media_label_combo = QComboBox(form_host)
+        self.media_label_combo.setEditable(True)
+        self.media_label_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.media_label_combo.addItem("")
+        for tc in self._db.list_media_label_counts():
+            self.media_label_combo.addItem(tc.name)
+        self.media_label_combo.lineEdit().setPlaceholderText(S.form_media_placeholder)
+        self.media_label_combo.setMinimumWidth(180)
+        media_row = QHBoxLayout()
+        media_row.setContentsMargins(0, 0, 0, 0)
+        media_row.addWidget(self.media_label_combo)
+        media_row.addStretch(1)
+        form.addRow(S.form_media_label, media_row)
+
+        section(S.form_section_purchase)
+
+        # 擁有狀態 ＋ 購買管道
+        own_row = QHBoxLayout()
+        own_row.setContentsMargins(0, 0, 0, 0)
+        own_row.setSpacing(8)
+        self.ownership_combo = QComboBox(form_host)
+        for val, label in ownership_options():
+            self.ownership_combo.addItem(label, val)
+        own_row.addWidget(self.ownership_combo)
+        chan_lbl = QLabel(S.form_channel_label, form_host)
+        chan_lbl.setObjectName("SecondaryLabel")
+        own_row.addWidget(chan_lbl)
+        self.channel_edit = QLineEdit(form_host)
+        self.channel_edit.setPlaceholderText(S.form_channel_placeholder)
+        channels = self._db.list_purchase_channels()
+        if channels:
+            chan_completer = QCompleter(channels, self)
+            chan_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+            chan_completer.setFilterMode(Qt.MatchFlag.MatchContains)
+            self.channel_edit.setCompleter(chan_completer)
+        own_row.addWidget(self.channel_edit, stretch=1)
+        form.addRow(S.form_ownership_label, own_row)
+
+        self.purchase_date_field = OptionalDateField(form_host)
+        form.addRow(S.form_purchase_date_label, self.purchase_date_field)
+
         # 8. 下載狀態 ＋ 觀看進度（並排）
         status_row = QHBoxLayout()
         status_row.setContentsMargins(0, 0, 0, 0)
@@ -380,6 +489,16 @@ class CourseFormDialog(QDialog):
         status_row.addWidget(self.watch_status_combo, stretch=1)
         form.addRow(S.form_status_row_label, status_row)
 
+        # 8b. 檔案完整性
+        self.integrity_combo = QComboBox(form_host)
+        for val, label in integrity_status_options():
+            self.integrity_combo.addItem(label, val)
+        integ_row = QHBoxLayout()
+        integ_row.setContentsMargins(0, 0, 0, 0)
+        integ_row.addWidget(self.integrity_combo)
+        integ_row.addStretch(1)
+        form.addRow(S.form_integrity_label, integ_row)
+
         # 9. 字幕 ＋ 附筆刷／工程檔素材（並排）
         attr_row = QHBoxLayout()
         attr_row.setContentsMargins(0, 0, 0, 0)
@@ -394,20 +513,7 @@ class CourseFormDialog(QDialog):
         attr_row.addWidget(self.chk_has_assets)
         form.addRow(S.form_attr_row_label, attr_row)
 
-        # 10. 本機資料夾路徑
-        folder_row = QHBoxLayout()
-        folder_row.setContentsMargins(0, 0, 0, 0)
-        folder_row.setSpacing(6)
-
-        self.local_folder_edit = QLineEdit(form_host)
-        self.local_folder_edit.setPlaceholderText(S.form_local_folder_placeholder)
-        self.local_folder_edit.setClearButtonEnabled(True)
-        folder_row.addWidget(self.local_folder_edit, stretch=1)
-
-        self.btn_browse_folder = QPushButton(S.form_btn_browse_folder, form_host)
-        self.btn_browse_folder.clicked.connect(self._on_browse_folder)
-        folder_row.addWidget(self.btn_browse_folder)
-        form.addRow(S.form_local_folder_label, folder_row)
+        section(S.form_section_notes)
 
         # 11. 筆記
         self.notes_edit = QPlainTextEdit(form_host)
@@ -431,6 +537,7 @@ class CourseFormDialog(QDialog):
         self.image_picker.ocr_requested.connect(self.start_image_ocr)
         self.image_picker.user_image_loaded.connect(self._on_user_image_loaded)
         form.addRow(S.form_image_label, self.image_picker)
+
 
         scroll.setWidget(form_host)
         root.addWidget(scroll, stretch=1)
@@ -505,10 +612,19 @@ class CourseFormDialog(QDialog):
             self.chk_has_assets.setChecked(bool(course.has_assets))
             self.local_folder_edit.setText(course.local_folder)
             self.notes_edit.setPlainText(course.notes)
+            self.archive_url_edit.setText(course.archive_url)
+            self.expires_field.set_iso(course.source_expires_on)
+            self.resource_table.set_resources(course.resources)
+            self.media_label_combo.setCurrentText(course.archive_media_label)
+            self._select_combo_data(self.ownership_combo, course.ownership)
+            self.channel_edit.setText(course.purchase_channel)
+            self.purchase_date_field.set_iso(course.purchase_date)
+            self._select_combo_data(self.integrity_combo, course.integrity_status)
             self._last_fetched_url = course.url.strip()
             self.url_edit.setText(course.url)
             self._refresh_duplicate_banner()
         else:
+            self._select_combo_data(self.ownership_combo, self._initial_ownership)
             if initial_url:
                 self.url_edit.setText(initial_url)
                 if self._auto_fetch_enabled and looks_like_url(initial_url):
@@ -933,6 +1049,14 @@ class CourseFormDialog(QDialog):
             ),
             subtitle_type=str(self.subtitle_combo.currentData() or SubtitleType.UNSET.value),
             has_assets=self.chk_has_assets.isChecked(),
+            archive_url=self.archive_url_edit.text().strip(),
+            source_expires_on=self.expires_field.iso(),
+            ownership=str(self.ownership_combo.currentData() or Ownership.OWNED.value),
+            purchase_channel=self.channel_edit.text().strip(),
+            purchase_date=self.purchase_date_field.iso(),
+            integrity_status=str(self.integrity_combo.currentData() or IntegrityStatus.UNKNOWN.value),
+            archive_media_label=self.media_label_combo.currentText().strip(),
+            resources=self.resource_table.resources(),
         )
         self.accept()
 

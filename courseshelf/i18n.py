@@ -30,12 +30,12 @@ class Strings:
     action_edit_course: str = "編輯選取課程(&E)..."
     action_delete_course: str = "刪除選取課程(&D)"
     action_quick_paste: str = "從剪貼簿快速新增(&V)"
-    action_copy_list_btn: str = "複製清單 ▾"
+    action_copy_list_btn: str = "複製清單"
     action_copy_url_list: str = "複製網址與標題"
     action_copy_cloud_list: str = "複製百度網盤與標題"
     action_copy_url_list_menu: str = "複製清單：網址與標題(&C)"
     action_copy_cloud_list_menu: str = "複製清單：百度網盤與標題(&B)"
-    action_copy_selected_btn: str = "複製已選 ({count}) ▾"
+    action_copy_selected_btn: str = "複製已選（{count}）"
     action_copy_all_url: str = "複製目前清單：網址與標題"
     action_copy_all_cloud: str = "複製目前清單：百度網盤與標題"
     action_copy_selected_url: str = "複製已勾選（{count} 門）：網址與標題"
@@ -105,7 +105,7 @@ class Strings:
     filter_attr_all: str = "全部字幕／素材"
     filter_attr_any_zh: str = "有中文字幕"
     filter_attr_has_assets: str = "附筆刷／工程檔"
-    btn_backup_menu: str = "備份 ▾"
+    btn_backup_menu: str = "備份"
     btn_settings: str = "設定"
     tooltip_view_grid: str = "切換為卡片網格檢視"
     tooltip_view_list: str = "切換為清單檢視"
@@ -405,5 +405,254 @@ class Strings:
     error_log_hint: str = "詳細錯誤資訊已寫入紀錄檔：\n{log_path}"
     error_detail_label: str = "錯誤訊息："
 
+    # ------------------------------------------------------------------
+    # v1.4 介面（右側詳細面板、左側導覽、批次操作、新欄位）
+    # 這一區的每個欄位在下方 ENGLISH 字典都有對應英文。
+    # ------------------------------------------------------------------
+    seg_view_grid: str = "卡片"
+    seg_view_list: str = "清單"
+    btn_toggle_drawer: str = "詳細面板"
+    tooltip_toggle_drawer: str = "顯示或收合右側詳細面板（Ctrl+I）"
+    action_toggle_drawer: str = "顯示詳細面板(&D)"
+
+    nav_section_quick: str = "快速檢視"
+    nav_section_media: str = "歸檔位置"
+    nav_section_tags: str = "分類標籤"
+    nav_all: str = "全部課程"
+    nav_wishlist: str = "願望清單"
+    nav_expiring: str = "連結快過期"
+    nav_pending_work: str = "待整理"
+    nav_needs_refill: str = "待補檔"
+    nav_cloud: str = "個人雲端"
+    nav_wishlist_tip: str = "想買但還沒買的課程，不計入花費與已下載統計"
+    nav_expiring_tip: str = "來源連結 3 天內到期或已過期、而且還沒下載完成的課程"
+    nav_pending_work_tip: str = "已下載，但還沒解壓、整理或上傳的課程"
+    nav_needs_refill_tip: str = "連載待補檔、缺字幕或檔案損毀的課程"
+    nav_cloud_tip: str = "已上傳個人雲端，或填了個人歸檔連結的課程"
+    nav_media_all: str = "全部位置"
+    nav_media_empty: str = "還沒有課程設定歸檔硬碟"
+    nav_tags_hint: str = "點標籤篩選，可多選"
+
+    drawer_empty_title: str = "尚未選取課程"
+    drawer_empty_body: str = "點一下課程，詳細資料會顯示在這裡。\n按兩下或 Ctrl+E 可編輯。"
+    drawer_collapse_tip: str = "收合詳細面板"
+    drawer_section_links: str = "連結"
+    drawer_section_local: str = "本機與歸檔"
+    drawer_section_purchase: str = "購買"
+    drawer_section_notes: str = "筆記"
+    drawer_source_link: str = "課程頁"
+    drawer_cloud_link: str = "來源雲端"
+    drawer_archive_link: str = "個人歸檔"
+    drawer_resource_unnamed: str = "資源 {n}"
+    drawer_passcode: str = "提取碼 {code}"
+    drawer_has_archive_pwd: str = "有解壓密碼"
+    drawer_btn_open: str = "開啟"
+    drawer_btn_copy: str = "複製"
+    drawer_btn_copy_passcode: str = "複製提取碼"
+    drawer_btn_copy_archive_pwd: str = "複製解壓密碼"
+    drawer_btn_open_folder: str = "開啟資料夾"
+    drawer_copied: str = "已複製"
+    drawer_folder_label: str = "資料夾"
+    drawer_folder_scan: str = "{size} · {videos} 部影片"
+    drawer_folder_archives: str = "資料夾裡還有未清理的壓縮檔"
+    drawer_folder_not_scanned: str = "尚未掃描資料夾內容"
+    drawer_media_label: str = "歸檔硬碟"
+    drawer_volume: str = "磁碟區"
+    drawer_channel: str = "管道"
+    drawer_date: str = "日期"
+    drawer_price: str = "價格"
+    drawer_expiry_expired: str = "來源連結已於 {date} 過期"
+    drawer_expiry_soon: str = "來源連結 {date} 到期（剩 {days} 天），請盡快下載"
+    drawer_expiry_today: str = "來源連結今天（{date}）到期，請盡快下載"
+    drawer_expiry_set: str = "來源連結到期日：{date}"
+    drawer_btn_edit: str = "編輯"
+    drawer_btn_delete: str = "刪除"
+    drawer_no_notes: str = "沒有筆記"
+    drawer_added: str = "加入於 {date}"
+    drawer_open_url_disabled_tip: str = "只能開啟 https:// 開頭的網址"
+
+    integrity_unknown: str = "未確認"
+    integrity_verified: str = "完整已驗檔"
+    integrity_ongoing: str = "連載待補檔"
+    integrity_defective: str = "缺字幕／檔案損毀"
+    ownership_owned: str = "已購買"
+    ownership_wishlist: str = "願望清單"
+
+    card_expired: str = "連結已過期"
+    card_expires_in: str = "剩 {days} 天"
+    card_expires_today: str = "今天到期"
+    card_folder_info: str = "{size} · {videos} 部影片"
+    card_folder_archives: str = "有壓縮檔未清"
+    qa_open_url: str = "開啟課程頁"
+    qa_open_folder: str = "開啟本機資料夾"
+    qa_copy_code: str = "複製提取碼"
+    qa_edit: str = "編輯"
+
+    batch_select_all: str = "全選本頁"
+    batch_clear: str = "取消全選"
+    batch_set_status: str = "下載狀態"
+    batch_add_tags: str = "加標籤…"
+    batch_move: str = "移到…"
+    batch_move_owned: str = "移到已購買"
+    batch_move_wishlist: str = "移到願望清單"
+    batch_delete: str = "刪除"
+    batch_tags_title: str = "批次加標籤"
+    batch_tags_prompt: str = "要加到 {count} 門課程的標籤（以逗號分隔）："
+    batch_delete_title: str = "刪除已勾選課程"
+    batch_delete_msg: str = (
+        "確定要刪除已勾選的 {count} 門課程嗎？\n\n"
+        "刪除前會先在備份資料夾自動留一份安全備份。"
+    )
+    status_batch_updated: str = "已更新 {count} 門課程"
+    status_batch_deleted: str = "已刪除 {count} 門課程"
+
+    form_section_basic: str = "基本資料"
+    form_section_files: str = "雲端與檔案"
+    form_section_purchase: str = "購買與狀態"
+    form_section_notes: str = "筆記與封面"
+    form_archive_url_label: str = "個人歸檔："
+    form_archive_url_placeholder: str = "自己備份的位置，例如 Google 雲端連結或 rclone 路徑 gdrive:課程/…"
+    form_expires_label: str = "連結到期："
+    form_date_unset: str = "未設定"
+    form_btn_clear_date: str = "清除"
+    form_resources_label: str = "額外資源："
+    form_resources_hint: str = "例如筆刷包、字幕補丁或第二個分享連結。貼上整段分享文字會自動拆出提取碼。"
+    res_col_label: str = "名稱"
+    res_col_url: str = "連結"
+    res_col_passcode: str = "提取碼"
+    res_col_archive: str = "解壓密碼"
+    form_btn_add_resource: str = "＋ 新增資源"
+    form_btn_remove_resource: str = "移除選取"
+    form_ownership_label: str = "擁有狀態："
+    form_channel_label: str = "購買管道："
+    form_channel_placeholder: str = "例如 官方、淘寶 A 店、團購"
+    form_purchase_date_label: str = "購買日期："
+    form_integrity_label: str = "檔案完整性："
+    form_media_label: str = "歸檔硬碟："
+    form_media_placeholder: str = "例如 HDD-01"
+
 
 S = Strings()
+
+# 英文介面文字（以欄位名稱對應）。v1.4 新增的字串都必須在這裡有英文；
+# 其餘舊字串會在語言設定上線時一併補齊。
+ENGLISH: dict[str, str] = {
+    "action_copy_list_btn": "Copy list",
+    "action_copy_selected_btn": "Copy selected ({count})",
+    "btn_backup_menu": "Backup",
+    "seg_view_grid": "Cards",
+    "seg_view_list": "List",
+    "btn_toggle_drawer": "Details",
+    "tooltip_toggle_drawer": "Show or hide the details panel (Ctrl+I)",
+    "action_toggle_drawer": "Show &details panel",
+    "nav_section_quick": "Quick views",
+    "nav_section_media": "Archive location",
+    "nav_section_tags": "Tags",
+    "nav_all": "All courses",
+    "nav_wishlist": "Wishlist",
+    "nav_expiring": "Links expiring",
+    "nav_pending_work": "To organize",
+    "nav_needs_refill": "Needs files",
+    "nav_cloud": "In my cloud",
+    "nav_wishlist_tip": "Courses you want but have not bought; excluded from spending and download counts",
+    "nav_expiring_tip": "Source link expires within 3 days or already expired, and the download is not finished",
+    "nav_pending_work_tip": "Downloaded, but not yet extracted, organized or uploaded",
+    "nav_needs_refill_tip": "Ongoing series, missing subtitles or damaged files",
+    "nav_cloud_tip": "Uploaded to your own cloud, or with a personal archive link",
+    "nav_media_all": "All locations",
+    "nav_media_empty": "No course has an archive drive yet",
+    "nav_tags_hint": "Click tags to filter; you can pick several",
+    "drawer_empty_title": "No course selected",
+    "drawer_empty_body": "Click a course to see its details here.\nDouble-click or press Ctrl+E to edit.",
+    "drawer_collapse_tip": "Hide the details panel",
+    "drawer_section_links": "Links",
+    "drawer_section_local": "Local files & archive",
+    "drawer_section_purchase": "Purchase",
+    "drawer_section_notes": "Notes",
+    "drawer_source_link": "Course page",
+    "drawer_cloud_link": "Source cloud",
+    "drawer_archive_link": "My archive",
+    "drawer_resource_unnamed": "Resource {n}",
+    "drawer_passcode": "Code {code}",
+    "drawer_has_archive_pwd": "Has archive password",
+    "drawer_btn_open": "Open",
+    "drawer_btn_copy": "Copy",
+    "drawer_btn_copy_passcode": "Copy code",
+    "drawer_btn_copy_archive_pwd": "Copy archive password",
+    "drawer_btn_open_folder": "Open folder",
+    "drawer_copied": "Copied",
+    "drawer_folder_label": "Folder",
+    "drawer_folder_scan": "{size} · {videos} videos",
+    "drawer_folder_archives": "The folder still has archive files to clean up",
+    "drawer_folder_not_scanned": "Folder not scanned yet",
+    "drawer_media_label": "Archive drive",
+    "drawer_volume": "Volume",
+    "drawer_channel": "Channel",
+    "drawer_date": "Date",
+    "drawer_price": "Price",
+    "drawer_expiry_expired": "Source link expired on {date}",
+    "drawer_expiry_soon": "Source link expires on {date} ({days} days left). Download it soon.",
+    "drawer_expiry_today": "Source link expires today ({date}). Download it soon.",
+    "drawer_expiry_set": "Source link expires on {date}",
+    "drawer_btn_edit": "Edit",
+    "drawer_btn_delete": "Delete",
+    "drawer_no_notes": "No notes",
+    "drawer_added": "Added {date}",
+    "drawer_open_url_disabled_tip": "Only https:// links can be opened",
+    "integrity_unknown": "Not checked",
+    "integrity_verified": "Complete, verified",
+    "integrity_ongoing": "Ongoing, more files due",
+    "integrity_defective": "Missing subtitles / damaged",
+    "ownership_owned": "Owned",
+    "ownership_wishlist": "Wishlist",
+    "card_expired": "Link expired",
+    "card_expires_in": "{days} days left",
+    "card_expires_today": "Expires today",
+    "card_folder_info": "{size} · {videos} videos",
+    "card_folder_archives": "Archives left",
+    "qa_open_url": "Open course page",
+    "qa_open_folder": "Open local folder",
+    "qa_copy_code": "Copy code",
+    "qa_edit": "Edit",
+    "batch_select_all": "Select page",
+    "batch_clear": "Clear selection",
+    "batch_set_status": "Download status",
+    "batch_add_tags": "Add tags…",
+    "batch_move": "Move to…",
+    "batch_move_owned": "Move to owned",
+    "batch_move_wishlist": "Move to wishlist",
+    "batch_delete": "Delete",
+    "batch_tags_title": "Add tags",
+    "batch_tags_prompt": "Tags to add to {count} courses (comma-separated):",
+    "batch_delete_title": "Delete selected courses",
+    "batch_delete_msg": "Delete the {count} selected courses?\n\nA safety backup is saved to the backups folder first.",
+    "status_batch_updated": "Updated {count} courses",
+    "status_batch_deleted": "Deleted {count} courses",
+    "form_section_basic": "Basics",
+    "form_section_files": "Cloud & files",
+    "form_section_purchase": "Purchase & status",
+    "form_section_notes": "Notes & cover",
+    "form_archive_url_label": "My archive:",
+    "form_archive_url_placeholder": "Where you keep your own copy, e.g. a Google Drive link or an rclone path like gdrive:Courses/…",
+    "form_expires_label": "Link expires:",
+    "form_date_unset": "Not set",
+    "form_btn_clear_date": "Clear",
+    "form_resources_label": "Extra resources:",
+    "form_resources_hint": "E.g. a brush pack, subtitle patch or a second share link. Paste a whole share message to split out the code.",
+    "res_col_label": "Name",
+    "res_col_url": "Link",
+    "res_col_passcode": "Code",
+    "res_col_archive": "Archive password",
+    "form_btn_add_resource": "+ Add resource",
+    "form_btn_remove_resource": "Remove selected",
+    "form_ownership_label": "Ownership:",
+    "form_channel_label": "Bought from:",
+    "form_channel_placeholder": "E.g. official site, a reseller, group buy",
+    "form_purchase_date_label": "Bought on:",
+    "form_integrity_label": "File integrity:",
+    "form_media_label": "Archive drive:",
+    "form_media_placeholder": "E.g. HDD-01",
+}
+
+# 必須有英文的欄位：v1.4 新增區段（測試會檢查）
+V14_KEYS_START = "seg_view_grid"

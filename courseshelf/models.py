@@ -247,6 +247,20 @@ def format_price(amount: float | None, currency: str = CurrencyCode.TWD.value) -
     return f"{prefix} {rounded:,.2f}".rstrip("0").rstrip(".")
 
 
+def format_size_bytes(size: int | None) -> str:
+    """把位元組數轉成好讀的大小（1024 進位），例如 13314398617 → 「12.4 GB」。"""
+    if size is None or size < 0:
+        return ""
+    value = float(size)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024 or unit == "TB":
+            if unit == "B":
+                return f"{int(value)} B"
+            return f"{value:.1f} {unit}" if value < 100 else f"{value:.0f} {unit}"
+        value /= 1024.0
+    return ""
+
+
 @dataclass
 class CourseResource:
     """課程附加的雲端資源項目（例如：正片、筆刷素材、字幕補丁）。

@@ -1,0 +1,122 @@
+"""以 QPainter 繪製的小型向量圖示（不依賴圖示字型或 SVG 外掛，深淺主題都清楚）。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import tempfile
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+
+ICON_NAMES = ("open", "folder", "copy", "edit", "chevron", "close", "panel", "trash")
+
+
+def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None:
+    """在 rect 內畫出指定圖示（線條風格，約 1.6px 粗）。"""
+    s = min(rect.width(), rect.height())
+    x0 = rect.left() + (rect.width() - s) / 2.0
+    y0 = rect.top() + (rect.height() - s) / 2.0
+
+    def p(fx: float, fy: float) -> QPointF:
+        return QPointF(x0 + fx * s, y0 + fy * s)
+
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    pen = QPen(color, max(1.2, s * 0.11))
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    if name == "open":  # 方框＋右上箭頭
+        path = QPainterPath(p(0.45, 0.2))
+        path.lineTo(p(0.2, 0.2))
+        path.lineTo(p(0.2, 0.8))
+        path.lineTo(p(0.8, 0.8))
+        path.lineTo(p(0.8, 0.55))
+        painter.drawPath(path)
+        painter.drawLine(p(0.5, 0.5), p(0.84, 0.16))
+        arrow = QPainterPath(p(0.58, 0.16))
+        arrow.lineTo(p(0.84, 0.16))
+        arrow.lineTo(p(0.84, 0.42))
+        painter.drawPath(arrow)
+    elif name == "folder":
+        path = QPainterPath(p(0.12, 0.3))
+        path.lineTo(p(0.4, 0.3))
+        path.lineTo(p(0.48, 0.38))
+        path.lineTo(p(0.88, 0.38))
+        path.lineTo(p(0.88, 0.8))
+        path.lineTo(p(0.12, 0.8))
+        path.closeSubpath()
+        painter.drawPath(path)
+    elif name == "copy":  # 兩張重疊的紙
+        painter.drawRoundedRect(QRectF(p(0.34, 0.32), p(0.84, 0.86)), s * 0.08, s * 0.08)
+        back = QPainterPath(p(0.66, 0.2))
+        back.lineTo(p(0.66, 0.14))
+        back.lineTo(p(0.16, 0.14))
+        back.lineTo(p(0.16, 0.68))
+        back.lineTo(p(0.24, 0.68))
+        painter.drawPath(back)
+    elif name == "edit":  # 鉛筆
+        painter.drawLine(p(0.22, 0.78), p(0.72, 0.28))
+        painter.drawLine(p(0.62, 0.18), p(0.82, 0.38))
+        painter.drawLine(p(0.22, 0.78), p(0.18, 0.84))
+        painter.drawLine(p(0.18, 0.84), p(0.3, 0.8))
+    elif name == "chevron":  # 向下箭頭
+        path = QPainterPath(p(0.2, 0.36))
+        path.lineTo(p(0.5, 0.66))
+        path.lineTo(p(0.8, 0.36))
+        painter.drawPath(path)
+    elif name == "close":
+        painter.drawLine(p(0.25, 0.25), p(0.75, 0.75))
+        painter.drawLine(p(0.75, 0.25), p(0.25, 0.75))
+    elif name == "panel":  # 右側面板
+        painter.drawRoundedRect(QRectF(p(0.12, 0.2), p(0.88, 0.8)), s * 0.07, s * 0.07)
+        painter.drawLine(p(0.6, 0.2), p(0.6, 0.8))
+    elif name == "trash":
+        painter.drawLine(p(0.16, 0.26), p(0.84, 0.26))
+        painter.drawLine(p(0.4, 0.26), p(0.42, 0.14))
+        painter.drawLine(p(0.42, 0.14), p(0.58, 0.14))
+        painter.drawLine(p(0.58, 0.14), p(0.6, 0.26))
+        body = QPainterPath(p(0.24, 0.26))
+        body.lineTo(p(0.3, 0.86))
+        body.lineTo(p(0.7, 0.86))
+        body.lineTo(p(0.76, 0.26))
+        painter.drawPath(body)
+    painter.restore()
+
+
+def make_icon(name: str, color: str | QColor, size: int = 16) -> QIcon:
+    """產生 1x 與 2x 兩種解析度的 QIcon，高 DPI 螢幕上也銳利。"""
+    icon = QIcon()
+    for scale in (1, 2):
+        px = QPixmap(size * scale, size * scale)
+        px.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(px)
+        draw_icon(painter, name, QRectF(0, 0, size * scale, size * scale), QColor(color))
+        painter.end()
+        px.setDevicePixelRatio(scale)
+        icon.addPixmap(px)
+    return icon
+
+
+def _theme_asset_dir() -> Path:
+    path = Path(tempfile.gettempdir()) / "CourseShelf_theme"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def icon_png_path(name: str, color: str, size: int = 24) -> str:
+    """把圖示寫成 PNG（樣式表 url() 只能讀檔案），回傳正斜線路徑；同色同名只產生一次。"""
+    safe_color = color.lstrip("#").lower()
+    target = _theme_asset_dir() / f"{name}-{safe_color}-{size}.png"
+    if not target.is_file():
+        img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(img)
+        draw_icon(painter, name, QRectF(0, 0, size, size), QColor(color))
+        painter.end()
+        tmp = target.with_suffix(".tmp.png")
+        img.save(str(tmp), "PNG")
+        tmp.replace(target)
+    return target.as_posix()

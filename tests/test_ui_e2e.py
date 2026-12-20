@@ -25,7 +25,6 @@ from courseshelf.models import (
 )
 from courseshelf.paths import DataPaths
 from courseshelf.settings_store import SettingsStore
-from courseshelf.ui.course_detail_dialog import CourseDetailDialog
 from courseshelf.ui.course_form_dialog import CourseFormDialog
 from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.theme import ThemeManager
@@ -135,14 +134,13 @@ def test_main_window_full_workflow(qapp: QApplication, tmp_path: Path) -> None:
     win.refresh_all()
     qapp.processEvents()
 
-    # 檢視詳細面板：https:// 按鈕可點，http:// 按鈕應自動停用
-    detail_https = CourseDetailDialog(c1_updated, win.image_store, parent=win)
-    assert detail_https.btn_open_url.isEnabled() is True
-    detail_https.close()
+    # 右側詳細面板：https:// 按鈕可點，http:// 按鈕應自動停用
+    win.show_course_in_drawer(c1_updated.id)
+    assert win.drawer.course is not None and win.drawer.course.id == c1_updated.id
+    assert win.drawer.btn_open_url.isEnabled() is True
 
-    detail_http = CourseDetailDialog(c2, win.image_store, parent=win)
-    assert detail_http.btn_open_url.isEnabled() is False
-    detail_http.close()
+    win.show_course_in_drawer(c2.id)
+    assert win.drawer.btn_open_url.isEnabled() is False
 
     # 6. 測試排序、標籤多選篩選、搜尋（Debounce）與複製純文字清單
     win.sort_combo.setCurrentIndex(win.sort_combo.findData(SortOrder.INSTRUCTOR_AZ.value))
@@ -418,12 +416,12 @@ def test_v1_1_web_autofetch_baidu_share_price_and_filters(
     qapp.processEvents()
     assert win.course_model.rowCount() == 2
 
-    # 3. 驗證詳細頁顯示雲端與密碼複製按鈕
-    detail = CourseDetailDialog(saved, win.image_store, parent=win)
-    assert hasattr(detail, "btn_open_cloud")
-    assert hasattr(detail, "btn_copy_passcode")
-    assert hasattr(detail, "btn_copy_archive_pwd")
-    assert hasattr(detail, "btn_open_folder")
-    detail.close()
+    # 3. 驗證右側面板顯示雲端與密碼複製按鈕
+    win.show_course_in_drawer(saved.id)
+    drawer = win.drawer
+    assert hasattr(drawer, "btn_open_cloud")
+    assert hasattr(drawer, "btn_copy_passcode")
+    assert hasattr(drawer, "btn_copy_archive_pwd")
+    assert hasattr(drawer, "btn_open_folder")
     win.close()
 

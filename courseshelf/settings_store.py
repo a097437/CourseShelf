@@ -27,6 +27,9 @@ class AppSettings:
     skipped_update_version: str = ""
     last_app_version: str = ""
     copy_image_mode: str = CopyImageMode.NONE.value
+    # v1.4：右側詳細面板顯示與否、左側導覽收合的區段
+    drawer_visible: bool = True
+    collapsed_nav_sections: list[str] | None = None
 
     def get_theme_mode(self) -> ThemeMode:
         try:
@@ -78,6 +81,12 @@ class SettingsStore:
                 skipped_update_version=str(raw.get("skipped_update_version", "")),
                 last_app_version=str(raw.get("last_app_version", "")),
                 copy_image_mode=normalize_copy_image_mode(str(raw.get("copy_image_mode", ""))),
+                drawer_visible=bool(raw.get("drawer_visible", True)),
+                collapsed_nav_sections=(
+                    [str(x) for x in raw["collapsed_nav_sections"]]
+                    if isinstance(raw.get("collapsed_nav_sections"), list)
+                    else None
+                ),
             )
         except (OSError, ValueError, TypeError):
             return AppSettings()
