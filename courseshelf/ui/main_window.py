@@ -44,10 +44,18 @@ from PySide6.QtWidgets import (
 from courseshelf import __version__
 from courseshelf.backup import create_auto_safety_backup, export_backup_zip, import_backup_zip
 from courseshelf.db import CourseDatabase, format_spending_summary, summarize_courses
-from courseshelf.exporter import format_courses_as_text
 from courseshelf.i18n import S
 from courseshelf.image_store import ImageStore
-from courseshelf.models import CopyListMode, Course, CourseInput, SortOrder, UpdateCheckResult, ViewMode
+from courseshelf.clipboard_export import build_clipboard_payload
+from courseshelf.models import (
+    CopyImageMode,
+    CopyListMode,
+    Course,
+    CourseInput,
+    SortOrder,
+    UpdateCheckResult,
+    ViewMode,
+)
 from courseshelf.paths import DataPaths, get_package_assets_dir
 from courseshelf.settings_store import AppSettings, SettingsStore
 from courseshelf.ui.course_delegate import CourseItemDelegate
@@ -423,6 +431,8 @@ class MainWindow(QMainWindow):
         copy_menu.addSeparator()
         self.toolbar_act_open_picker = copy_menu.addAction(S.action_open_copy_picker)
         self.toolbar_act_open_picker.triggered.connect(self.action_open_copy_select_dialog)
+        copy_menu.addSeparator()
+        copy_menu.addMenu(self._build_copy_image_mode_menu(copy_menu))
         self.btn_copy_list.setMenu(copy_menu)
         tb_layout.addWidget(self.btn_copy_list)
 
@@ -879,6 +889,14 @@ class MainWindow(QMainWindow):
     # 使用者操作與指令
     # ------------------------------------------------------------------
 
+    def bring_to_front(self) -> None:
+        """再次啟動程式時喚醒已開啟的視窗（還原最小化並移到最前面）。"""
+        if self.isMinimized():
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
     def focus_search_box(self) -> None:
         self.search_edit.setFocus()
         self.search_edit.selectAll()
@@ -1019,18 +1037,71 @@ class MainWindow(QMainWindow):
                     seen.add(c.id)
         return result
 
-    def _copy_courses_to_clipboard(self, courses: list[Course], mode: CopyListMode) -> str:
-        text = format_courses_as_text(courses, mode=mode)
+    def _build_copy_image_mode_menu(self, parent_menu: QMenu) -> QMenu:
+        """「複製時附上封面圖片」子選單：三選一，選擇會記住。"""
+        menu = QMenu(S.copy_image_mode_menu, parent_menu)
+        menu.setToolTipsVisible(True)
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        self.copy_image_mode_actions: dict[CopyImageMode, QAction] = {}
+        current = self._settings.get_copy_image_mode()
+        for mode, label, tip in (
+            (CopyImageMode.NONE, S.copy_image_mode_none, S.copy_image_mode_none_tip),
+            (CopyImageMode.EMBED, S.copy_image_mode_embed, S.copy_image_mode_embed_tip),
+            (CopyImageMode.FILES, S.copy_image_mode_files, S.copy_image_mode_files_tip),
+        ):
+            act = menu.addAction(label)
+            act.setCheckable(True)
+            act.setChecked(mode == current)
+            act.setToolTip(tip)
+            act.triggered.connect(lambda _checked=False, m=mode: self.set_copy_image_mode(m))
+            group.addAction(act)
+            self.copy_image_mode_actions[mode] = act
+        return menu
+
+    def get_copy_image_mode(self) -> CopyImageMode:
+        return self._settings.get_copy_image_mode()
+
+    def set_copy_image_mode(self, mode: CopyImageMode) -> None:
+        mode = CopyImageMode(mode)
+        act = self.copy_image_mode_actions.get(mode)
+        if act is not None and not act.isChecked():
+            act.setChecked(True)
+        if self._settings.copy_image_mode == mode.value:
+            return
+        self._settings.copy_image_mode = mode.value
+        self._on_checked_changed(len(self.course_model.checked_ids))
+        try:
+            self.settings_store.save(self._settings)
+        except OSError:
+            pass
+
+    def _copy_courses_to_clipboard(
+        self,
+        courses: list[Course],
+        mode: CopyListMode,
+        image_mode: CopyImageMode | None = None,
+    ) -> str:
+        if image_mode is None:
+            image_mode = self.get_copy_image_mode()
+        payload = build_clipboard_payload(courses, mode, image_mode, self.image_store)
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
-            clipboard.setText(text)
+            clipboard.setMimeData(payload.mime)
         msg_tpl = (
             S.status_copied_cloud_list
             if mode == CopyListMode.CLOUD_AND_TITLE
             else S.status_copied_url_list
         )
-        self.statusBar().showMessage(msg_tpl.format(count=len(courses)), 4000)
-        return text
+        msg = msg_tpl.format(count=len(courses))
+        if image_mode != CopyImageMode.NONE:
+            msg += S.status_copied_images_part.format(count=payload.image_count)
+            if payload.missing_image_count:
+                msg += S.status_copied_images_missing_part.format(
+                    count=payload.missing_image_count
+                )
+        self.statusBar().showMessage(msg, 5000)
+        return payload.text
 
     def action_copy_list(self, mode: CopyListMode = CopyListMode.URL_AND_TITLE) -> str:
         """依指定模式複製清單：有勾選時只複製勾選的課程，否則複製目前篩選結果。"""
@@ -1060,6 +1131,9 @@ class MainWindow(QMainWindow):
         else:
             url_text = S.action_copy_all_url
             cloud_text = S.action_copy_all_cloud
+        if self.get_copy_image_mode() != CopyImageMode.NONE:
+            url_text += S.copy_with_images_suffix
+            cloud_text += S.copy_with_images_suffix
         self.toolbar_act_copy_url.setText(url_text)
         self.toolbar_act_copy_cloud.setText(cloud_text)
         self.act_copy_url_list.setText(url_text + "(&C)")
@@ -1073,7 +1147,12 @@ class MainWindow(QMainWindow):
         if not all_courses:
             self.statusBar().showMessage(S.status_copy_empty, 3500)
             return None
-        dialog = CopySelectDialog(all_courses, self.course_model.checked_ids, self)
+        dialog = CopySelectDialog(
+            all_courses,
+            self.course_model.checked_ids,
+            self,
+            image_mode=self.get_copy_image_mode(),
+        )
         if not exec_dialog:
             return dialog
         dialog.exec()
@@ -1084,10 +1163,13 @@ class MainWindow(QMainWindow):
         if dialog.chosen_mode is None:
             return ""
         self.course_model.set_checked_ids(dialog.checked_ids)
+        self.set_copy_image_mode(dialog.chosen_image_mode)
         courses = dialog.checked_courses()
         if not courses:
             return ""
-        return self._copy_courses_to_clipboard(courses, dialog.chosen_mode)
+        return self._copy_courses_to_clipboard(
+            courses, dialog.chosen_mode, dialog.chosen_image_mode
+        )
 
     def action_copy_url_list(self) -> str:
         """一鍵複製「網址與標題」清單。"""
@@ -1152,6 +1234,14 @@ class MainWindow(QMainWindow):
                 return
 
         def _do_import() -> None:
+            if chosen_mode == "replace":
+                # 「全部取代」會先清空資料；先留一份自動備份，匯入中途失敗也能找回
+                create_auto_safety_backup(
+                    self.db,
+                    self.image_store,
+                    self.paths.backups_dir,
+                    reason="before-replace-import",
+                )
             result = import_backup_zip(
                 self.db,
                 self.image_store,
@@ -1400,15 +1490,9 @@ class MainWindow(QMainWindow):
                 cb.setText(course.archive_password.strip())
             self.statusBar().showMessage(S.status_copied_text, 2500)
         elif chosen == act_copy_single_url:
-            cb = QGuiApplication.clipboard()
-            if cb is not None:
-                cb.setText(format_courses_as_text([course], mode=CopyListMode.URL_AND_TITLE))
-            self.statusBar().showMessage(S.status_copied_text, 2500)
+            self._copy_courses_to_clipboard([course], CopyListMode.URL_AND_TITLE)
         elif chosen == act_copy_single_cloud:
-            cb = QGuiApplication.clipboard()
-            if cb is not None:
-                cb.setText(format_courses_as_text([course], mode=CopyListMode.CLOUD_AND_TITLE))
-            self.statusBar().showMessage(S.status_copied_text, 2500)
+            self._copy_courses_to_clipboard([course], CopyListMode.CLOUD_AND_TITLE)
         elif chosen in watch_actions:
             self._quick_update_course_status(course, watch_status=watch_actions[chosen])
         elif chosen in dl_actions:

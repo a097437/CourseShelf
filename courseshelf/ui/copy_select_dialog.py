@@ -1,9 +1,10 @@
-"""挑選課程複製清單對話框：勾選想要的課程，再一鍵複製「網址與標題」或「百度網盤與標題」。"""
+"""挑選課程複製清單對話框：勾選想要的課程，選擇是否附上封面圖片，再一鍵複製「網址與標題」或「百度網盤與標題」。"""
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from courseshelf.i18n import S
-from courseshelf.models import CopyListMode, Course
+from courseshelf.models import CopyImageMode, CopyListMode, Course
 
 _ID_ROLE = Qt.ItemDataRole.UserRole + 1
 
@@ -29,9 +30,14 @@ def _cloud_tag(course: Course) -> str:
     return S.picker_tag_cloud
 
 
+def _has_image(course: Course) -> bool:
+    return bool((course.image_filename or "").strip())
+
+
 def _item_text(course: Course) -> str:
     head = f"{course.instructor}｜{course.title}" if course.instructor.strip() else course.title
-    return f"{_cloud_tag(course)}  {head}"
+    image_mark = "  🖼" if _has_image(course) else ""
+    return f"{_cloud_tag(course)}  {head}{image_mark}"
 
 
 def _search_blob(course: Course) -> str:
@@ -45,6 +51,7 @@ class CopySelectDialog(QDialog):
 
     結束後可讀取：
     - ``chosen_mode``：使用者按下的複製格式（取消時為 ``None``）
+    - ``chosen_image_mode``：要不要附上封面圖片、用哪種方式
     - ``checked_ids``：最終勾選的課程 ID（依候選清單順序）
     - ``checked_courses()``：最終勾選的課程物件（依候選清單順序）
     """
@@ -54,6 +61,8 @@ class CopySelectDialog(QDialog):
         courses: list[Course],
         initial_checked_ids: set[int] | None = None,
         parent=None,
+        *,
+        image_mode: CopyImageMode = CopyImageMode.NONE,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(S.picker_title)
@@ -83,10 +92,13 @@ class CopySelectDialog(QDialog):
         self.btn_check_visible.clicked.connect(self.check_visible)
         self.btn_check_cloud = QPushButton(S.picker_check_cloud)
         self.btn_check_cloud.clicked.connect(self.check_only_cloud)
+        self.btn_check_images = QPushButton(S.picker_check_images)
+        self.btn_check_images.clicked.connect(self.check_only_with_image)
         self.btn_clear = QPushButton(S.picker_clear)
         self.btn_clear.clicked.connect(self.clear_all)
         batch_row.addWidget(self.btn_check_visible)
         batch_row.addWidget(self.btn_check_cloud)
+        batch_row.addWidget(self.btn_check_images)
         batch_row.addWidget(self.btn_clear)
         batch_row.addStretch(1)
         self.lbl_count = QLabel()
@@ -114,6 +126,25 @@ class CopySelectDialog(QDialog):
         self.list_widget.itemChanged.connect(lambda _item: self._update_count())
         layout.addWidget(self.list_widget, 1)
 
+        image_row = QHBoxLayout()
+        image_row.addWidget(QLabel(S.picker_image_label))
+        self.image_mode_combo = QComboBox()
+        for mode, label, tip in (
+            (CopyImageMode.NONE, S.copy_image_mode_none, S.copy_image_mode_none_tip),
+            (CopyImageMode.EMBED, S.copy_image_mode_embed, S.copy_image_mode_embed_tip),
+            (CopyImageMode.FILES, S.copy_image_mode_files, S.copy_image_mode_files_tip),
+        ):
+            self.image_mode_combo.addItem(label, mode.value)
+            self.image_mode_combo.setItemData(
+                self.image_mode_combo.count() - 1, tip, Qt.ItemDataRole.ToolTipRole
+            )
+        self.image_mode_combo.currentIndexChanged.connect(lambda _i: self._update_count())
+        image_row.addWidget(self.image_mode_combo, 1)
+        self.lbl_image_info = QLabel()
+        self.lbl_image_info.setObjectName("SecondaryLabel")
+        image_row.addWidget(self.lbl_image_info)
+        layout.addLayout(image_row)
+
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
         self.btn_cancel = QPushButton(S.form_btn_cancel)
@@ -128,6 +159,7 @@ class CopySelectDialog(QDialog):
         btn_row.addWidget(self.btn_copy_cloud)
         layout.addLayout(btn_row)
 
+        self.set_image_mode(image_mode)
         self._update_count()
         self.search_edit.setFocus()
 
@@ -161,8 +193,16 @@ class CopySelectDialog(QDialog):
             item.setHidden(bool(keywords) and not all(k in blob for k in keywords))
 
     def _update_count(self) -> None:
-        checked = len(self.checked_ids)
+        ids = self.checked_ids
+        checked = len(ids)
         self.lbl_count.setText(S.picker_count.format(checked=checked, total=len(self._courses)))
+        if hasattr(self, "image_mode_combo"):
+            with_image = sum(1 for c in self.checked_courses(ids) if _has_image(c))
+            self.lbl_image_info.setText(S.picker_image_info.format(with_image=with_image))
+            self.lbl_image_info.setVisible(self.chosen_image_mode != CopyImageMode.NONE)
+            self.image_mode_combo.setToolTip(
+                str(self.image_mode_combo.currentData(Qt.ItemDataRole.ToolTipRole) or "")
+            )
         self.btn_copy_url.setEnabled(checked > 0)
         self.btn_copy_cloud.setEnabled(checked > 0)
 
@@ -197,6 +237,24 @@ class CopySelectDialog(QDialog):
 
         self._set_states(decide)
 
+    def check_only_with_image(self) -> None:
+        by_id = {c.id: c for c in self._courses}
+
+        def decide(item: QListWidgetItem):
+            course = by_id.get(item.data(_ID_ROLE))
+            has_image = bool(course and _has_image(course))
+            return Qt.CheckState.Checked if has_image else Qt.CheckState.Unchecked
+
+        self._set_states(decide)
+
+    @property
+    def chosen_image_mode(self) -> CopyImageMode:
+        return CopyImageMode(self.image_mode_combo.currentData() or CopyImageMode.NONE.value)
+
+    def set_image_mode(self, mode: CopyImageMode) -> None:
+        index = self.image_mode_combo.findData(CopyImageMode(mode).value)
+        self.image_mode_combo.setCurrentIndex(max(0, index))
+
     def clear_all(self) -> None:
         self._set_states(lambda _it: Qt.CheckState.Unchecked)
 
@@ -214,6 +272,6 @@ class CopySelectDialog(QDialog):
             if item.checkState() == Qt.CheckState.Checked
         ]
 
-    def checked_courses(self) -> list[Course]:
-        ids = set(self.checked_ids)
+    def checked_courses(self, checked_ids: list[int] | None = None) -> list[Course]:
+        ids = set(self.checked_ids if checked_ids is None else checked_ids)
         return [c for c in self._courses if c.id in ids]

@@ -15,6 +15,7 @@ from courseshelf.image_store import ImageStore
 from courseshelf.logging_setup import get_logger, install_global_excepthook, setup_logging
 from courseshelf.paths import DataPaths
 from courseshelf.settings_store import SettingsStore
+from courseshelf.single_instance import SingleInstanceGuard, server_name_for
 from courseshelf.ui.error_dialog import show_friendly_error
 from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.theme import ThemeManager
@@ -33,6 +34,11 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName(__app_name__)
     app.setApplicationDisplayName(S.app_title)
     app.setApplicationVersion(__version__)
+
+    guard = SingleInstanceGuard(server_name_for(paths.base_dir))
+    if not guard.try_acquire():
+        logger.info("CourseShelf is already running; activated the existing window")
+        return 0
 
     install_global_excepthook(
         paths.log_path,
@@ -60,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
             theme_manager=theme_manager,
             enable_startup_update_check=True,
         )
+        guard.activation_requested.connect(window.bring_to_front)
         window.show()
         logger.info("CourseShelf v%s started (data_dir=%s)", __version__, paths.base_dir)
         return app.exec()
