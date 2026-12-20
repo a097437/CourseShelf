@@ -112,8 +112,11 @@ def download_status_options() -> list[tuple[str, str]]:
     return [
         (DownloadStatus.NOT_DOWNLOADED.value, S.dl_not_downloaded),
         (DownloadStatus.DOWNLOADING.value, S.dl_downloading),
-        (DownloadStatus.DOWNLOADED.value, S.dl_downloaded),
-        (DownloadStatus.ARCHIVED.value, S.dl_archived),
+        (DownloadStatus.PENDING_EXTRACT.value, S.dl_pending_extract),
+        (DownloadStatus.PENDING_UPLOAD.value, S.dl_pending_upload),
+        (DownloadStatus.UPLOADED_CLOUD.value, S.dl_uploaded_cloud),
+        (DownloadStatus.ARCHIVED_HDD.value, S.dl_archived_hdd),
+        (DownloadStatus.DUAL_BACKUP.value, S.dl_dual_backup),
     ]
 
 
@@ -527,9 +530,14 @@ class CourseFormDialog(QDialog):
         selected = QFileDialog.getExistingDirectory(self, S.form_btn_browse_folder, start_dir)
         if selected:
             self.local_folder_edit.setText(selected)
-            # 若使用者剛綁定本機資料夾且狀態仍為「未下載」，貼心自動切為「已下載」
-            if self.download_status_combo.currentData() == DownloadStatus.NOT_DOWNLOADED.value:
-                self._select_combo_data(self.download_status_combo, DownloadStatus.DOWNLOADED.value)
+            # 若使用者剛綁定本機資料夾且狀態仍在下載前，自動切為「待解壓整理」
+            if self.download_status_combo.currentData() in (
+                DownloadStatus.NOT_DOWNLOADED.value,
+                DownloadStatus.DOWNLOADING.value,
+            ):
+                self._select_combo_data(
+                    self.download_status_combo, DownloadStatus.PENDING_EXTRACT.value
+                )
 
     def _on_url_changed(self, raw_url: str) -> None:
         parsed = parse_course_url(raw_url)

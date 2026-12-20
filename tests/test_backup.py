@@ -187,7 +187,8 @@ def test_v2_fields_roundtrip_and_v1_backward_compat_and_cloud_dedup(tmp_path: Pa
     assert restored.price_currency == "TWD"
     assert restored.cloud_passcode == "abcd"
     assert restored.archive_password == "secret"
-    assert restored.download_status == "downloaded"
+    # 舊版的「已下載」匯入後對應到新管線的「待解壓整理」
+    assert restored.download_status == "pending_extract"
     assert restored.local_folder == r"E:\Courses\Kanda"
     assert restored.watch_status == "watching"
     assert restored.subtitle_type == "zh_tw"

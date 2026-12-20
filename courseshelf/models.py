@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from enum import Enum
+import re
 
 
 class SortOrder(str, Enum):
@@ -62,10 +64,82 @@ CURRENCY_PREFIXES: dict[str, str] = {
 
 
 class DownloadStatus(str, Enum):
+    """下載 → 解壓整理 → 上傳雲端／歸檔硬碟的處理管線狀態（依流程先後排列）。"""
+
     NOT_DOWNLOADED = "not_downloaded"
     DOWNLOADING = "downloading"
-    DOWNLOADED = "downloaded"
-    ARCHIVED = "archived"
+    PENDING_EXTRACT = "pending_extract"
+    PENDING_UPLOAD = "pending_upload"
+    UPLOADED_CLOUD = "uploaded_cloud"
+    ARCHIVED_HDD = "archived_hdd"
+    DUAL_BACKUP = "dual_backup"
+
+
+# v1.3 以前的舊狀態值 → 新管線狀態
+LEGACY_DOWNLOAD_STATUS_MAP: dict[str, str] = {
+    "downloaded": DownloadStatus.PENDING_EXTRACT.value,
+    "archived": DownloadStatus.ARCHIVED_HDD.value,
+}
+
+# 已經把檔案抓下來（不論後續整理到哪一步）的狀態
+DOWNLOADED_STATUSES: frozenset[str] = frozenset(
+    {
+        DownloadStatus.PENDING_EXTRACT.value,
+        DownloadStatus.PENDING_UPLOAD.value,
+        DownloadStatus.UPLOADED_CLOUD.value,
+        DownloadStatus.ARCHIVED_HDD.value,
+        DownloadStatus.DUAL_BACKUP.value,
+    }
+)
+# 還在下載前段、來源連結過期就拿不到檔案的狀態
+NOT_YET_DOWNLOADED_STATUSES: frozenset[str] = frozenset(
+    {DownloadStatus.NOT_DOWNLOADED.value, DownloadStatus.DOWNLOADING.value}
+)
+# 已下載但還沒整理完的「待整理／待上傳」
+PENDING_WORK_STATUSES: frozenset[str] = frozenset(
+    {DownloadStatus.PENDING_EXTRACT.value, DownloadStatus.PENDING_UPLOAD.value}
+)
+# 已有個人雲端備份的狀態
+CLOUD_ARCHIVED_STATUSES: frozenset[str] = frozenset(
+    {DownloadStatus.UPLOADED_CLOUD.value, DownloadStatus.DUAL_BACKUP.value}
+)
+
+
+def status_after_cloud_upload(current: str) -> str:
+    """上傳個人雲端完成後的新狀態：原本已歸檔硬碟則成為雙備份。"""
+    current = normalize_download_status(current)
+    if current in (DownloadStatus.ARCHIVED_HDD.value, DownloadStatus.DUAL_BACKUP.value):
+        return DownloadStatus.DUAL_BACKUP.value
+    return DownloadStatus.UPLOADED_CLOUD.value
+
+
+def status_after_hdd_archive(current: str) -> str:
+    """歸檔到硬碟後的新狀態：原本已上傳雲端則成為雙備份。"""
+    current = normalize_download_status(current)
+    if current in CLOUD_ARCHIVED_STATUSES:
+        return DownloadStatus.DUAL_BACKUP.value
+    return DownloadStatus.ARCHIVED_HDD.value
+
+
+class Ownership(str, Enum):
+    OWNED = "owned"  # 已購買
+    WISHLIST = "wishlist"  # 願望清單（觀望中／待買）
+
+
+class IntegrityStatus(str, Enum):
+    UNKNOWN = "unknown"  # 未確認
+    VERIFIED = "verified"  # 完整已驗檔
+    ONGOING = "ongoing"  # 連載待補檔
+    DEFECTIVE = "defective"  # 缺字幕／檔案損毀
+
+
+# 需要找賣家補檔的完整性狀態
+NEEDS_REFILL_STATUSES: frozenset[str] = frozenset(
+    {IntegrityStatus.ONGOING.value, IntegrityStatus.DEFECTIVE.value}
+)
+
+# 來源連結在幾天內到期就提醒
+EXPIRY_WARN_DAYS = 3
 
 
 class WatchStatus(str, Enum):
@@ -92,8 +166,59 @@ def normalize_currency(currency: str) -> str:
 
 def normalize_download_status(value: str) -> str:
     cleaned = (value or "").strip().lower()
+    cleaned = LEGACY_DOWNLOAD_STATUS_MAP.get(cleaned, cleaned)
     valid = {item.value for item in DownloadStatus}
     return cleaned if cleaned in valid else DownloadStatus.NOT_DOWNLOADED.value
+
+
+def normalize_ownership(value: str) -> str:
+    cleaned = (value or "").strip().lower()
+    return cleaned if cleaned == Ownership.WISHLIST.value else Ownership.OWNED.value
+
+
+def normalize_integrity_status(value: str) -> str:
+    cleaned = (value or "").strip().lower()
+    valid = {item.value for item in IntegrityStatus}
+    return cleaned if cleaned in valid else IntegrityStatus.UNKNOWN.value
+
+
+_DATE_RE = re.compile(r"^\s*(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})")
+
+
+def normalize_iso_date(value: str) -> str:
+    """接受 2026-12-21、2026/12/21、2026.12.21（可帶時間），回傳 YYYY-MM-DD；無效則回傳空字串。"""
+    m = _DATE_RE.match(value or "")
+    if not m:
+        return ""
+    try:
+        return date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+    except ValueError:
+        return ""
+
+
+class ExpiryState(str, Enum):
+    NONE = ""
+    SOON = "soon"  # EXPIRY_WARN_DAYS 天內到期
+    EXPIRED = "expired"
+
+
+def link_expiry_state(
+    expires_on: str,
+    download_status: str,
+    today: date | None = None,
+    *,
+    warn_days: int = EXPIRY_WARN_DAYS,
+) -> ExpiryState:
+    """來源連結效期提醒：只在還沒下載完成時提醒。"""
+    iso = normalize_iso_date(expires_on)
+    if not iso or normalize_download_status(download_status) not in NOT_YET_DOWNLOADED_STATUSES:
+        return ExpiryState.NONE
+    days_left = (date.fromisoformat(iso) - (today or date.today())).days
+    if days_left < 0:
+        return ExpiryState.EXPIRED
+    if days_left <= warn_days:
+        return ExpiryState.SOON
+    return ExpiryState.NONE
 
 
 def normalize_watch_status(value: str) -> str:
@@ -123,8 +248,27 @@ def format_price(amount: float | None, currency: str = CurrencyCode.TWD.value) -
 
 
 @dataclass
+class CourseResource:
+    """課程附加的雲端資源項目（例如：正片、筆刷素材、字幕補丁）。
+
+    課程主欄位的 cloud_url／cloud_passcode／archive_password 是「主要來源連結」，
+    這裡存放的是其他額外的資源項目。
+    """
+
+    label: str = ""
+    url: str = ""
+    passcode: str = ""
+    archive_password: str = ""
+    id: int | None = None
+
+
+@dataclass
 class CourseInput:
-    """新增或更新課程時的輸入資料。"""
+    """新增或更新課程時的輸入資料。
+
+    v1.4 新增的欄位預設為 None：新增課程時代表使用預設值，
+    更新課程時代表「保留原值」，讓只改部分欄位的呼叫端不會誤清新欄位。
+    """
 
     title: str
     instructor: str = ""
@@ -142,6 +286,18 @@ class CourseInput:
     watch_status: str = WatchStatus.UNWATCHED.value
     subtitle_type: str = SubtitleType.UNSET.value
     has_assets: bool = False
+    # ---- v1.4 新增（None = 保留原值／使用預設值）----
+    archive_url: str | None = None
+    source_expires_on: str | None = None
+    ownership: str | None = None
+    purchase_channel: str | None = None
+    purchase_date: str | None = None
+    integrity_status: str | None = None
+    archive_media_label: str | None = None
+    local_volume_serial: str | None = None
+    local_volume_label: str | None = None
+    local_relative_path: str | None = None
+    resources: list[CourseResource] | None = None
 
 
 @dataclass
@@ -167,6 +323,59 @@ class Course:
     watch_status: str = WatchStatus.UNWATCHED.value
     subtitle_type: str = SubtitleType.UNSET.value
     has_assets: bool = False
+    # ---- v1.4 新增 ----
+    archive_url: str = ""  # 個人雲端歸檔連結或遠端路徑（例如 gdrive:Courses/xxx）
+    source_expires_on: str = ""  # 來源連結到期日 YYYY-MM-DD
+    ownership: str = Ownership.OWNED.value
+    purchase_channel: str = ""
+    purchase_date: str = ""
+    integrity_status: str = IntegrityStatus.UNKNOWN.value
+    archive_media_label: str = ""  # 歸檔媒體標籤（例如 HDD-01 角色設計）
+    local_volume_serial: str = ""  # 本機資料夾所在磁碟區序號（8 位十六進位）
+    local_volume_label: str = ""
+    local_relative_path: str = ""  # 相對磁碟區根目錄的路徑
+    folder_size_bytes: int | None = None
+    folder_video_count: int | None = None
+    folder_has_archives: bool = False
+    folder_scanned_at: str = ""
+    resources: list[CourseResource] = field(default_factory=list)
+
+    @property
+    def is_wishlist(self) -> bool:
+        return self.ownership == Ownership.WISHLIST.value
+
+    def expiry_state(self, today: date | None = None) -> ExpiryState:
+        if self.is_wishlist:
+            return ExpiryState.NONE
+        return link_expiry_state(self.source_expires_on, self.download_status, today)
+
+    def all_source_urls(self) -> list[str]:
+        """主要來源連結 + 所有額外資源連結（供撞課比對）。"""
+        urls = [self.cloud_url] + [r.url for r in self.resources]
+        return [u for u in urls if u.strip()]
+
+
+@dataclass(frozen=True)
+class FolderScanResult:
+    """本機資料夾掃描結果（目錄樹快照另存）。"""
+
+    total_bytes: int
+    video_count: int
+    archive_count: int
+    tree_text: str
+    scanned_at: str = ""
+
+
+@dataclass(frozen=True)
+class QuickViewCounts:
+    """左側「快速檢視」各項目的課程數。"""
+
+    all: int = 0
+    wishlist: int = 0
+    expiring: int = 0
+    pending_work: int = 0
+    needs_refill: int = 0
+    cloud: int = 0
 
 
 @dataclass(frozen=True)

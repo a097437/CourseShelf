@@ -375,7 +375,7 @@ def test_v1_1_web_autofetch_baidu_share_price_and_filters(
     local_dir = tmp_path / "downloaded_course"
     local_dir.mkdir()
     dlg.local_folder_edit.setText(str(local_dir))
-    dlg._select_combo_data(dlg.download_status_combo, DownloadStatus.DOWNLOADED.value)
+    dlg._select_combo_data(dlg.download_status_combo, DownloadStatus.PENDING_EXTRACT.value)
     dlg._select_combo_data(dlg.watch_status_combo, WatchStatus.WATCHING.value)
     dlg._select_combo_data(dlg.subtitle_combo, SubtitleType.ZH_TW.value)
     dlg.chk_has_assets.setChecked(True)
@@ -407,7 +407,7 @@ def test_v1_1_web_autofetch_baidu_share_price_and_filters(
     assert "已下載 1 門" in win.status_count_label.text()
 
     # 切換下載狀態篩選為「已下載」
-    dl_idx = win.download_filter_combo.findData(DownloadStatus.DOWNLOADED.value)
+    dl_idx = win.download_filter_combo.findData(DownloadStatus.PENDING_EXTRACT.value)
     win.download_filter_combo.setCurrentIndex(dl_idx)
     qapp.processEvents()
     assert win.course_model.rowCount() == 1

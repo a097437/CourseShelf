@@ -55,7 +55,10 @@ def main(argv: list[str] | None = None) -> int:
         initial_settings = settings_store.load()
         theme_manager = ThemeManager(app, initial_mode=initial_settings.get_theme_mode())
 
-        db = CourseDatabase(paths.db_path)
+        # 舊資料庫升級結構前，先在 backups 內留一份原檔
+        db = CourseDatabase(paths.db_path, pre_migration_backup_dir=paths.backups_dir)
+        if db.pre_migration_backup_path is not None:
+            logger.info("Backed up database before schema migration: %s", db.pre_migration_backup_path)
         image_store = ImageStore(paths.images_dir)
 
         window = MainWindow(

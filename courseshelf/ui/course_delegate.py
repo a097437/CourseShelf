@@ -612,13 +612,16 @@ class CourseItemDelegate(QStyledItemDelegate):
         pad = 6.0
 
         # 左上角：下載／歸檔狀態
-        dl_badge: tuple[str, QColor] | None = None
-        if course.download_status == DownloadStatus.DOWNLOADED.value:
-            dl_badge = (S.dl_downloaded, QColor(20, 118, 86, 215))
-        elif course.download_status == DownloadStatus.ARCHIVED.value:
-            dl_badge = ("已歸檔", QColor(94, 72, 168, 215))
-        elif course.download_status == DownloadStatus.DOWNLOADING.value:
-            dl_badge = (S.dl_downloading, QColor(186, 114, 24, 220))
+        # （v1.4 介面骨架階段會改成資訊區的輕量徽章）
+        dl_badges: dict[str, tuple[str, QColor]] = {
+            DownloadStatus.DOWNLOADING.value: (S.dl_downloading, QColor(186, 114, 24, 220)),
+            DownloadStatus.PENDING_EXTRACT.value: (S.dl_short_pending_extract, QColor(186, 114, 24, 220)),
+            DownloadStatus.PENDING_UPLOAD.value: (S.dl_short_pending_upload, QColor(42, 102, 218, 220)),
+            DownloadStatus.UPLOADED_CLOUD.value: (S.dl_short_uploaded_cloud, QColor(20, 118, 86, 215)),
+            DownloadStatus.ARCHIVED_HDD.value: (S.dl_short_archived_hdd, QColor(94, 72, 168, 215)),
+            DownloadStatus.DUAL_BACKUP.value: (S.dl_short_dual_backup, QColor(20, 118, 86, 215)),
+        }
+        dl_badge = dl_badges.get(course.download_status)
 
         if dl_badge is not None:
             text, bg = dl_badge

@@ -2,22 +2,36 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import sqlite3
-from typing import Callable
+from typing import Callable, Iterable
 
 from courseshelf.models import (
+    CLOUD_ARCHIVED_STATUSES,
     CURRENCY_PREFIXES,
+    DOWNLOADED_STATUSES,
+    EXPIRY_WARN_DAYS,
+    NEEDS_REFILL_STATUSES,
+    NOT_YET_DOWNLOADED_STATUSES,
+    PENDING_WORK_STATUSES,
     Course,
     CourseInput,
+    CourseResource,
     DownloadStatus,
+    FolderScanResult,
+    IntegrityStatus,
+    Ownership,
+    QuickViewCounts,
     SortOrder,
     TagCount,
     WatchStatus,
     format_price,
     normalize_currency,
     normalize_download_status,
+    normalize_integrity_status,
+    normalize_iso_date,
+    normalize_ownership,
     normalize_subtitle_type,
     normalize_watch_status,
 )
@@ -114,10 +128,181 @@ def _migration_002_buyer_fields(conn: sqlite3.Connection) -> None:
     )
 
 
+# v3 新增的課程欄位（名稱, 欄位宣告）
+_V3_COURSE_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("archive_url", "TEXT NOT NULL DEFAULT ''"),
+    ("source_expires_on", "TEXT NOT NULL DEFAULT ''"),
+    ("ownership", "TEXT NOT NULL DEFAULT 'owned'"),
+    ("purchase_channel", "TEXT NOT NULL DEFAULT ''"),
+    ("purchase_date", "TEXT NOT NULL DEFAULT ''"),
+    ("integrity_status", "TEXT NOT NULL DEFAULT 'unknown'"),
+    ("archive_media_label", "TEXT NOT NULL DEFAULT ''"),
+    ("local_volume_serial", "TEXT NOT NULL DEFAULT ''"),
+    ("local_volume_label", "TEXT NOT NULL DEFAULT ''"),
+    ("local_relative_path", "TEXT NOT NULL DEFAULT ''"),
+    ("folder_size_bytes", "INTEGER DEFAULT NULL"),
+    ("folder_video_count", "INTEGER DEFAULT NULL"),
+    ("folder_has_archives", "INTEGER NOT NULL DEFAULT 0"),
+    ("folder_scanned_at", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
+def _existing_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _add_column_if_missing(conn: sqlite3.Connection, table: str, name: str, decl: str) -> None:
+    if name not in _existing_columns(conn, table):
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+
+
+def ensure_snapshot_fts(conn: sqlite3.Connection) -> bool:
+    """建立目錄樹快照的 FTS5 trigram 全文索引（支援中文子字串搜尋）。
+
+    SQLite 不支援 FTS5 或 trigram 時回傳 False，搜尋改用一般 LIKE。
+    """
+    try:
+        conn.execute(
+            """
+            CREATE VIRTUAL TABLE IF NOT EXISTS folder_snapshot_fts USING fts5(
+                tree_text,
+                content='course_folder_snapshots',
+                content_rowid='course_id',
+                tokenize='trigram'
+            )
+            """
+        )
+    except sqlite3.OperationalError:
+        return False
+    conn.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS folder_snapshots_ai AFTER INSERT ON course_folder_snapshots BEGIN
+            INSERT INTO folder_snapshot_fts(rowid, tree_text) VALUES (new.course_id, new.tree_text);
+        END
+        """
+    )
+    conn.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS folder_snapshots_ad AFTER DELETE ON course_folder_snapshots BEGIN
+            INSERT INTO folder_snapshot_fts(folder_snapshot_fts, rowid, tree_text)
+            VALUES ('delete', old.course_id, old.tree_text);
+        END
+        """
+    )
+    conn.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS folder_snapshots_au AFTER UPDATE ON course_folder_snapshots BEGIN
+            INSERT INTO folder_snapshot_fts(folder_snapshot_fts, rowid, tree_text)
+            VALUES ('delete', old.course_id, old.tree_text);
+            INSERT INTO folder_snapshot_fts(rowid, tree_text) VALUES (new.course_id, new.tree_text);
+        END
+        """
+    )
+    # 既有快照（例如之前不支援 FTS5 時寫入的）補建索引
+    conn.execute("INSERT INTO folder_snapshot_fts(folder_snapshot_fts) VALUES ('rebuild')")
+    return True
+
+
+def _migration_003_workflow(conn: sqlite3.Connection) -> None:
+    """v3：雙軌連結與多組資源、處理管線、來源效期、願望清單、售後追蹤、硬碟歸檔與目錄樹快照。
+
+    冪等：欄位已存在就略過，資料表與索引皆使用 IF NOT EXISTS，可安全重複執行。
+    """
+    for name, decl in _V3_COURSE_COLUMNS:
+        _add_column_if_missing(conn, "courses", name, decl)
+
+    # 舊版下載狀態對應到新的處理管線
+    conn.execute(
+        "UPDATE courses SET download_status = ? WHERE download_status = 'downloaded'",
+        (DownloadStatus.PENDING_EXTRACT.value,),
+    )
+    conn.execute(
+        "UPDATE courses SET download_status = ? WHERE download_status = 'archived'",
+        (DownloadStatus.ARCHIVED_HDD.value,),
+    )
+
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS course_resources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            course_id INTEGER NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            label TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL DEFAULT '',
+            normalized_url TEXT NOT NULL DEFAULT '',
+            passcode TEXT NOT NULL DEFAULT '',
+            archive_password TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_course_resources_course ON course_resources(course_id, sort_order)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_course_resources_normalized_url ON course_resources(normalized_url)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS course_folder_snapshots (
+            course_id INTEGER PRIMARY KEY,
+            tree_text TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
+        )
+        """
+    )
+    for index_sql in (
+        "CREATE INDEX IF NOT EXISTS idx_courses_ownership ON courses(ownership)",
+        "CREATE INDEX IF NOT EXISTS idx_courses_integrity ON courses(integrity_status)",
+        "CREATE INDEX IF NOT EXISTS idx_courses_media_label ON courses(archive_media_label COLLATE NOCASE)",
+        "CREATE INDEX IF NOT EXISTS idx_courses_expires ON courses(source_expires_on)",
+    ):
+        conn.execute(index_sql)
+    ensure_snapshot_fts(conn)
+
+
 MIGRATIONS: list[tuple[int, str, MigrationFunc]] = [
     (1, "Initial schema with courses, tags, and course_tags", _migration_001_initial),
     (2, "Add price, cloud download, local folder, and watch/attribute fields", _migration_002_buyer_fields),
+    (3, "Workflow: resources, pipeline, expiry, wishlist, integrity, media and folder snapshots", _migration_003_workflow),
 ]
+
+PRE_MIGRATION_BACKUP_GLOB = "pre-migration-*.sqlite"
+PRE_MIGRATION_BACKUP_KEEP = 5
+
+# 快速檢視（左側欄）的識別字
+QUICK_VIEW_ALL = "all"
+QUICK_VIEW_WISHLIST = "wishlist"
+QUICK_VIEW_EXPIRING = "expiring"
+QUICK_VIEW_PENDING_WORK = "pending_work"
+QUICK_VIEW_NEEDS_REFILL = "needs_refill"
+QUICK_VIEW_CLOUD = "cloud"
+
+
+def _sql_in(values: Iterable[str]) -> str:
+    """把固定的狀態值組成 SQL IN 清單（僅用於程式內的常數，非使用者輸入）。"""
+    return "(" + ", ".join(f"'{v}'" for v in sorted(values)) + ")"
+
+
+_OWNED_SQL = f"c.ownership != '{Ownership.WISHLIST.value}'"
+_EXPIRING_SQL = (
+    f"({_OWNED_SQL} AND c.source_expires_on != '' AND c.source_expires_on <= ? "
+    f"AND c.download_status IN {_sql_in(NOT_YET_DOWNLOADED_STATUSES)})"
+)
+_PENDING_WORK_SQL = f"({_OWNED_SQL} AND c.download_status IN {_sql_in(PENDING_WORK_STATUSES)})"
+_NEEDS_REFILL_SQL = f"({_OWNED_SQL} AND c.integrity_status IN {_sql_in(NEEDS_REFILL_STATUSES)})"
+_CLOUD_SQL = (
+    f"(c.download_status IN {_sql_in(CLOUD_ARCHIVED_STATUSES)} OR TRIM(c.archive_url) != '')"
+)
+
+
+def _expiry_cutoff(today: date | None) -> str:
+    return ((today or date.today()) + timedelta(days=EXPIRY_WARN_DAYS)).isoformat()
+
+
+def _escape_like(keyword: str) -> str:
+    return keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 CURRENT_SCHEMA_VERSION: int = MIGRATIONS[-1][0]
 
@@ -129,6 +314,8 @@ class CourseDatabase:
         self,
         db_path: Path | str,
         migrations: list[tuple[int, str, MigrationFunc]] | None = None,
+        *,
+        pre_migration_backup_dir: Path | str | None = None,
     ) -> None:
         self.db_path = Path(db_path)
         if str(self.db_path) != ":memory:":
@@ -138,7 +325,47 @@ class CourseDatabase:
         self._conn = sqlite3.connect(str(self.db_path))
         self._conn.row_factory = sqlite3.Row
         self._configure_connection()
+        self.pre_migration_backup_path: Path | None = None
+        if pre_migration_backup_dir is not None:
+            self.pre_migration_backup_path = self._backup_before_migration(Path(pre_migration_backup_dir))
         self.apply_migrations()
+        self._has_snapshot_fts = self._table_exists("folder_snapshot_fts")
+
+    def _table_exists(self, name: str) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name = ? AND type IN ('table', 'view')", (name,)
+        ).fetchone()
+        return row is not None
+
+    def _backup_before_migration(self, backup_dir: Path) -> Path | None:
+        """舊資料庫要升級結構前，先用 SQLite 線上備份 API 複製一份原檔（含 WAL 中的資料）。"""
+        if str(self.db_path) == ":memory:":
+            return None
+        current = self.get_schema_version()
+        latest = max((v for v, _, _ in self._migrations), default=0)
+        if current <= 0 or current >= latest:
+            return None
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        dest = backup_dir / f"pre-migration-schema{current}-to-{latest}-{stamp}.sqlite"
+        counter = 1
+        while dest.exists():
+            dest = backup_dir / f"pre-migration-schema{current}-to-{latest}-{stamp}-{counter}.sqlite"
+            counter += 1
+        target = sqlite3.connect(str(dest))
+        try:
+            self._conn.backup(target)
+        finally:
+            target.close()
+        old_backups = sorted(
+            backup_dir.glob(PRE_MIGRATION_BACKUP_GLOB), key=lambda p: p.stat().st_mtime, reverse=True
+        )
+        for old in old_backups[PRE_MIGRATION_BACKUP_KEEP:]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+        return dest
 
     def _configure_connection(self) -> None:
         self._conn.execute("PRAGMA foreign_keys = ON;")
@@ -171,7 +398,11 @@ class CourseDatabase:
         return int(row[0]) if row else 0
 
     def apply_migrations(self) -> int:
-        """依序套用尚未執行的資料庫遷移，並更新 PRAGMA user_version 與遷移紀錄表。"""
+        """依序套用尚未執行的資料庫遷移，並更新 PRAGMA user_version 與遷移紀錄表。
+
+        每個遷移各自包在一個交易中（SQLite 的 DDL 也可回復），中途失敗會整段還原，
+        user_version 停在上一個成功的版本，下次開啟時再重試。
+        """
         with self._conn:
             self._conn.execute(
                 """
@@ -182,16 +413,24 @@ class CourseDatabase:
                 );
                 """
             )
-            current_ver = self.get_schema_version()
-            for version, description, func in sorted(self._migrations, key=lambda item: item[0]):
-                if version > current_ver:
-                    func(self._conn)
-                    self._conn.execute(
-                        "INSERT OR REPLACE INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
-                        (version, description, utc_now_iso()),
-                    )
-                    self._conn.execute(f"PRAGMA user_version = {int(version)};")
-                    current_ver = version
+        current_ver = self.get_schema_version()
+        for version, description, func in sorted(self._migrations, key=lambda item: item[0]):
+            if version <= current_ver:
+                continue
+            if not self._conn.in_transaction:
+                self._conn.execute("BEGIN")
+            try:
+                func(self._conn)
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
+                    (version, description, utc_now_iso()),
+                )
+                self._conn.execute(f"PRAGMA user_version = {int(version)};")
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+            current_ver = version
         return self.get_schema_version()
 
     def list_migration_history(self) -> list[dict[str, object]]:
@@ -204,6 +443,59 @@ class CourseDatabase:
     # CRUD 操作
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _prepare_fields(data: CourseInput, existing: Course | None) -> dict[str, object]:
+        """整理要寫入 courses 的欄位；v1.4 欄位為 None 時沿用 existing（或預設值）。"""
+        title = data.title.strip()
+        if not title:
+            raise ValueError("課程名稱為必填欄位。")
+
+        def keep(value: str | None, current: str, normalize=lambda v: v.strip()) -> str:
+            return normalize(value) if value is not None else current
+
+        base = existing or Course(
+            id=0, title="", instructor="", url="", tags=[], notes="", image_filename="",
+            created_at="", updated_at="",
+        )
+        url = data.url.strip()
+        cloud_url = data.cloud_url.strip()
+        fields: dict[str, object] = {
+            "title": title,
+            "instructor": data.instructor.strip(),
+            "url": url,
+            "normalized_url": normalize_url_for_compare(url),
+            "notes": data.notes.strip(),
+            "image_filename": data.image_filename.strip(),
+            "price_amount": (
+                max(0.0, round(float(data.price_amount), 2)) if data.price_amount is not None else None
+            ),
+            "price_currency": normalize_currency(data.price_currency),
+            "cloud_url": cloud_url,
+            "normalized_cloud_url": normalize_cloud_url_for_compare(cloud_url),
+            "cloud_passcode": data.cloud_passcode.strip(),
+            "archive_password": data.archive_password.strip(),
+            "download_status": normalize_download_status(data.download_status),
+            "local_folder": data.local_folder.strip(),
+            "watch_status": normalize_watch_status(data.watch_status),
+            "subtitle_type": normalize_subtitle_type(data.subtitle_type),
+            "has_assets": 1 if data.has_assets else 0,
+            "archive_url": keep(data.archive_url, base.archive_url),
+            "source_expires_on": keep(data.source_expires_on, base.source_expires_on, normalize_iso_date),
+            "ownership": keep(data.ownership, base.ownership, normalize_ownership),
+            "purchase_channel": keep(data.purchase_channel, base.purchase_channel),
+            "purchase_date": keep(data.purchase_date, base.purchase_date, normalize_iso_date),
+            "integrity_status": keep(
+                data.integrity_status, base.integrity_status, normalize_integrity_status
+            ),
+            "archive_media_label": keep(data.archive_media_label, base.archive_media_label),
+            "local_volume_serial": keep(
+                data.local_volume_serial, base.local_volume_serial, lambda v: v.strip().upper()
+            ),
+            "local_volume_label": keep(data.local_volume_label, base.local_volume_label),
+            "local_relative_path": keep(data.local_relative_path, base.local_relative_path),
+        }
+        return fields
+
     def add_course(
         self,
         data: CourseInput,
@@ -211,159 +503,152 @@ class CourseDatabase:
         created_at: str | None = None,
         updated_at: str | None = None,
     ) -> Course:
-        title = data.title.strip()
-        if not title:
-            raise ValueError("課程名稱為必填欄位。")
-
-        instructor = data.instructor.strip()
-        url = data.url.strip()
-        normalized_url = normalize_url_for_compare(url)
-        notes = data.notes.strip()
-        image_filename = data.image_filename.strip()
+        fields = self._prepare_fields(data, None)
         tags = normalize_tag_list(data.tags)
-
-        price_amount = (
-            max(0.0, round(float(data.price_amount), 2))
-            if data.price_amount is not None
-            else None
-        )
-        price_currency = normalize_currency(data.price_currency)
-        cloud_url = data.cloud_url.strip()
-        normalized_cloud_url = normalize_cloud_url_for_compare(cloud_url)
-        cloud_passcode = data.cloud_passcode.strip()
-        archive_password = data.archive_password.strip()
-        download_status = normalize_download_status(data.download_status)
-        local_folder = data.local_folder.strip()
-        watch_status = normalize_watch_status(data.watch_status)
-        subtitle_type = normalize_subtitle_type(data.subtitle_type)
-        has_assets = 1 if data.has_assets else 0
-
         now = utc_now_iso()
-        c_at = created_at or now
-        u_at = updated_at or c_at
+        fields["created_at"] = created_at or now
+        fields["updated_at"] = updated_at or fields["created_at"]
 
+        columns = ", ".join(fields)
+        placeholders = ", ".join("?" for _ in fields)
         with self._conn:
             cur = self._conn.execute(
-                """
-                INSERT INTO courses (
-                    title, instructor, url, normalized_url, notes, image_filename, created_at, updated_at,
-                    price_amount, price_currency, cloud_url, normalized_cloud_url, cloud_passcode,
-                    archive_password, download_status, local_folder, watch_status, subtitle_type, has_assets
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    title,
-                    instructor,
-                    url,
-                    normalized_url,
-                    notes,
-                    image_filename,
-                    c_at,
-                    u_at,
-                    price_amount,
-                    price_currency,
-                    cloud_url,
-                    normalized_cloud_url,
-                    cloud_passcode,
-                    archive_password,
-                    download_status,
-                    local_folder,
-                    watch_status,
-                    subtitle_type,
-                    has_assets,
-                ),
+                f"INSERT INTO courses ({columns}) VALUES ({placeholders})",
+                tuple(fields.values()),
             )
             course_id = int(cur.lastrowid)
             self._set_course_tags(course_id, tags)
+            if data.resources:
+                self._set_course_resources(course_id, data.resources)
 
         course = self.get_course(course_id)
         assert course is not None
         return course
 
     def update_course(self, course_id: int, data: CourseInput) -> Course:
-        title = data.title.strip()
-        if not title:
+        if not data.title.strip():
             raise ValueError("課程名稱為必填欄位。")
-
         existing = self.get_course(course_id)
         if existing is None:
             raise KeyError(f"找不到 ID 為 {course_id} 的課程。")
 
-        instructor = data.instructor.strip()
-        url = data.url.strip()
-        normalized_url = normalize_url_for_compare(url)
-        notes = data.notes.strip()
-        image_filename = data.image_filename.strip()
+        fields = self._prepare_fields(data, existing)
         tags = normalize_tag_list(data.tags)
-        price_amount = (
-            max(0.0, round(float(data.price_amount), 2))
-            if data.price_amount is not None
-            else None
-        )
-        price_currency = normalize_currency(data.price_currency)
-        cloud_url = data.cloud_url.strip()
-        normalized_cloud_url = normalize_cloud_url_for_compare(cloud_url)
-        cloud_passcode = data.cloud_passcode.strip()
-        archive_password = data.archive_password.strip()
-        download_status = normalize_download_status(data.download_status)
-        local_folder = data.local_folder.strip()
-        watch_status = normalize_watch_status(data.watch_status)
-        subtitle_type = normalize_subtitle_type(data.subtitle_type)
-        has_assets = 1 if data.has_assets else 0
-        u_at = utc_now_iso()
+        # 換了本機資料夾時，舊的掃描結果與目錄樹快照已不適用
+        folder_changed = fields["local_folder"] != existing.local_folder
+        fields["updated_at"] = utc_now_iso()
 
+        assignments = ", ".join(f"{name} = ?" for name in fields)
         with self._conn:
             self._conn.execute(
-                """
-                UPDATE courses
-                SET title = ?,
-                    instructor = ?,
-                    url = ?,
-                    normalized_url = ?,
-                    notes = ?,
-                    image_filename = ?,
-                    updated_at = ?,
-                    price_amount = ?,
-                    price_currency = ?,
-                    cloud_url = ?,
-                    normalized_cloud_url = ?,
-                    cloud_passcode = ?,
-                    archive_password = ?,
-                    download_status = ?,
-                    local_folder = ?,
-                    watch_status = ?,
-                    subtitle_type = ?,
-                    has_assets = ?
-                WHERE id = ?
-                """,
-                (
-                    title,
-                    instructor,
-                    url,
-                    normalized_url,
-                    notes,
-                    image_filename,
-                    u_at,
-                    price_amount,
-                    price_currency,
-                    cloud_url,
-                    normalized_cloud_url,
-                    cloud_passcode,
-                    archive_password,
-                    download_status,
-                    local_folder,
-                    watch_status,
-                    subtitle_type,
-                    has_assets,
-                    course_id,
-                ),
+                f"UPDATE courses SET {assignments} WHERE id = ?",
+                (*fields.values(), course_id),
             )
             self._set_course_tags(course_id, tags)
+            if data.resources is not None:
+                self._set_course_resources(course_id, data.resources)
+            if folder_changed:
+                self._clear_folder_scan(course_id)
             self._prune_unused_tags()
 
         updated = self.get_course(course_id)
         assert updated is not None
         return updated
+
+    def batch_update(
+        self,
+        course_ids: Iterable[int],
+        *,
+        download_status: str | None = None,
+        ownership: str | None = None,
+        integrity_status: str | None = None,
+        add_tags: list[str] | None = None,
+    ) -> int:
+        """批次修改多門課程的狀態或加上標籤，回傳實際影響的課程數。"""
+        ids = sorted({int(i) for i in course_ids})
+        if not ids:
+            return 0
+        assignments: list[str] = []
+        params: list[object] = []
+        if download_status is not None:
+            assignments.append("download_status = ?")
+            params.append(normalize_download_status(download_status))
+        if ownership is not None:
+            assignments.append("ownership = ?")
+            params.append(normalize_ownership(ownership))
+        if integrity_status is not None:
+            assignments.append("integrity_status = ?")
+            params.append(normalize_integrity_status(integrity_status))
+        tags = normalize_tag_list(add_tags or [])
+        if not assignments and not tags:
+            return 0
+
+        now = utc_now_iso()
+        affected = 0
+        with self._conn:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start : start + 500]
+                marks = ", ".join("?" for _ in chunk)
+                cur = self._conn.execute(
+                    f"UPDATE courses SET {', '.join(assignments + ['updated_at = ?'])} "
+                    f"WHERE id IN ({marks})",
+                    (*params, now, *chunk),
+                )
+                affected += cur.rowcount
+            if tags:
+                existing_tags = self._fetch_tags_for_courses(ids)
+                for course_id in ids:
+                    current = existing_tags.get(course_id, [])
+                    self._set_course_tags(course_id, normalize_tag_list(current + tags))
+        return affected
+
+    def save_folder_scan(self, course_id: int, result: FolderScanResult) -> None:
+        """寫入本機資料夾掃描結果與目錄樹快照。"""
+        scanned_at = result.scanned_at or utc_now_iso()
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE courses
+                SET folder_size_bytes = ?, folder_video_count = ?, folder_has_archives = ?,
+                    folder_scanned_at = ?
+                WHERE id = ?
+                """,
+                (
+                    int(result.total_bytes),
+                    int(result.video_count),
+                    1 if result.archive_count > 0 else 0,
+                    scanned_at,
+                    course_id,
+                ),
+            )
+            self._conn.execute(
+                """
+                INSERT INTO course_folder_snapshots (course_id, tree_text, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(course_id) DO UPDATE SET
+                    tree_text = excluded.tree_text,
+                    updated_at = excluded.updated_at
+                """,
+                (course_id, result.tree_text, scanned_at),
+            )
+
+    def get_folder_snapshot(self, course_id: int) -> str:
+        row = self._conn.execute(
+            "SELECT tree_text FROM course_folder_snapshots WHERE course_id = ?", (course_id,)
+        ).fetchone()
+        return str(row["tree_text"]) if row else ""
+
+    def _clear_folder_scan(self, course_id: int) -> None:
+        self._conn.execute(
+            """
+            UPDATE courses
+            SET folder_size_bytes = NULL, folder_video_count = NULL, folder_has_archives = 0,
+                folder_scanned_at = ''
+            WHERE id = ?
+            """,
+            (course_id,),
+        )
+        self._conn.execute("DELETE FROM course_folder_snapshots WHERE course_id = ?", (course_id,))
 
     def delete_course(self, course_id: int) -> Course | None:
         existing = self.get_course(course_id)
@@ -377,6 +662,8 @@ class CourseDatabase:
     def clear_all_courses(self) -> None:
         with self._conn:
             self._conn.execute("DELETE FROM course_tags;")
+            self._conn.execute("DELETE FROM course_resources;")
+            self._conn.execute("DELETE FROM course_folder_snapshots;")
             self._conn.execute("DELETE FROM courses;")
             self._conn.execute("DELETE FROM tags;")
 
@@ -387,8 +674,7 @@ class CourseDatabase:
         ).fetchone()
         if row is None:
             return None
-        tags_map = self._fetch_tags_for_courses([course_id])
-        return self._row_to_course(row, tags_map.get(course_id, []))
+        return self._rows_to_courses([row])[0]
 
     def count_courses(self) -> int:
         row = self._conn.execute("SELECT COUNT(*) FROM courses").fetchone()
@@ -416,11 +702,7 @@ class CourseDatabase:
                 (normalized,),
             ).fetchall()
 
-        if not rows:
-            return []
-        ids = [int(r["id"]) for r in rows]
-        tags_map = self._fetch_tags_for_courses(ids)
-        return [self._row_to_course(r, tags_map.get(int(r["id"]), [])) for r in rows]
+        return self._rows_to_courses(rows)
 
     def find_duplicates_by_cloud_url(
         self,
@@ -428,35 +710,27 @@ class CourseDatabase:
         *,
         exclude_course_id: int | None = None,
     ) -> list[Course]:
-        """依標準化雲端下載連結（百度網盤／Google 雲端等）尋找重複課程。"""
+        """依標準化雲端下載連結（百度網盤／Google 雲端等）尋找重複課程。
+
+        會同時比對主要來源連結、課程網址與所有額外資源連結。
+        """
         normalized = normalize_cloud_url_for_compare(cloud_url)
         if not normalized:
             return []
 
-        if exclude_course_id is not None:
-            rows = self._conn.execute(
-                """
-                SELECT * FROM courses
-                WHERE (normalized_cloud_url = ? OR normalized_url = ?) AND id != ?
-                ORDER BY id ASC
-                """,
-                (normalized, normalized, exclude_course_id),
-            ).fetchall()
-        else:
-            rows = self._conn.execute(
-                """
-                SELECT * FROM courses
-                WHERE normalized_cloud_url = ? OR normalized_url = ?
-                ORDER BY id ASC
-                """,
-                (normalized, normalized),
-            ).fetchall()
-
-        if not rows:
-            return []
-        ids = [int(r["id"]) for r in rows]
-        tags_map = self._fetch_tags_for_courses(ids)
-        return [self._row_to_course(r, tags_map.get(int(r["id"]), [])) for r in rows]
+        rows = self._conn.execute(
+            """
+            SELECT * FROM courses
+            WHERE (
+                normalized_cloud_url = ?
+                OR normalized_url = ?
+                OR id IN (SELECT course_id FROM course_resources WHERE normalized_url = ?)
+            ) AND id != ?
+            ORDER BY id ASC
+            """,
+            (normalized, normalized, normalized, -1 if exclude_course_id is None else exclude_course_id),
+        ).fetchall()
+        return self._rows_to_courses(rows)
 
     def list_courses(
         self,
@@ -469,53 +743,89 @@ class CourseDatabase:
         watch_status: str | None = None,
         subtitle_filter: str | None = None,
         has_assets_only: bool = False,
+        quick_view: str | None = None,
+        media_label: str | None = None,
+        integrity_status: str | None = None,
+        search_snapshots: bool = True,
+        pin_expiring: bool = False,
+        today: date | None = None,
     ) -> list[Course]:
-        """依搜尋關鍵字、多選標籤、下載／觀看／字幕／素材條件與排序方式查詢課程清單。
+        """依搜尋關鍵字、多選標籤、快速檢視、歸檔位置、各項狀態與排序方式查詢課程清單。
 
-        預設多選標籤採聯集（點選多個分類標籤時顯示符合任一所選標籤的課程），
-        亦可傳入 tag_match_all=True 改為交集篩選。
+        - 預設多選標籤採聯集，tag_match_all=True 改為交集。
+        - quick_view：all／wishlist／expiring／pending_work／needs_refill／cloud。
+        - media_label：只顯示歸檔在指定硬碟標籤的課程。
+        - search_snapshots：搜尋時一併比對離線目錄樹快照（外接硬碟沒接上也搜得到）。
+        - pin_expiring：把來源連結快到期／已過期且尚未下載完成的課程排在最前面。
         """
         where_clauses: list[str] = []
         params: list[object] = []
+        cutoff = _expiry_cutoff(today)
 
         keyword = search.strip()
         if keyword:
             # 跳脫 LIKE 萬用字元，讓搜尋「100%」或「a_b」時是字面比對
-            escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            like_pattern = f"%{escaped}%"
-            where_clauses.append(
-                """
-                (
-                    c.title LIKE ? ESCAPE '\\'
-                    OR c.instructor LIKE ? ESCAPE '\\'
-                    OR c.notes LIKE ? ESCAPE '\\'
-                    OR c.url LIKE ? ESCAPE '\\'
-                    OR c.cloud_url LIKE ? ESCAPE '\\'
-                    OR c.local_folder LIKE ? ESCAPE '\\'
-                    OR EXISTS (
-                        SELECT 1
-                        FROM course_tags ct_s
-                        JOIN tags t_s ON t_s.id = ct_s.tag_id
-                        WHERE ct_s.course_id = c.id AND t_s.name LIKE ? ESCAPE '\\'
+            like_pattern = f"%{_escape_like(keyword)}%"
+            text_columns = (
+                "c.title", "c.instructor", "c.notes", "c.url", "c.cloud_url", "c.local_folder",
+                "c.archive_url", "c.purchase_channel", "c.archive_media_label",
+            )
+            parts = [f"{col} LIKE ? ESCAPE '\\'" for col in text_columns]
+            params.extend([like_pattern] * len(text_columns))
+            parts.append(
+                """EXISTS (
+                    SELECT 1
+                    FROM course_tags ct_s
+                    JOIN tags t_s ON t_s.id = ct_s.tag_id
+                    WHERE ct_s.course_id = c.id AND t_s.name LIKE ? ESCAPE '\\'
+                )"""
+            )
+            parts.append(
+                """EXISTS (
+                    SELECT 1 FROM course_resources r_s
+                    WHERE r_s.course_id = c.id
+                      AND (r_s.label LIKE ? ESCAPE '\\' OR r_s.url LIKE ? ESCAPE '\\')
+                )"""
+            )
+            params.extend([like_pattern] * 3)
+            if search_snapshots:
+                if self._has_snapshot_fts:
+                    parts.append(
+                        "c.id IN (SELECT rowid FROM folder_snapshot_fts "
+                        "WHERE tree_text LIKE ? ESCAPE '\\')"
                     )
-                )
-                """
-            )
-            params.extend(
-                [
-                    like_pattern,
-                    like_pattern,
-                    like_pattern,
-                    like_pattern,
-                    like_pattern,
-                    like_pattern,
-                    like_pattern,
-                ]
-            )
+                else:
+                    parts.append(
+                        "c.id IN (SELECT course_id FROM course_folder_snapshots "
+                        "WHERE tree_text LIKE ? ESCAPE '\\')"
+                    )
+                params.append(like_pattern)
+            where_clauses.append("(" + " OR ".join(parts) + ")")
+
+        view = (quick_view or QUICK_VIEW_ALL).strip()
+        if view == QUICK_VIEW_WISHLIST:
+            where_clauses.append(f"c.ownership = '{Ownership.WISHLIST.value}'")
+        elif view == QUICK_VIEW_EXPIRING:
+            where_clauses.append(_EXPIRING_SQL)
+            params.append(cutoff)
+        elif view == QUICK_VIEW_PENDING_WORK:
+            where_clauses.append(_PENDING_WORK_SQL)
+        elif view == QUICK_VIEW_NEEDS_REFILL:
+            where_clauses.append(_NEEDS_REFILL_SQL)
+        elif view == QUICK_VIEW_CLOUD:
+            where_clauses.append(_CLOUD_SQL)
+
+        if media_label is not None and media_label.strip():
+            where_clauses.append("c.archive_media_label = ? COLLATE NOCASE")
+            params.append(media_label.strip())
+
+        if integrity_status and integrity_status != "all":
+            where_clauses.append("c.integrity_status = ?")
+            params.append(normalize_integrity_status(integrity_status))
 
         if download_status and download_status != "all":
             where_clauses.append("c.download_status = ?")
-            params.append(download_status)
+            params.append(normalize_download_status(download_status))
 
         if watch_status and watch_status != "all":
             where_clauses.append("c.watch_status = ?")
@@ -592,14 +902,60 @@ class CourseDatabase:
         else:
             order_sql = "ORDER BY c.created_at DESC, c.id DESC"
 
+        if pin_expiring or view == QUICK_VIEW_EXPIRING:
+            # 快到期／已過期的排最前面，越急越前面
+            order_sql = order_sql.replace(
+                "ORDER BY",
+                f"ORDER BY CASE WHEN {_EXPIRING_SQL} THEN 0 ELSE 1 END ASC, "
+                f"CASE WHEN {_EXPIRING_SQL} THEN c.source_expires_on END ASC,",
+                1,
+            )
+            params.extend([cutoff, cutoff])
+
         query = f"SELECT c.* FROM courses c {where_sql} {order_sql}"
         rows = self._conn.execute(query, params).fetchall()
-        if not rows:
-            return []
+        return self._rows_to_courses(rows)
 
-        course_ids = [int(r["id"]) for r in rows]
-        tags_map = self._fetch_tags_for_courses(course_ids)
-        return [self._row_to_course(r, tags_map.get(int(r["id"]), [])) for r in rows]
+    def count_quick_views(self, *, today: date | None = None) -> QuickViewCounts:
+        """左側「快速檢視」各項目的即時課程數（一次查詢算完）。"""
+        cutoff = _expiry_cutoff(today)
+        row = self._conn.execute(
+            f"""
+            SELECT
+                COUNT(*) AS all_count,
+                COALESCE(SUM(CASE WHEN c.ownership = '{Ownership.WISHLIST.value}' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN {_EXPIRING_SQL} THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN {_PENDING_WORK_SQL} THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN {_NEEDS_REFILL_SQL} THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN {_CLOUD_SQL} THEN 1 ELSE 0 END), 0)
+            FROM courses c
+            """,
+            (cutoff,),
+        ).fetchone()
+        return QuickViewCounts(*(int(v) for v in row))
+
+    def list_media_label_counts(self) -> list[TagCount]:
+        """已使用的歸檔媒體（硬碟）標籤與課程數，依名稱排序。"""
+        rows = self._conn.execute(
+            """
+            SELECT MIN(archive_media_label) AS name, COUNT(*) AS cnt
+            FROM courses
+            WHERE TRIM(archive_media_label) != ''
+            GROUP BY archive_media_label COLLATE NOCASE
+            ORDER BY name COLLATE NOCASE ASC
+            """
+        ).fetchall()
+        return [TagCount(name=str(r["name"]), count=int(r["cnt"])) for r in rows]
+
+    def list_purchase_channels(self) -> list[str]:
+        rows = self._conn.execute(
+            """
+            SELECT DISTINCT purchase_channel FROM courses
+            WHERE TRIM(purchase_channel) != ''
+            ORDER BY purchase_channel COLLATE NOCASE ASC
+            """
+        ).fetchall()
+        return [str(r["purchase_channel"]) for r in rows]
 
     def list_tag_counts(self) -> list[TagCount]:
         """取得所有使用中標籤與其課程數量（依課程數遞減、名稱遞增排序）。"""
@@ -661,6 +1017,71 @@ class CourseDatabase:
                 (course_id, tag_id),
             )
 
+    def _set_course_resources(self, course_id: int, resources: list[CourseResource]) -> None:
+        self._conn.execute("DELETE FROM course_resources WHERE course_id = ?", (course_id,))
+        order = 0
+        for res in resources:
+            url = (res.url or "").strip()
+            label = (res.label or "").strip()
+            passcode = (res.passcode or "").strip()
+            archive_pwd = (res.archive_password or "").strip()
+            if not (url or label or passcode or archive_pwd):
+                continue
+            self._conn.execute(
+                """
+                INSERT INTO course_resources
+                    (course_id, sort_order, label, url, normalized_url, passcode, archive_password)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    course_id,
+                    order,
+                    label,
+                    url,
+                    normalize_cloud_url_for_compare(url),
+                    passcode,
+                    archive_pwd,
+                ),
+            )
+            order += 1
+
+    def _fetch_resources_for_courses(self, course_ids: list[int]) -> dict[int, list[CourseResource]]:
+        result: dict[int, list[CourseResource]] = {cid: [] for cid in course_ids}
+        for start in range(0, len(course_ids), 500):
+            chunk = course_ids[start : start + 500]
+            marks = ", ".join("?" for _ in chunk)
+            rows = self._conn.execute(
+                f"""
+                SELECT id, course_id, label, url, passcode, archive_password
+                FROM course_resources
+                WHERE course_id IN ({marks})
+                ORDER BY course_id, sort_order, id
+                """,
+                chunk,
+            ).fetchall()
+            for r in rows:
+                result[int(r["course_id"])].append(
+                    CourseResource(
+                        id=int(r["id"]),
+                        label=str(r["label"]),
+                        url=str(r["url"]),
+                        passcode=str(r["passcode"]),
+                        archive_password=str(r["archive_password"]),
+                    )
+                )
+        return result
+
+    def _rows_to_courses(self, rows: list[sqlite3.Row]) -> list[Course]:
+        if not rows:
+            return []
+        ids = [int(r["id"]) for r in rows]
+        tags_map = self._fetch_tags_for_courses(ids)
+        res_map = self._fetch_resources_for_courses(ids)
+        return [
+            self._row_to_course(r, tags_map.get(int(r["id"]), []), res_map.get(int(r["id"]), []))
+            for r in rows
+        ]
+
     def _prune_unused_tags(self) -> None:
         self._conn.execute(
             """
@@ -693,9 +1114,18 @@ class CourseDatabase:
         return result
 
     @staticmethod
-    def _row_to_course(row: sqlite3.Row, tags: list[str]) -> Course:
+    def _row_to_course(
+        row: sqlite3.Row, tags: list[str], resources: list[CourseResource] | None = None
+    ) -> Course:
         keys = set(row.keys())
         raw_price = row["price_amount"] if "price_amount" in keys else None
+
+        def text(name: str, default: str = "") -> str:
+            return str(row[name]) if name in keys and row[name] is not None else default
+
+        def opt_int(name: str) -> int | None:
+            return int(row[name]) if name in keys and row[name] is not None else None
+
         return Course(
             id=int(row["id"]),
             title=str(row["title"]),
@@ -711,10 +1141,8 @@ class CourseDatabase:
             cloud_url=str(row["cloud_url"]) if "cloud_url" in keys else "",
             cloud_passcode=str(row["cloud_passcode"]) if "cloud_passcode" in keys else "",
             archive_password=str(row["archive_password"]) if "archive_password" in keys else "",
-            download_status=(
-                str(row["download_status"])
-                if "download_status" in keys
-                else DownloadStatus.NOT_DOWNLOADED.value
+            download_status=normalize_download_status(
+                text("download_status", DownloadStatus.NOT_DOWNLOADED.value)
             ),
             local_folder=str(row["local_folder"]) if "local_folder" in keys else "",
             watch_status=(
@@ -724,17 +1152,36 @@ class CourseDatabase:
             ),
             subtitle_type=str(row["subtitle_type"]) if "subtitle_type" in keys else "",
             has_assets=bool(row["has_assets"]) if "has_assets" in keys else False,
+            archive_url=text("archive_url"),
+            source_expires_on=text("source_expires_on"),
+            ownership=normalize_ownership(text("ownership", Ownership.OWNED.value)),
+            purchase_channel=text("purchase_channel"),
+            purchase_date=text("purchase_date"),
+            integrity_status=normalize_integrity_status(
+                text("integrity_status", IntegrityStatus.UNKNOWN.value)
+            ),
+            archive_media_label=text("archive_media_label"),
+            local_volume_serial=text("local_volume_serial"),
+            local_volume_label=text("local_volume_label"),
+            local_relative_path=text("local_relative_path"),
+            folder_size_bytes=opt_int("folder_size_bytes"),
+            folder_video_count=opt_int("folder_video_count"),
+            folder_has_archives=bool(opt_int("folder_has_archives") or 0),
+            folder_scanned_at=text("folder_scanned_at"),
+            resources=list(resources or []),
         )
 
 
 def summarize_courses(courses: list[Course]) -> dict[str, object]:
-    """統計指定課程清單的已下載數、已看完數與各幣別累計花費。"""
+    """統計指定課程清單的已下載數、已看完數與各幣別累計花費（願望清單不計入）。"""
     downloaded_count = 0
     completed_count = 0
     spending: dict[str, float] = {}
 
     for c in courses:
-        if c.download_status in (DownloadStatus.DOWNLOADED.value, DownloadStatus.ARCHIVED.value):
+        if c.is_wishlist:
+            continue
+        if c.download_status in DOWNLOADED_STATUSES:
             downloaded_count += 1
         if c.watch_status == WatchStatus.COMPLETED.value:
             completed_count += 1

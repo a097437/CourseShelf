@@ -157,8 +157,16 @@ class Strings:
     # 狀態與屬性名稱
     dl_not_downloaded: str = "未下載"
     dl_downloading: str = "下載中"
-    dl_downloaded: str = "已下載"
-    dl_archived: str = "已歸檔硬碟"
+    dl_pending_extract: str = "待解壓整理"
+    dl_pending_upload: str = "待上傳雲端"
+    dl_uploaded_cloud: str = "已上傳個人雲端"
+    dl_archived_hdd: str = "已歸檔硬碟"
+    dl_dual_backup: str = "雲端＋硬碟雙備份"
+    dl_short_pending_extract: str = "待解壓"
+    dl_short_pending_upload: str = "待上傳"
+    dl_short_uploaded_cloud: str = "已上雲"
+    dl_short_archived_hdd: str = "已歸檔"
+    dl_short_dual_backup: str = "雙備份"
 
     watch_unwatched: str = "未觀看"
     watch_watching: str = "觀看中"

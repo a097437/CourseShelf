@@ -1,4 +1,12 @@
-"""ZIP 備份匯出與匯入模組（內含 data.json 與 images/）。"""
+"""ZIP 備份匯出與匯入模組（內含 data.json 與 images/）。
+
+備份格式版本：
+- v1：基本欄位（課名、講師、網址、標籤、筆記、封面）
+- v2：價格、雲端連結／提取碼／解壓密碼、下載與觀看狀態、本機資料夾、字幕與素材
+- v3：個人歸檔連結、多組資源、來源到期日、願望清單、購買管道與日期、檔案完整性、
+      硬碟標籤與磁碟區資訊、資料夾掃描結果與離線目錄樹快照
+舊版備份缺少的欄位一律使用預設值，可正常合併或還原。
+"""
 
 from __future__ import annotations
 
@@ -13,20 +21,27 @@ from courseshelf.db import CourseDatabase, normalize_tag_list, utc_now_iso
 from courseshelf.image_store import ImageStore, UnsupportedImageError
 from courseshelf.models import (
     CourseInput,
+    CourseResource,
     CurrencyCode,
     DownloadStatus,
+    FolderScanResult,
     ImportResult,
+    IntegrityStatus,
+    Ownership,
     SubtitleType,
     WatchStatus,
     normalize_currency,
     normalize_download_status,
+    normalize_integrity_status,
+    normalize_iso_date,
+    normalize_ownership,
     normalize_subtitle_type,
     normalize_watch_status,
 )
 from courseshelf.url_parser import normalize_cloud_url_for_compare, normalize_url_for_compare
 
 BACKUP_FORMAT_ID = "courseshelf-backup"
-BACKUP_FORMAT_VERSION = 2
+BACKUP_FORMAT_VERSION = 3
 
 
 class BackupError(ValueError):
@@ -80,6 +95,27 @@ def export_backup_zip(
                 "has_assets": course.has_assets,
                 "created_at": course.created_at,
                 "updated_at": course.updated_at,
+                # ---- v3 ----
+                "archive_url": course.archive_url,
+                "source_expires_on": course.source_expires_on,
+                "ownership": course.ownership,
+                "purchase_channel": course.purchase_channel,
+                "purchase_date": course.purchase_date,
+                "integrity_status": course.integrity_status,
+                "archive_media_label": course.archive_media_label,
+                "local_volume_serial": course.local_volume_serial,
+                "local_volume_label": course.local_volume_label,
+                "local_relative_path": course.local_relative_path,
+                "resources": [
+                    {
+                        "label": r.label,
+                        "url": r.url,
+                        "passcode": r.passcode,
+                        "archive_password": r.archive_password,
+                    }
+                    for r in course.resources
+                ],
+                "folder_scan": _serialize_folder_scan(db, course),
             }
         )
 
@@ -111,6 +147,53 @@ def export_backup_zip(
                 pass
 
     return len(serialized_courses)
+
+
+def _serialize_folder_scan(db: CourseDatabase, course) -> dict[str, object] | None:
+    if not course.folder_scanned_at:
+        return None
+    return {
+        "total_bytes": course.folder_size_bytes or 0,
+        "video_count": course.folder_video_count or 0,
+        "has_archives": bool(course.folder_has_archives),
+        "scanned_at": course.folder_scanned_at,
+        "tree_text": db.get_folder_snapshot(course.id),
+    }
+
+
+def _parse_resources(raw: object) -> list[CourseResource]:
+    if not isinstance(raw, list):
+        return []
+    result: list[CourseResource] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        res = CourseResource(
+            label=str(item.get("label", "") or "").strip(),
+            url=str(item.get("url", "") or "").strip(),
+            passcode=str(item.get("passcode", "") or "").strip(),
+            archive_password=str(item.get("archive_password", "") or "").strip(),
+        )
+        if res.label or res.url or res.passcode or res.archive_password:
+            result.append(res)
+    return result
+
+
+def _parse_folder_scan(raw: object) -> FolderScanResult | None:
+    if not isinstance(raw, dict):
+        return None
+    try:
+        total = max(0, int(raw.get("total_bytes", 0) or 0))
+        videos = max(0, int(raw.get("video_count", 0) or 0))
+    except (TypeError, ValueError):
+        return None
+    return FolderScanResult(
+        total_bytes=total,
+        video_count=videos,
+        archive_count=1 if raw.get("has_archives") else 0,
+        tree_text=str(raw.get("tree_text", "") or ""),
+        scanned_at=str(raw.get("scanned_at", "") or "").strip(),
+    )
 
 
 def import_backup_zip(
@@ -215,6 +298,25 @@ def import_backup_zip(
                         "has_assets": bool(entry.get("has_assets", False)),
                         "created_at": str(entry.get("created_at", "")).strip() or None,
                         "updated_at": str(entry.get("updated_at", "")).strip() or None,
+                        # ---- v3（舊版備份沒有這些欄位時使用預設值）----
+                        "archive_url": str(entry.get("archive_url", "") or "").strip(),
+                        "source_expires_on": normalize_iso_date(
+                            str(entry.get("source_expires_on", "") or "")
+                        ),
+                        "ownership": normalize_ownership(
+                            str(entry.get("ownership", Ownership.OWNED.value) or "")
+                        ),
+                        "purchase_channel": str(entry.get("purchase_channel", "") or "").strip(),
+                        "purchase_date": normalize_iso_date(str(entry.get("purchase_date", "") or "")),
+                        "integrity_status": normalize_integrity_status(
+                            str(entry.get("integrity_status", IntegrityStatus.UNKNOWN.value) or "")
+                        ),
+                        "archive_media_label": str(entry.get("archive_media_label", "") or "").strip(),
+                        "local_volume_serial": str(entry.get("local_volume_serial", "") or "").strip(),
+                        "local_volume_label": str(entry.get("local_volume_label", "") or "").strip(),
+                        "local_relative_path": str(entry.get("local_relative_path", "") or "").strip(),
+                        "resources": _parse_resources(entry.get("resources")),
+                        "folder_scan": _parse_folder_scan(entry.get("folder_scan")),
                     }
                 )
     except BackupError:
@@ -236,9 +338,10 @@ def import_backup_zip(
             if normalize_url_for_compare(c.url)
         }
         existing_norm_cloud_urls = {
-            normalize_cloud_url_for_compare(c.cloud_url)
+            n
             for c in existing_all
-            if normalize_cloud_url_for_compare(c.cloud_url)
+            for n in (normalize_cloud_url_for_compare(u) for u in c.all_source_urls())
+            if n
         }
 
     imported_count = 0
@@ -247,19 +350,26 @@ def import_backup_zip(
     for item in parsed_items:
         url_str = str(item["url"])
         cloud_url_str = str(item["cloud_url"])
+        resources: list[CourseResource] = item["resources"]  # type: ignore[assignment]
         norm_url = normalize_url_for_compare(url_str)
-        norm_cloud_url = normalize_cloud_url_for_compare(cloud_url_str)
+        norm_clouds = {
+            n
+            for n in (
+                normalize_cloud_url_for_compare(u)
+                for u in [cloud_url_str] + [r.url for r in resources]
+            )
+            if n
+        }
 
         if mode == "merge":
             is_dup_url = bool(norm_url and norm_url in existing_norm_urls)
-            is_dup_cloud = bool(norm_cloud_url and norm_cloud_url in existing_norm_cloud_urls)
+            is_dup_cloud = bool(norm_clouds & existing_norm_cloud_urls)
             if is_dup_url or is_dup_cloud:
                 skipped_count += 1
                 continue
             if norm_url:
                 existing_norm_urls.add(norm_url)
-            if norm_cloud_url:
-                existing_norm_cloud_urls.add(norm_cloud_url)
+            existing_norm_cloud_urls.update(norm_clouds)
 
         stored_img_name = ""
         orig_img_name = str(item["image_filename"])
@@ -272,7 +382,7 @@ def import_backup_zip(
             except UnsupportedImageError:
                 stored_img_name = ""
 
-        db.add_course(
+        created = db.add_course(
             CourseInput(
                 title=str(item["title"]),
                 instructor=str(item["instructor"]),
@@ -290,10 +400,24 @@ def import_backup_zip(
                 watch_status=str(item["watch_status"]),
                 subtitle_type=str(item["subtitle_type"]),
                 has_assets=bool(item["has_assets"]),
+                archive_url=str(item["archive_url"]),
+                source_expires_on=str(item["source_expires_on"]),
+                ownership=str(item["ownership"]),
+                purchase_channel=str(item["purchase_channel"]),
+                purchase_date=str(item["purchase_date"]),
+                integrity_status=str(item["integrity_status"]),
+                archive_media_label=str(item["archive_media_label"]),
+                local_volume_serial=str(item["local_volume_serial"]),
+                local_volume_label=str(item["local_volume_label"]),
+                local_relative_path=str(item["local_relative_path"]),
+                resources=resources,
             ),
             created_at=item["created_at"],  # type: ignore[arg-type]
             updated_at=item["updated_at"],  # type: ignore[arg-type]
         )
+        folder_scan = item["folder_scan"]
+        if isinstance(folder_scan, FolderScanResult):
+            db.save_folder_scan(created.id, folder_scan)
         imported_count += 1
 
     return ImportResult(

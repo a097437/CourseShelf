@@ -59,8 +59,11 @@ def download_status_label(value: str) -> str:
     mapping = {
         DownloadStatus.NOT_DOWNLOADED.value: S.dl_not_downloaded,
         DownloadStatus.DOWNLOADING.value: S.dl_downloading,
-        DownloadStatus.DOWNLOADED.value: S.dl_downloaded,
-        DownloadStatus.ARCHIVED.value: S.dl_archived,
+        DownloadStatus.PENDING_EXTRACT.value: S.dl_pending_extract,
+        DownloadStatus.PENDING_UPLOAD.value: S.dl_pending_upload,
+        DownloadStatus.UPLOADED_CLOUD.value: S.dl_uploaded_cloud,
+        DownloadStatus.ARCHIVED_HDD.value: S.dl_archived_hdd,
+        DownloadStatus.DUAL_BACKUP.value: S.dl_dual_backup,
     }
     return mapping.get(value, S.dl_not_downloaded)
 
