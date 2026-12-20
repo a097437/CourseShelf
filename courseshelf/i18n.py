@@ -531,6 +531,85 @@ class Strings:
     form_media_label: str = "歸檔硬碟："
     form_media_placeholder: str = "例如 HDD-01"
 
+    # ---- v1.4 階段 3：本機資料夾工具 ----
+    menu_tools: str = "工具"
+    action_scan_all_folders: str = "掃描所有本機資料夾"
+    action_scan_checked_folders: str = "掃描已勾選課程的資料夾"
+    action_relocate_folders: str = "重新尋找搬移過的資料夾"
+    action_rename_folders: str = "依範本重新命名資料夾…"
+    action_extract_archives: str = "解壓縮資料夾內的壓縮檔…"
+    action_view_tree: str = "檢視目錄樹"
+    context_folder_menu: str = "本機資料夾"
+    context_scan_folder: str = "掃描資料夾"
+    batch_folder: str = "資料夾"
+    scan_progress: str = "正在掃描資料夾 {done}/{total}：{title}"
+    scan_btn_cancel: str = "取消"
+    scan_done: str = "掃描完成：{ok} 個資料夾，{relocated} 個已更新位置，{failed} 個找不到"
+    scan_cancelled: str = "已取消掃描"
+    scan_none: str = "沒有設定本機資料夾的課程"
+    scan_busy: str = "正在掃描中，請等目前的掃描結束"
+    scan_relocated_one: str = "資料夾換了位置，已更新為：{path}"
+    folder_drive_offline_title: str = "外接硬碟未接上"
+    folder_drive_offline_msg: str = "這個資料夾在硬碟「{label}」上，目前沒有接上。\n\n請接上硬碟後再試一次。\n\n{path}"
+    folder_unknown_drive: str = "（未命名硬碟）"
+    drawer_btn_scan: str = "掃描"
+    drawer_btn_rename: str = "改名"
+    drawer_btn_extract: str = "解壓"
+    drawer_btn_tree: str = "目錄樹"
+    drawer_scanned_at: str = "掃描於 {date}"
+    drawer_volume_serial: str = "硬碟序號 {serial}"
+    tree_title: str = "目錄樹：{title}"
+    tree_filter_placeholder: str = "篩選檔名…"
+    tree_empty: str = "還沒有目錄樹，請先掃描資料夾。"
+    tree_summary: str = "{size} · {videos} 部影片 · 掃描於 {date}（硬碟沒接上時也能查看）"
+    tree_btn_copy: str = "複製目錄樹"
+    tree_btn_close: str = "關閉"
+    rename_title: str = "依範本重新命名資料夾"
+    rename_template_label: str = "命名範本："
+    rename_fields_hint: str = "可用欄位：{instructor} 講師、{title} 課程名稱、{platform} 平台、{channel} 購買管道、{purchase_date} 購買日期、{year} 年份、{media} 歸檔硬碟、{id} 編號"
+    rename_col_course: str = "課程"
+    rename_col_old: str = "目前名稱"
+    rename_col_new: str = "新名稱"
+    rename_status_unchanged: str = "不用改"
+    rename_status_missing: str = "找不到資料夾"
+    rename_status_conflict: str = "同名資料夾已存在，加上編號"
+    rename_status_no_folder: str = "沒有設定資料夾"
+    rename_summary: str = "會重新命名 {count} 個資料夾"
+    rename_btn_apply: str = "重新命名"
+    rename_btn_cancel: str = "取消"
+    rename_failed: str = "以下資料夾無法改名（可能正被其他程式開啟）：\n\n{items}"
+    rename_done: str = "已重新命名 {count} 個資料夾"
+    extract_title: str = "解壓縮：{title}"
+    extract_tool_label: str = "解壓程式："
+    extract_password_label: str = "解壓密碼："
+    extract_dest_label: str = "解壓到："
+    extract_dest_here: str = "壓縮檔所在的資料夾"
+    extract_dest_subfolder: str = "與壓縮檔同名的子資料夾"
+    extract_recursive: str = "包含子資料夾裡的壓縮檔"
+    extract_trash_after: str = "全部成功後，把壓縮檔移到資源回收筒"
+    extract_advance_status: str = "完成後把下載狀態改成「{status}」"
+    extract_files_label: str = "要解壓的檔案（分卷只列第一卷）："
+    extract_no_archives: str = "這個資料夾裡沒有 .zip、.rar 或 .7z 壓縮檔。"
+    extract_no_tool: str = "找不到 7-Zip 或 Bandizip。請先安裝其中一個，或在「設定」裡指定 7z.exe／bz.exe 的位置。"
+    extract_btn_start: str = "開始解壓"
+    extract_btn_stop: str = "停止"
+    extract_btn_close: str = "關閉"
+    extract_running: str = "正在解壓 {index}/{total}：{name}"
+    extract_wrong_password: str = "密碼錯誤：{name}\n請確認解壓密碼後再試一次。"
+    extract_failed: str = "解壓失敗：{name}"
+    extract_all_done: str = "全部解壓完成（{count} 個）"
+    extract_partial: str = "完成 {ok} 個，失敗 {failed} 個"
+    extract_stopped: str = "已停止"
+    extract_trashed: str = "已把 {count} 個壓縮檔移到資源回收筒"
+    settings_folder_group: str = "本機資料夾"
+    settings_template_label: str = "資料夾命名範本："
+    settings_extractor_label: str = "解壓程式："
+    settings_extractor_auto: str = "自動偵測"
+    settings_extractor_browse: str = "選擇…"
+    settings_extractor_found: str = "已找到：{name}（{path}）"
+    settings_extractor_missing: str = "沒有找到 7-Zip 或 Bandizip"
+    settings_extractor_filter: str = "解壓程式 (7z.exe bz.exe 7za.exe)"
+
 
 S = Strings()
 
@@ -652,6 +731,83 @@ ENGLISH: dict[str, str] = {
     "form_integrity_label": "File integrity:",
     "form_media_label": "Archive drive:",
     "form_media_placeholder": "E.g. HDD-01",
+    "menu_tools": "Tools",
+    "action_scan_all_folders": "Scan all local folders",
+    "action_scan_checked_folders": "Scan folders of checked courses",
+    "action_relocate_folders": "Find moved folders again",
+    "action_rename_folders": "Rename folders by template…",
+    "action_extract_archives": "Extract archives in folder…",
+    "action_view_tree": "View folder tree",
+    "context_folder_menu": "Local folder",
+    "context_scan_folder": "Scan folder",
+    "batch_folder": "Folders",
+    "scan_progress": "Scanning folders {done}/{total}: {title}",
+    "scan_btn_cancel": "Cancel",
+    "scan_done": "Scan finished: {ok} folders, {relocated} moved, {failed} not found",
+    "scan_cancelled": "Scan cancelled",
+    "scan_none": "No course has a local folder set",
+    "scan_busy": "A scan is already running",
+    "scan_relocated_one": "The folder moved; updated to: {path}",
+    "folder_drive_offline_title": "Drive not connected",
+    "folder_drive_offline_msg": "This folder is on the drive \"{label}\", which isn't connected.\n\nConnect the drive and try again.\n\n{path}",
+    "folder_unknown_drive": "(unnamed drive)",
+    "drawer_btn_scan": "Scan",
+    "drawer_btn_rename": "Rename",
+    "drawer_btn_extract": "Extract",
+    "drawer_btn_tree": "Tree",
+    "drawer_scanned_at": "Scanned {date}",
+    "drawer_volume_serial": "Drive serial {serial}",
+    "tree_title": "Folder tree: {title}",
+    "tree_filter_placeholder": "Filter file names…",
+    "tree_empty": "No tree yet. Scan the folder first.",
+    "tree_summary": "{size} · {videos} videos · scanned {date} (viewable even when the drive is unplugged)",
+    "tree_btn_copy": "Copy tree",
+    "tree_btn_close": "Close",
+    "rename_title": "Rename folders by template",
+    "rename_template_label": "Name template:",
+    "rename_fields_hint": "Fields: {instructor}, {title}, {platform}, {channel} (bought from), {purchase_date}, {year}, {media} (archive drive), {id}",
+    "rename_col_course": "Course",
+    "rename_col_old": "Current name",
+    "rename_col_new": "New name",
+    "rename_status_unchanged": "Unchanged",
+    "rename_status_missing": "Folder not found",
+    "rename_status_conflict": "Name taken; number added",
+    "rename_status_no_folder": "No folder set",
+    "rename_summary": "{count} folders will be renamed",
+    "rename_btn_apply": "Rename",
+    "rename_btn_cancel": "Cancel",
+    "rename_failed": "These folders couldn't be renamed (they may be open in another program):\n\n{items}",
+    "rename_done": "Renamed {count} folders",
+    "extract_title": "Extract: {title}",
+    "extract_tool_label": "Extractor:",
+    "extract_password_label": "Password:",
+    "extract_dest_label": "Extract to:",
+    "extract_dest_here": "The archive's folder",
+    "extract_dest_subfolder": "A subfolder named after the archive",
+    "extract_recursive": "Include archives in subfolders",
+    "extract_trash_after": "Move archives to the Recycle Bin when all succeed",
+    "extract_advance_status": "Set the download status to \"{status}\" when done",
+    "extract_files_label": "Archives to extract (first volume only for split sets):",
+    "extract_no_archives": "No .zip, .rar or .7z archives in this folder.",
+    "extract_no_tool": "7-Zip or Bandizip wasn't found. Install one, or set the path to 7z.exe / bz.exe in Settings.",
+    "extract_btn_start": "Extract",
+    "extract_btn_stop": "Stop",
+    "extract_btn_close": "Close",
+    "extract_running": "Extracting {index}/{total}: {name}",
+    "extract_wrong_password": "Wrong password: {name}\nCheck the password and try again.",
+    "extract_failed": "Failed to extract: {name}",
+    "extract_all_done": "All {count} archives extracted",
+    "extract_partial": "{ok} extracted, {failed} failed",
+    "extract_stopped": "Stopped",
+    "extract_trashed": "Moved {count} archives to the Recycle Bin",
+    "settings_folder_group": "Local folders",
+    "settings_template_label": "Folder name template:",
+    "settings_extractor_label": "Extractor:",
+    "settings_extractor_auto": "Detect automatically",
+    "settings_extractor_browse": "Browse…",
+    "settings_extractor_found": "Found: {name} ({path})",
+    "settings_extractor_missing": "Neither 7-Zip nor Bandizip was found",
+    "settings_extractor_filter": "Extractor (7z.exe bz.exe 7za.exe)",
 }
 
 # 必須有英文的欄位：v1.4 新增區段（測試會檢查）

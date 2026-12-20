@@ -115,6 +115,13 @@ def open_course_url_safely(parent: QWidget | None, url: str) -> bool:
     return QDesktopServices.openUrl(QUrl(cleaned))
 
 
+FOLDER_ACTION_OPEN = "open"
+FOLDER_ACTION_SCAN = "scan"
+FOLDER_ACTION_RENAME = "rename"
+FOLDER_ACTION_EXTRACT = "extract"
+FOLDER_ACTION_TREE = "tree"
+
+
 def open_local_folder_safely(parent: QWidget | None, folder_path: str) -> bool:
     """開啟本機課程資料夾，若路徑不存在（例如外接硬碟未連接）則顯示友善提醒。"""
     cleaned = folder_path.strip()
@@ -212,6 +219,7 @@ class DetailDrawer(QFrame):
     delete_requested = Signal(int)
     collapse_requested = Signal()
     status_message = Signal(str)
+    folder_action_requested = Signal(str, int)  # FOLDER_ACTION_*, course_id
 
     COVER_DECODE_WIDTH = 760
 
@@ -305,6 +313,10 @@ class DetailDrawer(QFrame):
             "btn_copy_archive_pwd",
             "btn_open_archive",
             "btn_open_folder",
+            "btn_scan_folder",
+            "btn_rename_folder",
+            "btn_extract",
+            "btn_view_tree",
             "lbl_expiry",
         ):
             if hasattr(self, attr):
@@ -573,6 +585,7 @@ class DetailDrawer(QFrame):
                 course.local_folder.strip(),
                 course.archive_media_label.strip(),
                 course.local_volume_label.strip(),
+                course.local_volume_serial.strip(),
             ]
         )
         if not has_any:
@@ -588,6 +601,7 @@ class DetailDrawer(QFrame):
                     size=format_size_bytes(course.folder_size_bytes),
                     videos=course.folder_video_count or 0,
                 )
+                info += "  ·  " + S.drawer_scanned_at.format(date=format_iso_to_local(course.folder_scanned_at)[:10])
                 self.body_layout.addWidget(self._value_label(info))
                 if course.folder_has_archives:
                     warn = QLabel(S.drawer_folder_archives, self.body)
@@ -595,17 +609,35 @@ class DetailDrawer(QFrame):
                     self.body_layout.addWidget(warn)
             else:
                 self.body_layout.addWidget(self._value_label(S.drawer_folder_not_scanned, muted=True))
-            row = QHBoxLayout()
-            self.btn_open_folder = self._small_button(S.drawer_btn_open_folder, "folder")
-            self.btn_open_folder.clicked.connect(lambda: open_local_folder_safely(self, course.local_folder))
-            row.addWidget(self.btn_open_folder)
-            row.addStretch(1)
-            self.body_layout.addLayout(row)
+            box = QWidget(self.body)
+            flow = FlowLayout(box, h_spacing=6, v_spacing=6)
+            flow.setContentsMargins(0, 0, 0, 0)
+            cid = int(course.id or 0)
+
+            def action_button(text: str, icon: str, action: str) -> QPushButton:
+                btn = self._small_button(text, icon)
+                btn.setParent(box)
+                btn.clicked.connect(lambda: self.folder_action_requested.emit(action, cid))
+                flow.addWidget(btn)
+                return btn
+
+            self.btn_open_folder = action_button(S.drawer_btn_open_folder, "folder", FOLDER_ACTION_OPEN)
+            self.btn_scan_folder = action_button(S.drawer_btn_scan, "scan", FOLDER_ACTION_SCAN)
+            self.btn_rename_folder = action_button(S.drawer_btn_rename, "edit", FOLDER_ACTION_RENAME)
+            self.btn_extract = action_button(S.drawer_btn_extract, "extract", FOLDER_ACTION_EXTRACT)
+            if course.folder_scanned_at:
+                self.btn_view_tree = action_button(S.drawer_btn_tree, "tree", FOLDER_ACTION_TREE)
+            self.body_layout.addWidget(box)
         facts: list[str] = []
         if course.archive_media_label.strip():
             facts.append(f"{S.drawer_media_label}：{course.archive_media_label.strip()}")
-        if course.local_volume_label.strip():
-            facts.append(f"{S.drawer_volume}：{course.local_volume_label.strip()}")
+        volume_bits = [b for b in (course.local_volume_label.strip(), course.local_volume_serial.strip()) if b]
+        if volume_bits:
+            text = course.local_volume_label.strip()
+            if course.local_volume_serial.strip():
+                serial = S.drawer_volume_serial.format(serial=course.local_volume_serial.strip())
+                text = f"{text}（{serial}）" if text else serial
+            facts.append(f"{S.drawer_volume}：{text}")
         if facts:
             self.body_layout.addWidget(self._value_label("    ".join(facts)))
 

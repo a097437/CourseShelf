@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QFileDialog,
     QFormLayout,
     QFrame,
     QGroupBox,
@@ -26,7 +27,9 @@ from PySide6.QtWidgets import (
 )
 
 from courseshelf import __version__
+from courseshelf.extractors import detect_extractors
 from courseshelf.i18n import S
+from courseshelf.naming import DEFAULT_FOLDER_TEMPLATE
 from courseshelf.models import ThemeMode, UpdateCheckResult
 from courseshelf.ui.theme import ThemeManager
 from courseshelf.updater import GITHUB_RELEASES_PAGE_URL, download_update_installer
@@ -100,6 +103,8 @@ class SettingsDialog(QDialog):
         *,
         auto_check_updates: bool = True,
         on_check_update_callback: Callable[[], None] | None = None,
+        folder_name_template: str = "",
+        extractor_path: str = "",
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -181,6 +186,30 @@ class SettingsDialog(QDialog):
 
         root.addWidget(update_group)
 
+        # 4. 本機資料夾工具
+        folder_group = QGroupBox(S.settings_folder_group, self)
+        folder_form = QFormLayout(folder_group)
+        folder_form.setContentsMargins(14, 14, 14, 14)
+        self.template_edit = QLineEdit(folder_name_template, folder_group)
+        self.template_edit.setPlaceholderText(DEFAULT_FOLDER_TEMPLATE)
+        folder_form.addRow(S.settings_template_label, self.template_edit)
+        tool_row = QHBoxLayout()
+        self.extractor_edit = QLineEdit(extractor_path, folder_group)
+        self.extractor_edit.setPlaceholderText(S.settings_extractor_auto)
+        self.extractor_edit.setClearButtonEnabled(True)
+        btn_browse = QPushButton(S.settings_extractor_browse, folder_group)
+        btn_browse.clicked.connect(self._browse_extractor)
+        tool_row.addWidget(self.extractor_edit, stretch=1)
+        tool_row.addWidget(btn_browse)
+        folder_form.addRow(S.settings_extractor_label, tool_row)
+        self.lbl_extractor = QLabel(folder_group)
+        self.lbl_extractor.setObjectName("SecondaryLabel")
+        self.lbl_extractor.setWordWrap(True)
+        folder_form.addRow("", self.lbl_extractor)
+        self.extractor_edit.editingFinished.connect(self._refresh_extractor_label)
+        self._refresh_extractor_label()
+        root.addWidget(folder_group)
+
         # 關閉按鈕
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
@@ -193,6 +222,28 @@ class SettingsDialog(QDialog):
     @property
     def auto_check_updates(self) -> bool:
         return self.chk_auto_update.isChecked()
+
+    @property
+    def folder_name_template(self) -> str:
+        text = self.template_edit.text().strip()
+        return "" if text == DEFAULT_FOLDER_TEMPLATE else text
+
+    @property
+    def extractor_path(self) -> str:
+        return self.extractor_edit.text().strip()
+
+    def _browse_extractor(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, S.settings_extractor_label, "", S.settings_extractor_filter)
+        if path:
+            self.extractor_edit.setText(str(Path(path)))
+            self._refresh_extractor_label()
+
+    def _refresh_extractor_label(self) -> None:
+        found = detect_extractors(custom_path=self.extractor_path)
+        if found:
+            self.lbl_extractor.setText(S.settings_extractor_found.format(name=found[0].display_name, path=found[0].exe))
+        else:
+            self.lbl_extractor.setText(S.settings_extractor_missing)
 
     def _open_data_folder(self) -> None:
         self._data_dir.mkdir(parents=True, exist_ok=True)

@@ -16,6 +16,8 @@ class BatchBar(QFrame):
     add_tags_requested = Signal()
     ownership_requested = Signal(str)
     delete_requested = Signal()
+    folder_scan_requested = Signal()
+    folder_rename_requested = Signal()
 
     def __init__(self, status_options: list[tuple[str, str]], parent=None) -> None:
         super().__init__(parent)
@@ -65,6 +67,16 @@ class BatchBar(QFrame):
         self.act_move_wishlist.triggered.connect(lambda: self.ownership_requested.emit(Ownership.WISHLIST.value))
         self.btn_move.setMenu(move_menu)
         lay.addWidget(self.btn_move)
+
+        self.btn_folder = QPushButton(S.batch_folder, self)
+        self.btn_folder.setProperty("hasMenu", True)
+        folder_menu = QMenu(self.btn_folder)
+        self.act_folder_scan = folder_menu.addAction(S.context_scan_folder)
+        self.act_folder_scan.triggered.connect(self.folder_scan_requested.emit)
+        self.act_folder_rename = folder_menu.addAction(S.action_rename_folders)
+        self.act_folder_rename.triggered.connect(self.folder_rename_requested.emit)
+        self.btn_folder.setMenu(folder_menu)
+        lay.addWidget(self.btn_folder)
 
         lay.addStretch(1)
 

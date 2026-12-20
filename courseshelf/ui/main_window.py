@@ -21,6 +21,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QButtonGroup,
     QComboBox,
     QFileDialog,
@@ -58,6 +59,7 @@ from courseshelf.models import (
     CopyListMode,
     Course,
     CourseInput,
+    DownloadStatus,
     Ownership,
     SortOrder,
     UpdateCheckResult,
@@ -74,10 +76,26 @@ from courseshelf.ui.course_delegate import (
     CourseItemDelegate,
 )
 from courseshelf.ui.detail_drawer import (
+    FOLDER_ACTION_EXTRACT,
+    FOLDER_ACTION_OPEN,
+    FOLDER_ACTION_RENAME,
+    FOLDER_ACTION_SCAN,
+    FOLDER_ACTION_TREE,
     DetailDrawer,
     open_course_url_safely,
     open_local_folder_safely,
 )
+from courseshelf.extractors import detect_extractors
+from courseshelf.ui.folder_tools import (
+    ExtractDialog,
+    FolderJob,
+    FolderScanWorker,
+    FolderTreeDialog,
+    RenameDialog,
+    ScanProgressWidget,
+    drive_offline_message,
+)
+from courseshelf.volumes import LocateStatus, describe_folder_volume, locate_folder
 from courseshelf.ui.course_form_dialog import (
     CourseFormDialog,
     download_status_options,
@@ -262,6 +280,9 @@ class MainWindow(QMainWindow):
         self._update_download_fn = update_download_fn
         self._installer_launch_fn = installer_launch_fn
         self._update_thread: _UpdateCheckThread | None = None
+        self._scan_worker: FolderScanWorker | None = None
+        self._scan_stats = {"ok": 0, "relocated": 0, "failed": 0}
+        self._scan_quiet = False
         self._latest_update_result: UpdateCheckResult | None = None
         self._settings: AppSettings = self.settings_store.load()
 
@@ -429,6 +450,25 @@ class MainWindow(QMainWindow):
         self.act_focus_search.setShortcut(QKeySequence("Ctrl+F"))
         self.act_focus_search.triggered.connect(self.focus_search_box)
         view_menu.addAction(self.act_focus_search)
+
+        # 工具選單
+        tools_menu = menubar.addMenu(S.menu_tools)
+        self.act_scan_all_folders = QAction(S.action_scan_all_folders, self)
+        self.act_scan_all_folders.triggered.connect(self.action_scan_all_folders)
+        tools_menu.addAction(self.act_scan_all_folders)
+        self.act_scan_checked_folders = QAction(S.action_scan_checked_folders, self)
+        self.act_scan_checked_folders.triggered.connect(self.action_scan_checked_folders)
+        tools_menu.addAction(self.act_scan_checked_folders)
+        self.act_relocate_folders = QAction(S.action_relocate_folders, self)
+        self.act_relocate_folders.triggered.connect(self.action_relocate_folders)
+        tools_menu.addAction(self.act_relocate_folders)
+        tools_menu.addSeparator()
+        self.act_rename_folders = QAction(S.action_rename_folders, self)
+        self.act_rename_folders.triggered.connect(lambda: self.action_rename_folders())
+        tools_menu.addAction(self.act_rename_folders)
+        self.act_extract_archives = QAction(S.action_extract_archives, self)
+        self.act_extract_archives.triggered.connect(self._action_extract_selected)
+        tools_menu.addAction(self.act_extract_archives)
 
         # 說明選單
         help_menu = menubar.addMenu(S.menu_help)
@@ -599,6 +639,8 @@ class MainWindow(QMainWindow):
         self.batch_bar.add_tags_requested.connect(lambda: self.action_batch_add_tags())
         self.batch_bar.ownership_requested.connect(self.action_batch_set_ownership)
         self.batch_bar.delete_requested.connect(lambda: self.action_batch_delete())
+        self.batch_bar.folder_scan_requested.connect(self.action_scan_checked_folders)
+        self.batch_bar.folder_rename_requested.connect(lambda: self.action_rename_folders())
         self.lbl_checked_count = self.batch_bar.lbl_count
         self.btn_clear_checked = self.batch_bar.btn_clear
         root_layout.addWidget(self.batch_bar)
@@ -658,6 +700,7 @@ class MainWindow(QMainWindow):
 
         self.drawer = DetailDrawer(self.image_store, self.theme_manager.colors, self.splitter)
         self.drawer.edit_requested.connect(self._on_drawer_edit)
+        self.drawer.folder_action_requested.connect(self._on_folder_action)
         self.drawer.delete_requested.connect(self._on_drawer_delete)
         self.drawer.collapse_requested.connect(lambda: self.set_drawer_visible(False))
         self.drawer.status_message.connect(lambda msg: self.statusBar().showMessage(msg, 2500))
@@ -674,6 +717,9 @@ class MainWindow(QMainWindow):
         self._apply_toolbar_icons(self.theme_manager.colors)
 
         # 狀態列
+        self.scan_progress = ScanProgressWidget(self)
+        self.scan_progress.cancel_requested.connect(self.cancel_folder_scan)
+        self.statusBar().addPermanentWidget(self.scan_progress)
         self.status_count_label = QLabel("", self)
         self.statusBar().addPermanentWidget(self.status_count_label)
 
@@ -1003,7 +1049,7 @@ class MainWindow(QMainWindow):
         if action == ACTION_OPEN_URL:
             open_course_url_safely(self, course.url)
         elif action == ACTION_OPEN_FOLDER:
-            open_local_folder_safely(self, course.local_folder)
+            self.open_course_folder(course)
         elif action == ACTION_COPY_CODE:
             cb = QGuiApplication.clipboard()
             if cb is not None:
@@ -1090,6 +1136,8 @@ class MainWindow(QMainWindow):
         def _do_insert() -> Course:
             created = self.db.add_course(dlg.result_input)  # type: ignore[arg-type]
             self.refresh_all(preserve_course_id=created.id)
+            if created.local_folder.strip():
+                self.start_folder_scan([created], quiet=True)
             self.statusBar().showMessage(S.status_added.format(title=created.title), 4000)
             return created
 
@@ -1132,6 +1180,8 @@ class MainWindow(QMainWindow):
                 self.drawer.invalidate_cover(updated.image_filename)
             self.refresh_all(preserve_course_id=updated.id)
             self.statusBar().showMessage(S.status_updated.format(title=updated.title), 4000)
+            if updated.local_folder.strip() and updated.local_folder != fresh.local_folder:
+                self.start_folder_scan([updated], quiet=True)
             return updated
 
         return run_safely(self, self.paths.log_path, _do_update)
@@ -1312,6 +1362,211 @@ class MainWindow(QMainWindow):
         self.toolbar_act_copy_cloud.setText(cloud_text)
         self.act_copy_url_list.setText(url_text + "(&C)")
         self.act_copy_cloud_list.setText(cloud_text + "(&B)")
+
+    # ------------------------------------------------------------------
+    # 本機資料夾：開啟、掃描、找回位置、改名、解壓、目錄樹
+    # ------------------------------------------------------------------
+    def resolve_course_folder(self, course: Course, *, warn: bool = True) -> str:
+        """回傳課程資料夾目前的路徑；磁碟代號變了會自動更新記錄。找不到時提醒並回傳空字串。"""
+        folder = course.local_folder.strip()
+        if not folder:
+            return ""
+        found = locate_folder(
+            folder,
+            course.local_volume_serial,
+            course.local_relative_path,
+            volume_label=course.local_volume_label,
+        )
+        if found.status == LocateStatus.OK:
+            return found.path
+        if found.status == LocateStatus.RELOCATED:
+            self.db.set_folder_location(int(course.id), found.path, volume_label=found.volume_label)
+            self.refresh_courses()
+            self.statusBar().showMessage(S.scan_relocated_one.format(path=found.path), 5000)
+            return found.path
+        if warn:
+            if found.status == LocateStatus.DRIVE_OFFLINE:
+                QMessageBox.information(
+                    self,
+                    S.folder_drive_offline_title,
+                    drive_offline_message(folder, found.volume_label or course.archive_media_label),
+                )
+            else:
+                QMessageBox.warning(
+                    self, S.detail_folder_missing_title, S.detail_folder_missing_msg.format(path=folder)
+                )
+        return ""
+
+    def open_course_folder(self, course: Course) -> bool:
+        path = self.resolve_course_folder(course)
+        return bool(path) and open_local_folder_safely(self, path)
+
+    def _on_folder_action(self, action: str, course_id: int) -> None:
+        course = self.db.get_course(course_id)
+        if course is None:
+            return
+        if action == FOLDER_ACTION_OPEN:
+            self.open_course_folder(course)
+        elif action == FOLDER_ACTION_SCAN:
+            self.start_folder_scan([course])
+        elif action == FOLDER_ACTION_RENAME:
+            self.action_rename_folders([course])
+        elif action == FOLDER_ACTION_EXTRACT:
+            self.action_extract_course(course)
+        elif action == FOLDER_ACTION_TREE:
+            FolderTreeDialog(course, self.db.get_folder_snapshot(course_id), self).exec()
+
+    def _courses_with_folders(self, ids: list[int] | None = None) -> list[Course]:
+        if ids is None:
+            courses = self.db.list_courses()
+        else:
+            courses = [c for c in (self.db.get_course(i) for i in ids) if c is not None]
+        return [c for c in courses if c.local_folder.strip()]
+
+    def action_scan_all_folders(self) -> None:
+        self.start_folder_scan(self._courses_with_folders())
+
+    def action_scan_checked_folders(self) -> None:
+        ids = self._checked_id_list()
+        if not ids:
+            selected = self.get_selected_course()
+            ids = [int(selected.id)] if selected is not None else []
+        self.start_folder_scan(self._courses_with_folders(ids))
+
+    def action_relocate_folders(self) -> None:
+        self.start_folder_scan(self._courses_with_folders(), locate_only=True)
+
+    def start_folder_scan(self, courses: list[Course], *, quiet: bool = False, locate_only: bool = False) -> bool:
+        """在背景執行緒掃描資料夾；結果回到主執行緒寫入資料庫。"""
+        if self._scan_worker is not None and self._scan_worker.isRunning():
+            if not quiet:
+                self.statusBar().showMessage(S.scan_busy, 4000)
+            return False
+        jobs = [FolderJob.from_course(c) for c in courses if c.local_folder.strip()]
+        if not jobs:
+            if not quiet:
+                self.statusBar().showMessage(S.scan_none, 4000)
+            return False
+        self._scan_stats = {"ok": 0, "relocated": 0, "failed": 0}
+        self._scan_quiet = quiet
+        worker = FolderScanWorker(jobs, locate_only=locate_only, parent=self)
+        worker.progress.connect(self.scan_progress.set_progress)
+        worker.relocated.connect(self._on_scan_relocated)
+        worker.scanned.connect(self._on_folder_scanned)
+        worker.failed.connect(self._on_scan_failed)
+        worker.finished.connect(self._on_scan_finished)
+        self._scan_worker = worker
+        if len(jobs) > 1 or not quiet:
+            self.scan_progress.set_progress(0, len(jobs), jobs[0].title)
+            self.scan_progress.show()
+        worker.start()
+        return True
+
+    def cancel_folder_scan(self) -> None:
+        if self._scan_worker is not None:
+            self._scan_worker.cancel()
+
+    def _on_scan_relocated(self, course_id: int, new_path: str, label: str) -> None:
+        self.db.set_folder_location(course_id, new_path, volume_label=label)
+        self._scan_stats["relocated"] += 1
+
+    def _on_folder_scanned(self, course_id: int, path: str, result, volume) -> None:
+        if self.db.get_course(course_id) is None:
+            return  # 掃描期間被刪除
+        if result is not None:
+            self.db.save_folder_scan(course_id, result)
+        if volume is not None:
+            serial, label, rel = volume
+            self.db.set_folder_location(course_id, path, volume_serial=serial, volume_label=label, relative_path=rel)
+        self._scan_stats["ok"] += 1
+
+    def _on_scan_failed(self, course_id: int, status: str, label: str) -> None:
+        self._scan_stats["failed"] += 1
+
+    def _on_scan_finished(self) -> None:
+        worker = self._scan_worker
+        self._scan_worker = None
+        self.scan_progress.hide()
+        if worker is not None:
+            worker.deleteLater()
+        self.refresh_courses()
+        self.refresh_sidebar()
+        if worker is not None and worker.cancelled:
+            self.statusBar().showMessage(S.scan_cancelled, 4000)
+        elif not self._scan_quiet or self._scan_stats["failed"]:
+            self.statusBar().showMessage(S.scan_done.format(**self._scan_stats), 6000)
+
+    def wait_for_folder_scan(self, timeout_ms: int = 10000) -> None:
+        """等目前的掃描做完並處理結果（測試用）。"""
+        worker = self._scan_worker
+        if worker is None:
+            return
+        worker.wait(timeout_ms)
+        QApplication.processEvents()
+        QApplication.processEvents()
+
+    def action_rename_folders(self, courses: list[Course] | None = None) -> int:
+        if courses is None:
+            ids = self._checked_id_list()
+            if not ids:
+                selected = self.get_selected_course()
+                ids = [int(selected.id)] if selected is not None else []
+            courses = self._courses_with_folders(ids)
+        courses = [c for c in courses if c.local_folder.strip()]
+        if not courses:
+            self.statusBar().showMessage(S.scan_none, 4000)
+            return 0
+        # 先找回換了代號的資料夾，預覽才準
+        resolved: list[Course] = []
+        for c in courses:
+            path = self.resolve_course_folder(c, warn=len(courses) == 1)
+            if path and path != c.local_folder:
+                c = self.db.get_course(int(c.id)) or c
+            resolved.append(c)
+        dlg = RenameDialog(resolved, self._settings.folder_name_template, self)
+        if dlg.exec() != RenameDialog.DialogCode.Accepted:
+            return 0
+        self._settings.folder_name_template = dlg.template
+        for course_id, new_path in dlg.renamed:
+            vol = describe_folder_volume(new_path)
+            if vol is not None:
+                serial, label, rel = vol
+                self.db.set_folder_location(course_id, new_path, volume_serial=serial, volume_label=label, relative_path=rel)
+            else:
+                self.db.set_folder_location(course_id, new_path)
+        self.refresh_courses()
+        if dlg.renamed:
+            self.statusBar().showMessage(S.rename_done.format(count=len(dlg.renamed)), 5000)
+            renamed_ids = {cid for cid, _ in dlg.renamed}
+            self.start_folder_scan([c for c in (self.db.get_course(i) for i in renamed_ids) if c], quiet=True)
+        return len(dlg.renamed)
+
+    def _action_extract_selected(self) -> None:
+        course = self.get_selected_course()
+        if course is not None:
+            self.action_extract_course(course)
+
+    def action_extract_course(self, course: Course) -> ExtractDialog | None:
+        folder = self.resolve_course_folder(course)
+        if not folder:
+            return None
+        course = self.db.get_course(int(course.id)) or course
+        extractors = detect_extractors(custom_path=self._settings.extractor_path)
+        dlg = ExtractDialog(course, folder, extractors, trash_after=self._settings.extract_trash_archives, parent=self)
+        dlg.exec()
+        self._after_extract(course, dlg)
+        return dlg
+
+    def _after_extract(self, course: Course, dlg: ExtractDialog) -> None:
+        self._settings.extract_trash_archives = dlg.chk_trash.isChecked()
+        if not dlg.ran:
+            return
+        if dlg.advance_status_requested:
+            self.db.batch_update([int(course.id)], download_status=DownloadStatus.PENDING_UPLOAD.value)
+            self.refresh_sidebar()
+        fresh = self.db.get_course(int(course.id))
+        if fresh is not None:
+            self.start_folder_scan([fresh], quiet=True)
 
     def _checked_id_list(self) -> list[int]:
         return sorted(self.course_model.checked_ids)
@@ -1534,11 +1789,15 @@ class MainWindow(QMainWindow):
             self.theme_manager,
             auto_check_updates=self._settings.auto_check_updates,
             on_check_update_callback=lambda: self.start_update_check(manual=True),
+            folder_name_template=self._settings.folder_name_template,
+            extractor_path=self._settings.extractor_path,
             parent=self,
         )
         dlg.exec()
         self._settings.theme_mode = self.theme_manager.mode.value
         self._settings.auto_check_updates = dlg.auto_check_updates
+        self._settings.folder_name_template = dlg.folder_name_template
+        self._settings.extractor_path = dlg.extractor_path
         self._save_current_state()
 
     def start_update_check(self, *, manual: bool = True) -> None:
@@ -1691,6 +1950,19 @@ class MainWindow(QMainWindow):
 
         act_open_folder = menu.addAction(S.context_open_local_folder)
         act_open_folder.setEnabled(bool(course.local_folder.strip()))
+        folder_actions: dict[QAction, str] = {}
+        if course.local_folder.strip():
+            folder_menu = menu.addMenu(S.context_folder_menu)
+            for text, key in (
+                (S.context_scan_folder, FOLDER_ACTION_SCAN),
+                (S.action_rename_folders, FOLDER_ACTION_RENAME),
+                (S.action_extract_archives, FOLDER_ACTION_EXTRACT),
+                (S.action_view_tree, FOLDER_ACTION_TREE),
+            ):
+                a = folder_menu.addAction(text)
+                if key == FOLDER_ACTION_TREE:
+                    a.setEnabled(bool(course.folder_scanned_at))
+                folder_actions[a] = key
 
         act_copy_passcode = None
         if course.cloud_passcode.strip():
@@ -1738,7 +2010,9 @@ class MainWindow(QMainWindow):
         elif chosen == act_open_cloud:
             open_course_url_safely(self, course.cloud_url)
         elif chosen == act_open_folder:
-            open_local_folder_safely(self, course.local_folder)
+            self.open_course_folder(course)
+        elif chosen in folder_actions:
+            self._on_folder_action(folder_actions[chosen], int(course.id))
         elif act_copy_passcode is not None and chosen == act_copy_passcode:
             cb = QGuiApplication.clipboard()
             if cb is not None:
@@ -1871,6 +2145,9 @@ class MainWindow(QMainWindow):
             pass
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self._scan_worker is not None and self._scan_worker.isRunning():
+            self._scan_worker.cancel()
+            self._scan_worker.wait(3000)
         if self._update_thread is not None and self._update_thread.isRunning():
             try:
                 self._update_thread.check_finished.disconnect()

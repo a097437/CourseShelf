@@ -83,6 +83,27 @@ def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None
         body.lineTo(p(0.7, 0.86))
         body.lineTo(p(0.76, 0.26))
         painter.drawPath(body)
+    elif name == "scan":  # 放大鏡
+        painter.drawEllipse(QRectF(p(0.16, 0.16), p(0.64, 0.64)))
+        painter.drawLine(p(0.6, 0.6), p(0.84, 0.84))
+    elif name == "extract":  # 盒子＋向下箭頭
+        box = QPainterPath(p(0.14, 0.5))
+        box.lineTo(p(0.14, 0.84))
+        box.lineTo(p(0.86, 0.84))
+        box.lineTo(p(0.86, 0.5))
+        painter.drawPath(box)
+        painter.drawLine(p(0.5, 0.14), p(0.5, 0.64))
+        head = QPainterPath(p(0.32, 0.46))
+        head.lineTo(p(0.5, 0.64))
+        head.lineTo(p(0.68, 0.46))
+        painter.drawPath(head)
+    elif name == "tree":  # 樹狀清單
+        painter.drawLine(p(0.22, 0.18), p(0.22, 0.74))
+        painter.drawLine(p(0.22, 0.46), p(0.44, 0.46))
+        painter.drawLine(p(0.22, 0.74), p(0.44, 0.74))
+        painter.drawLine(p(0.12, 0.18), p(0.6, 0.18))
+        painter.drawLine(p(0.56, 0.46), p(0.88, 0.46))
+        painter.drawLine(p(0.56, 0.74), p(0.88, 0.74))
     painter.restore()
 
 

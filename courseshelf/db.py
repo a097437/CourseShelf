@@ -536,6 +536,15 @@ class CourseDatabase:
         tags = normalize_tag_list(data.tags)
         # 換了本機資料夾時，舊的掃描結果與目錄樹快照已不適用
         folder_changed = fields["local_folder"] != existing.local_folder
+        if folder_changed:
+            # 換了資料夾：舊的硬碟序號／相對路徑已不適用（除非這次一併提供）
+            for key, value in (
+                ("local_volume_serial", data.local_volume_serial),
+                ("local_volume_label", data.local_volume_label),
+                ("local_relative_path", data.local_relative_path),
+            ):
+                if value is None:
+                    fields[key] = ""
         fields["updated_at"] = utc_now_iso()
 
         assignments = ", ".join(f"{name} = ?" for name in fields)
@@ -631,6 +640,30 @@ class CourseDatabase:
                 """,
                 (course_id, result.tree_text, scanned_at),
             )
+
+    def set_folder_location(
+        self,
+        course_id: int,
+        local_folder: str,
+        *,
+        volume_serial: str | None = None,
+        volume_label: str | None = None,
+        relative_path: str | None = None,
+    ) -> None:
+        """更新本機資料夾位置但保留掃描結果（磁碟代號變了、資料夾改名時用）。None 代表不變。"""
+        sets = ["local_folder = ?", "updated_at = ?"]
+        params: list = [local_folder.strip(), utc_now_iso()]
+        for column, value in (
+            ("local_volume_serial", volume_serial),
+            ("local_volume_label", volume_label),
+            ("local_relative_path", relative_path),
+        ):
+            if value is not None:
+                sets.append(f"{column} = ?")
+                params.append(value.strip().upper() if column == "local_volume_serial" else value.strip())
+        params.append(course_id)
+        with self._conn:
+            self._conn.execute(f"UPDATE courses SET {', '.join(sets)} WHERE id = ?", params)
 
     def get_folder_snapshot(self, course_id: int) -> str:
         row = self._conn.execute(
