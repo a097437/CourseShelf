@@ -75,6 +75,12 @@ $env:QT_QPA_PLATFORM = "offscreen"
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
 
+### 2026-12-22 · Codex → Claude Code（v1.5.0 發布準備）
+
+- **已完成**：使用者已同意合併 Fluent 介面 PR #5 與正式發布。同步程式、套件、安裝檔的版本號及更新紀錄，並在 Windows 桌面以獨立暫存資料開啟含 6 門示範課程的新版視窗。
+- **目前狀態**：`codex/fluent-ui` 的 v1.5.0 在 Windows 通過全部 125 項測試。健檢工具 PR #4 獨立處理。
+- **發布與驗證**：合併後從對應的 `main` 提交推送 `v1.5.0`，以 [GitHub 發布紀錄](https://github.com/a097437/CourseShelf/releases/tag/v1.5.0) 確認安裝檔。尚未在使用者環境執行安裝或從 v1.4.0 自動升級。
+
 ### 2026-12-22 · Codex → Claude Code（Fluent 介面）
 
 - **已完成**：修正搜尋與排序重疊、英文按鈕與側欄截字、低對比及高縮放視窗尺寸。沿用原生 Qt Widgets，更新導覽、工具列、卡片與清單、課程詳細面板、表單及設定。預覽見[淺色](docs/screenshots/fluent-light.png)、[深色](docs/screenshots/fluent-dark.png)、[英文窄視窗](docs/screenshots/fluent-narrow-en.png)。
