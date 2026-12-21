@@ -305,7 +305,8 @@ class UploadManager(QObject):
         self.job_finished.emit(job)
         self.queue_changed.emit()
         self._stopping = False
-        QTimer.singleShot(0, self._start_next)
+        # 指定 self 為綁定物件：佇列物件被刪除時 Qt 會自動取消這次排程（PySide6 6.9 不會自動判斷）。
+        QTimer.singleShot(0, self, self._start_next)
 
 
 # ----------------------------------------------------------------------
@@ -518,7 +519,7 @@ class UploadPlanDialog(QDialog):
         if cb is not None and text:
             cb.setText(text)
             self.btn_copy.setText(S.drawer_copied)
-            QTimer.singleShot(1300, lambda: self.btn_copy.setText(S.upload_btn_copy_command))
+            QTimer.singleShot(1300, self.btn_copy, lambda: self.btn_copy.setText(S.upload_btn_copy_command))
         return text
 
     def build_jobs(self) -> list[UploadJob]:

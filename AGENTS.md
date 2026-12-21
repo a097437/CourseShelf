@@ -12,7 +12,8 @@
 
 課程收藏簿（CourseShelf）：管理線上課程收藏的 Windows 10/11 原生桌面程式。
 
-- Python 3.11+（本機開發用 3.15，GitHub Actions 打包用 3.12），PySide6（Qt Widgets），SQLite，Pillow。
+- Python 3.11～3.13（本機開發用 3.13，GitHub Actions 打包用 3.12），PySide6 6.9.3（Qt Widgets），FluentQt 1.13.5，SQLite，Pillow。
+- 介面正在改用 FluentQt 元件（分支 `feat/fluentqt-migration`，進度見交接紀錄）。
 - 進入點：`python -m courseshelf`（`courseshelf/__main__.py`）。
 - 目前版本：見 `courseshelf/__init__.py` 的 `__version__`。版本號同時寫在 `pyproject.toml` 與 `installer/CourseShelf.iss`，三處要一起改。
 
@@ -47,6 +48,15 @@
 7. **不可覆寫使用者的系統剪貼簿**。測試若一定要用，先存起來、結束後還原；截圖腳本不可呼叫會寫入剪貼簿的功能。
 8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。
 
+## FluentQt 與 PySide6 6.9 注意事項
+
+- **版本綁定**：FluentQt 1.13.5 要求 `PySide6-Essentials==6.9.3`、`shiboken6==6.9.3`，只支援 Python 3.11～3.13。升級 FluentQt 時，`pyproject.toml` 與 `requirements.txt` 的版本要一起改。
+- **介面技能**：FluentQt 相關工作以 `build-fluentqt-gui` 技能為準。`pyside6-fluent-ui` 是用樣式表（QSS）調出 Fluent 外觀，只當參考，不要用 QSS 覆蓋 FluentQt 元件。
+- **計時器一律指定綁定物件**：寫成 `QTimer.singleShot(毫秒, self, 函式)`。PySide6 6.9 不會在物件刪除後自動取消排程，觸發時會出現 `RuntimeError`。
+- **不要對 Qt 內部建立的選單呼叫 `QAction.menu()`**（例如選單列的「更多」按鈕）。PySide6 6.9 在暫時物件被回收時，會連帶刪掉真正的選單。
+- **離屏模式的中文會變方框**：FluentQt 自帶的字型不含中文，桌面版靠 Windows 補字。測試與健檢截圖用的離屏模式沒有補字，判斷畫面時要用真正的 Windows 視窗。
+- **打包**：`_fluentqt.pyd` 直接連結 Qt6Qml、Qt6Quick 等 DLL（FluentQt 選用的 QML 橋接功能，不是網頁元件，本程式不使用）。`CourseShelf.spec` 裡的執行期掛鉤 `packaging/pyi_rth_fluentqt_dlls.py` 和 `collect_data_files("fluentqt")` 缺一不可，少了任一項，打包後的程式都無法啟動。
+
 ## 測試
 
 ```powershell
@@ -74,6 +84,17 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-22 · Claude Code → Codex（FluentQt 遷移・階段 0）
+
+- **已完成**：使用者同意把介面全部換成 FluentQt，分 0～5 階段進行。
+  - 安裝 Python 3.13.17 並用它重建 `.venv`。舊的 3.15 環境改名為 `.venv-py315` 保留，已加入 `.gitignore`。
+  - 相依套件改為 FluentQt 1.13.5 與 PySide6-Essentials 6.9.3，`requirements.txt`、`pyproject.toml`、README、CONTRIBUTING 與第三方授權已同步更新。
+  - 修正 PySide6 6.9 下的兩個問題：所有 `QTimer.singleShot` 改為指定綁定物件；英文介面測試不再呼叫 `act.menu()`（拿掉前後收集到的介面文字完全相同）。
+  - 打包設定加入 FluentQt 需要的掛鉤與資料檔。最小測試程式打包後能載入 FluentQt 並切換深淺色，課程收藏簿本身打包後也能正常啟動。
+- **目前狀態**：分支 `feat/fluentqt-migration`。125 個測試在新環境（3.13／6.9.3）和舊環境（3.15／6.12.1）都通過。程式介面還沒用到 FluentQt，版本仍為 v1.5.1，尚未推送。
+- **已知問題**：FluentQt 只替自己的元件換色，一般 Qt 視窗的背景仍跟 Windows 系統色，淺色主題會出現深色背景。階段 2 要處理。
+- **下一步**：階段 1。依 `build-fluentqt-gui` 技能的 art-direction 規定，用同一批 501 門示範課程做三款完整視窗概念圖，交給使用者選一款。選定後才進入階段 2：啟動時初始化 FluentQt、主題接上現有設定並加入高對比、一般 Qt 元件的配色。
 
 ### 2026-12-22 · Claude Code → Codex（PR #4 健檢工具合併）
 

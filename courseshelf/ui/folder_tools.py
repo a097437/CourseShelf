@@ -640,7 +640,7 @@ class ExtractDialog(QDialog):
             return
         else:
             self.failed.append(archive)
-        QTimer.singleShot(0, self._run_next)
+        QTimer.singleShot(0, self, self._run_next)
 
     def _finish(self, *, message: str = "") -> None:
         for w in (self.btn_start, self.btn_close, self.password_edit, self.tool_combo, self.file_list, self.chk_recursive):

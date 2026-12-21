@@ -108,10 +108,10 @@ def _visible_texts(root: QWidget, skip: tuple[QWidget, ...] = ()) -> list[str]:
         elif isinstance(w, QTreeWidget):
             header = w.headerItem()
             texts.extend(header.text(c) for c in range(header.columnCount()))
-        for act in w.actions():
-            texts.append(act.text())
-            if act.menu() is not None:
-                texts.extend(a.text() for a in act.menu().actions())
+        # 選單本身也是子元件，上面的迴圈已逐一讀到它們的項目，不必再呼叫 act.menu()。
+        # PySide6 6.9 對 Qt 內部建立的選單（例如選單列的「更多」按鈕）呼叫 menu() 後，
+        # 暫時物件被回收時會連帶刪掉真正的選單。
+        texts.extend(act.text() for act in w.actions())
     return [t for t in texts if t and CJK.search(WIN_PATH.sub("", t))]
 
 

@@ -347,7 +347,7 @@ class MainWindow(QMainWindow):
         self.course_view.setFocus()
 
         if enable_startup_update_check and self._settings.auto_check_updates:
-            QTimer.singleShot(800, lambda: self.start_update_check(manual=False))
+            QTimer.singleShot(800, self, lambda: self.start_update_check(manual=False))
 
     def _handle_version_transition_safety_backup(self) -> None:
         """若偵測到程式版本與上次執行不同（已完成升級），自動建立一份資料與圖片快照備份。"""
@@ -977,7 +977,7 @@ class MainWindow(QMainWindow):
         combo.updateGeometry()
         combo.setVisible(bool(channels))
         if current is not None and idx < 0:
-            QTimer.singleShot(0, self.refresh_courses)
+            QTimer.singleShot(0, self, self.refresh_courses)
 
     @staticmethod
     def _today() -> date:

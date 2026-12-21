@@ -10,7 +10,7 @@
 
 ## 功能特色
 
-- **純原生 Windows 桌面體驗**：採用 Python 3.11+ 與 PySide6（Qt 6 Widgets）打造，完全不使用 WebView 或網頁包裝技術，啟動快、記憶體佔用低。
+- **純原生 Windows 桌面體驗**：採用 Python 3.11～3.13 與 PySide6（Qt 6 Widgets）打造，完全不使用 WebView 或網頁包裝技術，啟動快、記憶體佔用低。
 - **智慧雙模式網頁自動辨識與截圖**：
   - 貼上課程網址後，於背景自動擷取網頁標題、繪師／講師名稱與官方高清封面圖（支援 OpenGraph、JSON-LD、`__NEXT_DATA__` 與 Coloso 網址結構推測）。
   - 若網站無法取得封面圖，或手動點選「擷取網頁截圖」，會自動透過 Windows 內建 Microsoft Edge（或 Chrome）無頭模式拍攝 `1280×720` 真實網頁畫面截圖作為封面。
@@ -82,7 +82,7 @@
 
 ## 從原始碼執行（Windows）
 
-需安裝 **Python 3.11** 或以上版本：
+需安裝 **Python 3.11～3.13**（介面元件庫 FluentQt 目前不支援 3.14 以上）：
 
 ```powershell
 # 1. 取得原始碼
@@ -172,4 +172,4 @@ pytest
 ## 授權條款
 
 - 本專案原始碼採用 [MIT License](LICENSE) 授權釋出。
-- 第三方相依套件（PySide6 LGPL-3.0、Pillow、platformdirs）授權資訊請見 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。
+- 第三方相依套件（PySide6 LGPL-3.0、FluentQt、Pillow、platformdirs）授權資訊請見 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。

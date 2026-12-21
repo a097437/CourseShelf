@@ -4,7 +4,7 @@
 
 ## 開發環境建置
 
-1. 準備 **Python 3.11** 或更新版本。
+1. 準備 **Python 3.11～3.13**（介面元件庫 FluentQt 目前不支援 3.14 以上）。
 2. 複製專案並建立虛擬環境：
    ```bash
    git clone https://github.com/a097437/CourseShelf.git

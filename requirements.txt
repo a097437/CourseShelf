@@ -1,3 +1,5 @@
-PySide6>=6.6.0
+# FluentQt 的 PySide6 繫結必須搭配完全相同版本的 PySide6 與 Shiboken6。
+FluentQt==1.13.5
+PySide6-Essentials==6.9.3
 Pillow>=10.2.0
 platformdirs>=4.2.0

@@ -374,7 +374,7 @@ class SettingsDialog(QDialog):
         # --ask-password=false：設定檔有加密時直接失敗，不會卡著等輸入
         proc.start(program, [*prefix, "listremotes", "--ask-password=false"])
         proc.closeWriteChannel()
-        QTimer.singleShot(15000, lambda: proc.kill() if self._rclone_probe is proc else None)
+        QTimer.singleShot(15000, proc, lambda: proc.kill() if self._rclone_probe is proc else None)
 
     def _on_rclone_probe_error(self, proc: QProcess, error: QProcess.ProcessError) -> None:
         if error == QProcess.ProcessError.FailedToStart and self._rclone_probe is proc:

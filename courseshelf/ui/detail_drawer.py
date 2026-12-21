@@ -433,13 +433,8 @@ class DetailDrawer(QFrame):
         button.setText(S.drawer_copied)
         self.status_message.emit(S.status_copied_text)
 
-        def _restore() -> None:
-            try:
-                button.setText(original)
-            except RuntimeError:  # 面板已換成別門課，按鈕已刪除
-                pass
-
-        QTimer.singleShot(1300, _restore)
+        # 以按鈕為綁定物件：面板換成別門課、按鈕被刪除時，排程會自動取消。
+        QTimer.singleShot(1300, button, lambda: button.setText(original))
 
     def _link_row(
         self,

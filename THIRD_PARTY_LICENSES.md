@@ -35,7 +35,20 @@
 
 ---
 
-## 4. Python 標準函式庫（sqlite3 等）
+## 4. FluentQt（Fluent-Qt）
+
+- **專案網址**：https://calvinhxx.github.io/Fluent-Qt/ / https://github.com/calvinhxx/Fluent-Qt
+- **授權條款**：MIT License
+- **版權聲明**：Copyright (c) 2026 calvinhxx
+- **完整條款全文**：https://github.com/calvinhxx/Fluent-Qt/blob/main/LICENSE
+- **內含素材**：
+  - 介面字型為 Inter 4.1 的改名衍生版本，採用 SIL Open Font License 1.1。
+  - 圖示為 Microsoft Fluent UI System Icons 的改名衍生版本，採用 MIT License。
+  - 詳見套件內附的 `THIRD_PARTY_NOTICES.md`。
+
+---
+
+## 5. Python 標準函式庫（sqlite3 等）
 
 - **專案網址**：https://www.python.org/
 - **授權條款**：Python Software Foundation License Version 2（`PSF-2.0`）

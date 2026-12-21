@@ -10,7 +10,7 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 
 ## Features
 
-- **100% Native Windows Desktop UI**: Built with Python 3.11+ and PySide6 (Qt 6 Widgets)—zero WebView or Electron overhead.
+- **100% Native Windows Desktop UI**: Built with Python 3.11–3.13 and PySide6 (Qt 6 Widgets)—zero WebView or Electron overhead.
 - **Smart Dual-Mode URL Auto-Fetch & Webpage Screenshot**:
   - Paste a course URL to automatically fetch the page title, artist/instructor name, and official cover image (`og:image`, JSON-LD, `__NEXT_DATA__`, and Coloso URL slug inference) in the background.
   - Falls back automatically to taking a real `1280×720` webpage screenshot via Windows' built-in headless Microsoft Edge (or Chrome) if no cover image is available, or on demand via the **Capture Webpage Screenshot** button.
@@ -74,7 +74,7 @@ A ready-to-use [`sample/sample-backup.zip`](sample/sample-backup.zip) containing
 
 ## Run from Source (Windows)
 
-Requires **Python 3.11+**:
+Requires **Python 3.11–3.13** (the FluentQt UI library doesn't support 3.14 or later yet):
 
 ```powershell
 git clone https://github.com/a097437/CourseShelf.git
@@ -137,4 +137,4 @@ All UI text strings are centralized in [`courseshelf/i18n.py`](courseshelf/i18n.
 ## License
 
 - Source code is licensed under the [MIT License](LICENSE).
-- Third-party library licenses (PySide6 under LGPL-3.0, Pillow, platformdirs) are documented in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+- Third-party library licenses (PySide6 under LGPL-3.0, FluentQt, Pillow, platformdirs) are documented in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

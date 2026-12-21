@@ -644,13 +644,13 @@ class CourseFormDialog(QDialog):
                 self.url_edit.setText(initial_url)
                 if self._auto_fetch_enabled and looks_like_url(initial_url):
                     self._auto_fetch_timer.stop()
-                    QTimer.singleShot(0, lambda: self.start_web_fetch(force_screenshot=False))
+                    QTimer.singleShot(0, self, lambda: self.start_web_fetch(force_screenshot=False))
             if initial_cloud_text:
                 self.cloud_url_edit.setText(initial_cloud_text)
             if initial_image_bytes is not None:
                 self.image_picker.load_from_bytes(initial_image_bytes, hint_name="clipboard.png")
                 if self._auto_fetch_enabled and not initial_url:
-                    QTimer.singleShot(0, self.start_image_ocr)
+                    QTimer.singleShot(0, self, self.start_image_ocr)
 
         self._sync_placeholder_preview()
         if not self.title_edit.text().strip():
