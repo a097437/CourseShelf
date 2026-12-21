@@ -75,6 +75,12 @@ $env:QT_QPA_PLATFORM = "offscreen"
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
 
+### 2026-12-22 · Codex → Claude Code（v1.5.1 發布修正）
+
+- **已完成**：PR #5 已合併。`v1.5.0` 的 [Windows 建置](https://github.com/a097437/CourseShelf/actions/runs/50889789556) 在 3 項版面測試失敗後停止，未發布。雲端桌面將 1650 像素的視窗限制在 1028 像素。現於 `tests/conftest.py` 預設啟用離屏模式，保留所有測試和斷言。
+- **目前狀態**：`codex/fluent-ci-offscreen` 沿用 PR #5 的介面，版本更新為 v1.5.1。原標籤保留，不重新推送。PR #4 的工具仍獨立處理。
+- **驗證方式**：先在分支執行 Windows 工作流程，再以 [v1.5.1 發布頁](https://github.com/a097437/CourseShelf/releases/tag/v1.5.1) 確認正式安裝檔。尚未執行實機覆蓋安裝或跨螢幕測試。
+
 ### 2026-12-22 · Codex → Claude Code（v1.5.0 發布準備）
 
 - **已完成**：使用者已同意合併 Fluent 介面 PR #5 與正式發布。同步程式、套件、安裝檔的版本號及更新紀錄，並在 Windows 桌面以獨立暫存資料開啟含 6 門示範課程的新版視窗。
