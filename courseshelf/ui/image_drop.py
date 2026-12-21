@@ -206,13 +206,19 @@ class ImagePickerWidget(QWidget):
         self.btn_ocr.clicked.connect(self.ocr_requested.emit)
         self.btn_remove.clicked.connect(self.clear_image)
 
+        # 兩排按鈕：英文標籤較長，擠在同一排會把編輯視窗撐出橫向捲軸
         btn_row.addWidget(self.btn_choose)
         btn_row.addWidget(self.btn_paste)
-        btn_row.addWidget(self.btn_screenshot)
-        btn_row.addWidget(self.btn_ocr)
         btn_row.addWidget(self.btn_remove)
         btn_row.addStretch(1)
         layout.addLayout(btn_row)
+        tool_row = QHBoxLayout()
+        tool_row.setContentsMargins(0, 0, 0, 0)
+        tool_row.setSpacing(6)
+        tool_row.addWidget(self.btn_screenshot)
+        tool_row.addWidget(self.btn_ocr)
+        tool_row.addStretch(1)
+        layout.addLayout(tool_row)
 
         self.status_label = QLabel("", self)
         self.status_label.setObjectName("SecondaryLabel")

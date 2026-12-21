@@ -229,7 +229,7 @@ def test_price_sort_spending_summary_and_buyer_filters(db: CourseDatabase) -> No
             cloud_url="https://pan.baidu.com/s/1AbCdEfG?pwd=1234",
             cloud_passcode="1234",
             archive_password="zippw",
-            download_status=DownloadStatus.DOWNLOADED.value,
+            download_status=DownloadStatus.PENDING_EXTRACT.value,
             local_folder=r"D:\Courses\Kanda",
             watch_status=WatchStatus.WATCHING.value,
             subtitle_type=SubtitleType.ZH_TW.value,
@@ -243,7 +243,7 @@ def test_price_sort_spending_summary_and_buyer_filters(db: CourseDatabase) -> No
             price_amount=299,
             price_currency="CNY",
             cloud_url="https://drive.google.com/drive/folders/1FolderXYZ?usp=sharing",
-            download_status=DownloadStatus.ARCHIVED.value,
+            download_status=DownloadStatus.ARCHIVED_HDD.value,
             watch_status=WatchStatus.COMPLETED.value,
             subtitle_type=SubtitleType.MACHINE_ZH.value,
             has_assets=False,
@@ -269,7 +269,7 @@ def test_price_sort_spending_summary_and_buyer_filters(db: CourseDatabase) -> No
     assert [c.id for c in asc_list] == [c2.id, c1.id, c3.id]
 
     # 下載狀態、觀看進度、中文字幕與附素材篩選
-    assert [c.id for c in db.list_courses(download_status=DownloadStatus.ARCHIVED.value)] == [c2.id]
+    assert [c.id for c in db.list_courses(download_status=DownloadStatus.ARCHIVED_HDD.value)] == [c2.id]
     assert [c.id for c in db.list_courses(watch_status=WatchStatus.WATCHING.value)] == [c1.id]
     assert {c.id for c in db.list_courses(subtitle_filter="any_zh")} == {c1.id, c2.id}
     assert [c.id for c in db.list_courses(has_assets_only=True)] == [c1.id]

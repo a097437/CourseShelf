@@ -35,7 +35,7 @@ def _has_image(course: Course) -> bool:
 
 
 def _item_text(course: Course) -> str:
-    head = f"{course.instructor}｜{course.title}" if course.instructor.strip() else course.title
+    head = f"{course.instructor}{S.fmt_name_separator}{course.title}" if course.instructor.strip() else course.title
     image_mark = "  🖼" if _has_image(course) else ""
     return f"{_cloud_tag(course)}  {head}{image_mark}"
 

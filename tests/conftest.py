@@ -15,6 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QApplication
 
 from courseshelf.db import CourseDatabase
@@ -50,3 +51,22 @@ def db(temp_paths: DataPaths) -> CourseDatabase:
 @pytest.fixture()
 def image_store(temp_paths: DataPaths) -> ImageStore:
     return ImageStore(temp_paths.images_dir)
+
+
+@pytest.fixture(autouse=True)
+def _destroy_leftover_windows():
+    """每個測試結束後銷毀還留著的視窗。
+
+    測試建立的主視窗與對話框若一直不釋放，整套測試在同一個行程跑完（CI 就是這樣跑）時，
+    累積上百個頂層視窗會讓 Qt 直接中止程式。只用 hide()＋deleteLater()，不呼叫 close()，
+    以免觸發「上傳中確定要關閉嗎」之類的詢問視窗。
+    """
+    yield
+    app = QApplication.instance()
+    if app is None:
+        return
+    for widget in app.topLevelWidgets():
+        widget.hide()
+        widget.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()

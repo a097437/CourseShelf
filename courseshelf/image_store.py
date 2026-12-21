@@ -9,6 +9,8 @@ import uuid
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from courseshelf.i18n import S
+
 MAX_IMAGE_WIDTH = 1600
 THUMBNAIL_WIDTH = 480
 
@@ -56,7 +58,7 @@ def get_placeholder_info(instructor: str, fallback_title: str = "") -> tuple[str
     若未填寫講師，則退回使用課程名稱前兩個字。
     """
     source = instructor.strip() or fallback_title.strip()
-    label = source[:2] if source else "課程"
+    label = source[:2] if source else S.placeholder_course_label
     hash_seed = instructor.strip() or fallback_title.strip() or "CourseShelf"
     digest = hashlib.sha256(hash_seed.encode("utf-8")).digest()
     color_index = int.from_bytes(digest[:4], "big") % len(PLACEHOLDER_PALETTE)
@@ -94,21 +96,21 @@ class ImageStore:
         """從本機檔案讀取圖片、必要時縮小至 1600px 寬，並產生 480px 寬縮圖。"""
         path = Path(src_path)
         if not path.is_file():
-            raise FileNotFoundError(f"找不到圖片檔案：{path}")
+            raise FileNotFoundError(S.err_image_not_found.format(path=path))
         raw_bytes = path.read_bytes()
         return self.save_image_from_bytes(raw_bytes, hint_filename=path.name)
 
     def save_image_from_bytes(self, raw_bytes: bytes, *, hint_filename: str = "") -> str:
         """從二進位資料驗證並儲存圖片（支援 JPG、PNG、WebP、GIF），回傳儲存後的圖片檔名。"""
         if not raw_bytes:
-            raise UnsupportedImageError("圖片資料為空。")
+            raise UnsupportedImageError(S.err_image_empty)
 
         self.ensure_dirs()
         try:
             with Image.open(io.BytesIO(raw_bytes)) as opened:
                 fmt = (opened.format or "").upper()
                 if fmt not in _FORMAT_TO_EXT:
-                    raise UnsupportedImageError(f"不支援的圖片格式：{fmt or '未知'}")
+                    raise UnsupportedImageError(S.err_image_format.format(format=fmt or S.err_image_format_unknown))
 
                 ext = _FORMAT_TO_EXT[fmt]
                 file_id = uuid.uuid4().hex
@@ -128,7 +130,7 @@ class ImageStore:
         except UnsupportedImageError:
             raise
         except (UnidentifiedImageError, OSError) as exc:
-            raise UnsupportedImageError("無法解析圖片內容，請確認檔案未損毀且為支援格式。") from exc
+            raise UnsupportedImageError(S.err_image_unreadable) from exc
 
         # 寬度超過 1600px 先等比例縮小
         if working.width > MAX_IMAGE_WIDTH:

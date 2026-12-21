@@ -324,22 +324,52 @@ _ARCHIVE_PWD_IN_TEXT_RE = re.compile(
     re.IGNORECASE,
 )
 
+CLOUD_BAIDU = "baidu"
+CLOUD_GDRIVE = "gdrive"
+CLOUD_MEGA = "mega"
+CLOUD_QUARK = "quark"
+CLOUD_ALIYUN = "aliyun"
+CLOUD_ONEDRIVE = "onedrive"
+CLOUD_DROPBOX = "dropbox"
+CLOUD_OTHER = "other"
+# 會被當成「課程下載來源」的網盤（快速貼上時直接當雲端連結）
+DOWNLOAD_CLOUD_PROVIDERS = frozenset({CLOUD_BAIDU, CLOUD_GDRIVE, CLOUD_MEGA, CLOUD_QUARK, CLOUD_ALIYUN})
+
 _CLOUD_PROVIDER_DOMAINS: tuple[tuple[str, str], ...] = (
-    ("pan.baidu.com", "百度網盤"),
-    ("yun.baidu.com", "百度網盤"),
-    ("drive.google.com", "Google 雲端"),
-    ("mega.nz", "MEGA"),
-    ("pan.quark.cn", "夸克網盤"),
-    ("aliyundrive.com", "阿里雲盤"),
-    ("alipan.com", "阿里雲盤"),
-    ("onedrive.live.com", "OneDrive"),
-    ("1drv.ms", "OneDrive"),
-    ("dropbox.com", "Dropbox"),
+    ("pan.baidu.com", CLOUD_BAIDU),
+    ("yun.baidu.com", CLOUD_BAIDU),
+    ("drive.google.com", CLOUD_GDRIVE),
+    ("mega.nz", CLOUD_MEGA),
+    ("pan.quark.cn", CLOUD_QUARK),
+    ("aliyundrive.com", CLOUD_ALIYUN),
+    ("alipan.com", CLOUD_ALIYUN),
+    ("onedrive.live.com", CLOUD_ONEDRIVE),
+    ("1drv.ms", CLOUD_ONEDRIVE),
+    ("dropbox.com", CLOUD_DROPBOX),
 )
 
 
+def cloud_provider_label(provider: str) -> str:
+    """雲端平台代碼 → 目前介面語言的顯示名稱。"""
+    return {
+        CLOUD_BAIDU: S.cloud_provider_baidu,
+        CLOUD_GDRIVE: S.cloud_provider_gdrive,
+        CLOUD_MEGA: "MEGA",
+        CLOUD_QUARK: S.cloud_provider_quark,
+        CLOUD_ALIYUN: S.cloud_provider_aliyun,
+        CLOUD_ONEDRIVE: "OneDrive",
+        CLOUD_DROPBOX: "Dropbox",
+        CLOUD_OTHER: S.cloud_provider_other,
+    }.get(provider, "")
+
+
 def detect_cloud_provider_label(url: str) -> str:
-    """辨識雲端硬碟連結所屬平台（百度網盤、Google 雲端等）。"""
+    """辨識雲端硬碟連結所屬平台的顯示名稱（百度網盤、Google 雲端等）。"""
+    return cloud_provider_label(detect_cloud_provider(url))
+
+
+def detect_cloud_provider(url: str) -> str:
+    """辨識雲端硬碟連結所屬平台，回傳 CLOUD_* 代碼；空白或無法解析回傳空字串。"""
     cleaned = url.strip()
     if not cleaned:
         return ""
@@ -351,10 +381,10 @@ def detect_cloud_provider_label(url: str) -> str:
     host = _clean_hostname(parts.hostname or "")
     if not host:
         return ""
-    for domain, label in _CLOUD_PROVIDER_DOMAINS:
+    for domain, provider in _CLOUD_PROVIDER_DOMAINS:
         if host == domain or host.endswith("." + domain):
-            return label
-    return "雲端連結"
+            return provider
+    return CLOUD_OTHER
 
 
 def normalize_cloud_url_for_compare(url: str) -> str:

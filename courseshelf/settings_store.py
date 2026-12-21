@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 
+from courseshelf.i18n import DEFAULT_LANGUAGE, normalize_language
 from courseshelf.models import (
     CopyImageMode,
     SortOrder,
@@ -27,6 +28,20 @@ class AppSettings:
     skipped_update_version: str = ""
     last_app_version: str = ""
     copy_image_mode: str = CopyImageMode.NONE.value
+    # v1.4：右側詳細面板顯示與否、左側導覽收合的區段
+    drawer_visible: bool = True
+    collapsed_nav_sections: list[str] | None = None
+    # v1.4 階段 3：本機資料夾工具
+    folder_name_template: str = ""  # 空白＝預設範本
+    extractor_path: str = ""  # 空白＝自動偵測 7-Zip／Bandizip
+    extract_trash_archives: bool = False
+    # v1.4 階段 4：Rclone 上傳
+    rclone_path: str = ""  # 空白＝自動尋找
+    rclone_remote: str = ""  # 預設遠端目標，例如 gdrive:Courses/
+    rclone_extra_args: str = ""
+    rclone_backfill_archive: bool = True
+    # v1.4 階段 6：介面語言（zh_TW／en），變更後重新啟動才套用
+    language: str = DEFAULT_LANGUAGE
 
     def get_theme_mode(self) -> ThemeMode:
         try:
@@ -78,6 +93,20 @@ class SettingsStore:
                 skipped_update_version=str(raw.get("skipped_update_version", "")),
                 last_app_version=str(raw.get("last_app_version", "")),
                 copy_image_mode=normalize_copy_image_mode(str(raw.get("copy_image_mode", ""))),
+                drawer_visible=bool(raw.get("drawer_visible", True)),
+                collapsed_nav_sections=(
+                    [str(x) for x in raw["collapsed_nav_sections"]]
+                    if isinstance(raw.get("collapsed_nav_sections"), list)
+                    else None
+                ),
+                folder_name_template=str(raw.get("folder_name_template", "")),
+                extractor_path=str(raw.get("extractor_path", "")),
+                extract_trash_archives=bool(raw.get("extract_trash_archives", False)),
+                rclone_path=str(raw.get("rclone_path", "")),
+                rclone_remote=str(raw.get("rclone_remote", "")),
+                rclone_extra_args=str(raw.get("rclone_extra_args", "")),
+                rclone_backfill_archive=bool(raw.get("rclone_backfill_archive", True)),
+                language=normalize_language(raw.get("language", DEFAULT_LANGUAGE)),
             )
         except (OSError, ValueError, TypeError):
             return AppSettings()

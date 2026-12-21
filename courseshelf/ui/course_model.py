@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, Signal
 
-from courseshelf.models import Course
+from courseshelf.i18n import S
+from courseshelf.models import Course, ExpiryState, format_size_bytes
 from courseshelf.url_parser import extract_site_label
 
 COURSE_ROLE = Qt.ItemDataRole.UserRole + 1
 SITE_LABEL_ROLE = Qt.ItemDataRole.UserRole + 2
 NOTES_PREVIEW_ROLE = Qt.ItemDataRole.UserRole + 3
 CHECKED_ROLE = Qt.ItemDataRole.UserRole + 4
+EXPIRY_ROLE = Qt.ItemDataRole.UserRole + 5
+INFO_ROLE = Qt.ItemDataRole.UserRole + 6
+
+INFO_NOTES = "notes"
+INFO_FOLDER = "folder"
 
 
 def _make_notes_preview(notes: str) -> list[str]:
@@ -19,6 +27,27 @@ def _make_notes_preview(notes: str) -> list[str]:
         return []
     lines = [ln.strip() for ln in notes.splitlines() if ln.strip()]
     return lines[:2]
+
+
+def make_info_line(course: Course) -> tuple[str, list[str], bool]:
+    """卡片最下方的一行資訊：有筆記顯示筆記；沒有筆記改顯示本機資料夾資訊；都沒有就留白。
+
+    回傳（種類, 文字行, 是否警示）。
+    """
+    notes = _make_notes_preview(course.notes)
+    if notes:
+        return INFO_NOTES, notes, False
+    if course.folder_scanned_at:
+        text = S.card_folder_info.format(
+            size=format_size_bytes(course.folder_size_bytes),
+            videos=course.folder_video_count or 0,
+        )
+        if course.folder_has_archives:
+            text += f" · {S.card_folder_archives}"
+        return INFO_FOLDER, [text], course.folder_has_archives
+    if course.local_folder.strip():
+        return INFO_FOLDER, [course.local_folder.strip()], False
+    return "", [], False
 
 
 class CourseListModel(QAbstractListModel):
@@ -34,13 +63,20 @@ class CourseListModel(QAbstractListModel):
         self._courses: list[Course] = []
         self._site_labels: list[str] = []
         self._notes_previews: list[list[str]] = []
+        self._expiry: list[ExpiryState] = []
+        self._info: list[tuple[str, list[str], bool]] = []
         self._image_to_rows: dict[str, list[int]] = {}
+        self._row_by_id: dict[int, int] = {}
 
-    def set_courses(self, courses: list[Course]) -> None:
+    def set_courses(self, courses: list[Course], *, today: date | None = None) -> None:
+        today = today or date.today()
         self.beginResetModel()
         self._courses = list(courses)
         self._site_labels = [extract_site_label(c.url) for c in self._courses]
         self._notes_previews = [_make_notes_preview(c.notes) for c in self._courses]
+        self._expiry = [c.expiry_state(today) for c in self._courses]
+        self._info = [make_info_line(c) for c in self._courses]
+        self._row_by_id = {c.id: row for row, c in enumerate(self._courses) if c.id is not None}
         self._image_to_rows.clear()
         for row, course in enumerate(self._courses):
             if course.image_filename:
@@ -74,6 +110,10 @@ class CourseListModel(QAbstractListModel):
             return self._notes_previews[row]
         if role == CHECKED_ROLE:
             return course.id is not None and course.id in self._checked_ids
+        if role == EXPIRY_ROLE:
+            return self._expiry[row]
+        if role == INFO_ROLE:
+            return self._info[row]
         return None
 
     # ---- 勾選狀態管理 ----
@@ -150,10 +190,11 @@ class CourseListModel(QAbstractListModel):
         return None
 
     def find_row_by_id(self, course_id: int) -> int:
-        for row, course in enumerate(self._courses):
-            if course.id == course_id:
-                return row
-        return -1
+        return self._row_by_id.get(course_id, -1)
+
+    def course_by_id(self, course_id: int | None) -> Course | None:
+        row = self._row_by_id.get(course_id, -1) if course_id is not None else -1
+        return self._courses[row] if row >= 0 else None
 
     def notify_thumbnail_loaded(self, image_filename: str) -> None:
         rows = self._image_to_rows.get(image_filename, [])

@@ -1,9 +1,11 @@
-"""所有使用者介面文字集中管理模組（繁體中文・台灣用語）。
+"""所有使用者介面文字集中管理模組。
 
-未來若要新增其他語言翻譯，只需建立對應語系的字典或覆寫 Strings 欄位即可。
+- Strings 的預設值是繁體中文（台灣用語），ENGLISH 是英文。
+- 介面一律透過全域 S 取字串；啟動時呼叫 set_language() 切換，S 的欄位會就地換成該語言。
+  已經建立的視窗不會自動更新，所以切換語言需要重新啟動程式。
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 
 @dataclass(frozen=True)
@@ -30,12 +32,12 @@ class Strings:
     action_edit_course: str = "編輯選取課程(&E)..."
     action_delete_course: str = "刪除選取課程(&D)"
     action_quick_paste: str = "從剪貼簿快速新增(&V)"
-    action_copy_list_btn: str = "複製清單 ▾"
+    action_copy_list_btn: str = "複製清單"
     action_copy_url_list: str = "複製網址與標題"
     action_copy_cloud_list: str = "複製百度網盤與標題"
     action_copy_url_list_menu: str = "複製清單：網址與標題(&C)"
     action_copy_cloud_list_menu: str = "複製清單：百度網盤與標題(&B)"
-    action_copy_selected_btn: str = "複製已選 ({count}) ▾"
+    action_copy_selected_btn: str = "複製已選（{count}）"
     action_copy_all_url: str = "複製目前清單：網址與標題"
     action_copy_all_cloud: str = "複製目前清單：百度網盤與標題"
     action_copy_selected_url: str = "複製已勾選（{count} 門）：網址與標題"
@@ -105,7 +107,7 @@ class Strings:
     filter_attr_all: str = "全部字幕／素材"
     filter_attr_any_zh: str = "有中文字幕"
     filter_attr_has_assets: str = "附筆刷／工程檔"
-    btn_backup_menu: str = "備份 ▾"
+    btn_backup_menu: str = "備份"
     btn_settings: str = "設定"
     tooltip_view_grid: str = "切換為卡片網格檢視"
     tooltip_view_list: str = "切換為清單檢視"
@@ -157,8 +159,16 @@ class Strings:
     # 狀態與屬性名稱
     dl_not_downloaded: str = "未下載"
     dl_downloading: str = "下載中"
-    dl_downloaded: str = "已下載"
-    dl_archived: str = "已歸檔硬碟"
+    dl_pending_extract: str = "待解壓整理"
+    dl_pending_upload: str = "待上傳雲端"
+    dl_uploaded_cloud: str = "已上傳個人雲端"
+    dl_archived_hdd: str = "已歸檔硬碟"
+    dl_dual_backup: str = "雲端＋硬碟雙備份"
+    dl_short_pending_extract: str = "待解壓"
+    dl_short_pending_upload: str = "待上傳"
+    dl_short_uploaded_cloud: str = "已上雲"
+    dl_short_archived_hdd: str = "已歸檔"
+    dl_short_dual_backup: str = "雙備份"
 
     watch_unwatched: str = "未觀看"
     watch_watching: str = "觀看中"
@@ -397,5 +407,1132 @@ class Strings:
     error_log_hint: str = "詳細錯誤資訊已寫入紀錄檔：\n{log_path}"
     error_detail_label: str = "錯誤訊息："
 
+    # ------------------------------------------------------------------
+    # v1.4 介面（右側詳細面板、左側導覽、批次操作、新欄位）
+    # 這一區的每個欄位在下方 ENGLISH 字典都有對應英文。
+    # ------------------------------------------------------------------
+    seg_view_grid: str = "卡片"
+    seg_view_list: str = "清單"
+    btn_toggle_drawer: str = "詳細面板"
+    tooltip_toggle_drawer: str = "顯示或收合右側詳細面板（Ctrl+I）"
+    action_toggle_drawer: str = "顯示詳細面板(&D)"
+
+    nav_section_quick: str = "快速檢視"
+    nav_section_media: str = "歸檔位置"
+    nav_section_tags: str = "分類標籤"
+    nav_all: str = "全部課程"
+    nav_wishlist: str = "願望清單"
+    nav_expiring: str = "連結快過期"
+    nav_pending_work: str = "待整理"
+    nav_needs_refill: str = "待補檔"
+    nav_cloud: str = "個人雲端"
+    nav_wishlist_tip: str = "想買但還沒買的課程，不計入花費與已下載統計"
+    nav_expiring_tip: str = "來源連結 3 天內到期或已過期、而且還沒下載完成的課程"
+    nav_pending_work_tip: str = "已下載，但還沒解壓、整理或上傳的課程"
+    nav_needs_refill_tip: str = "連載待補檔、缺字幕或檔案損毀的課程"
+    nav_cloud_tip: str = "已上傳個人雲端，或填了個人歸檔連結的課程"
+    nav_media_all: str = "全部位置"
+    nav_media_empty: str = "還沒有課程設定歸檔硬碟"
+    nav_tags_hint: str = "點標籤篩選，可多選"
+
+    drawer_empty_title: str = "尚未選取課程"
+    drawer_empty_body: str = "點一下課程，詳細資料會顯示在這裡。\n按兩下或 Ctrl+E 可編輯。"
+    drawer_collapse_tip: str = "收合詳細面板"
+    drawer_section_links: str = "連結"
+    drawer_section_local: str = "本機與歸檔"
+    drawer_section_purchase: str = "購買"
+    drawer_section_notes: str = "筆記"
+    drawer_source_link: str = "課程頁"
+    drawer_cloud_link: str = "來源雲端"
+    drawer_archive_link: str = "個人歸檔"
+    drawer_resource_unnamed: str = "資源 {n}"
+    drawer_passcode: str = "提取碼 {code}"
+    drawer_has_archive_pwd: str = "有解壓密碼"
+    drawer_btn_open: str = "開啟"
+    drawer_btn_copy: str = "複製"
+    drawer_btn_copy_passcode: str = "複製提取碼"
+    drawer_btn_copy_archive_pwd: str = "複製解壓密碼"
+    drawer_btn_open_folder: str = "開啟資料夾"
+    drawer_copied: str = "已複製"
+    drawer_folder_label: str = "資料夾"
+    drawer_folder_scan: str = "{size} · {videos} 部影片"
+    drawer_folder_archives: str = "資料夾裡還有未清理的壓縮檔"
+    drawer_folder_not_scanned: str = "尚未掃描資料夾內容"
+    drawer_media_label: str = "歸檔硬碟"
+    drawer_volume: str = "磁碟區"
+    drawer_channel: str = "管道"
+    drawer_date: str = "日期"
+    drawer_price: str = "價格"
+    drawer_expiry_expired: str = "來源連結已於 {date} 過期"
+    drawer_expiry_soon: str = "來源連結 {date} 到期（剩 {days} 天），請盡快下載"
+    drawer_expiry_today: str = "來源連結今天（{date}）到期，請盡快下載"
+    drawer_expiry_set: str = "來源連結到期日：{date}"
+    drawer_btn_edit: str = "編輯"
+    drawer_btn_delete: str = "刪除"
+    drawer_no_notes: str = "沒有筆記"
+    drawer_added: str = "加入於 {date}"
+    drawer_open_url_disabled_tip: str = "只能開啟 https:// 開頭的網址"
+
+    integrity_unknown: str = "未確認"
+    integrity_verified: str = "完整已驗檔"
+    integrity_ongoing: str = "連載待補檔"
+    integrity_defective: str = "缺字幕／檔案損毀"
+    ownership_owned: str = "已購買"
+    ownership_wishlist: str = "願望清單"
+
+    card_expired: str = "連結已過期"
+    card_expires_in: str = "剩 {days} 天"
+    card_expires_today: str = "今天到期"
+    card_folder_info: str = "{size} · {videos} 部影片"
+    card_folder_archives: str = "有壓縮檔未清"
+    qa_open_url: str = "開啟課程頁"
+    qa_open_folder: str = "開啟本機資料夾"
+    qa_copy_code: str = "複製提取碼"
+    qa_edit: str = "編輯"
+
+    batch_select_all: str = "全選本頁"
+    batch_clear: str = "取消全選"
+    batch_set_status: str = "下載狀態"
+    batch_add_tags: str = "加標籤…"
+    batch_move: str = "移到…"
+    batch_move_owned: str = "移到已購買"
+    batch_move_wishlist: str = "移到願望清單"
+    batch_delete: str = "刪除"
+    batch_tags_title: str = "批次加標籤"
+    batch_tags_prompt: str = "要加到 {count} 門課程的標籤（以逗號分隔）："
+    batch_delete_title: str = "刪除已勾選課程"
+    batch_delete_msg: str = (
+        "確定要刪除已勾選的 {count} 門課程嗎？\n\n"
+        "刪除前會先在備份資料夾自動留一份安全備份。"
+    )
+    status_batch_updated: str = "已更新 {count} 門課程"
+    status_batch_deleted: str = "已刪除 {count} 門課程"
+
+    form_section_basic: str = "基本資料"
+    form_section_files: str = "雲端與檔案"
+    form_section_purchase: str = "購買與狀態"
+    form_section_notes: str = "筆記與封面"
+    form_archive_url_label: str = "個人歸檔："
+    form_archive_url_placeholder: str = "自己備份的位置，例如 Google 雲端連結或 rclone 路徑 gdrive:課程/…"
+    form_expires_label: str = "連結到期："
+    form_date_unset: str = "未設定"
+    form_btn_clear_date: str = "清除"
+    form_resources_label: str = "額外資源："
+    form_resources_hint: str = "例如筆刷包、字幕補丁或第二個分享連結。貼上整段分享文字會自動拆出提取碼。"
+    res_col_label: str = "名稱"
+    res_col_url: str = "連結"
+    res_col_passcode: str = "提取碼"
+    res_col_archive: str = "解壓密碼"
+    form_btn_add_resource: str = "＋ 新增資源"
+    form_btn_remove_resource: str = "移除選取"
+    form_ownership_label: str = "擁有狀態："
+    form_channel_label: str = "購買管道："
+    form_channel_placeholder: str = "例如 官方、淘寶 A 店、團購"
+    form_purchase_date_label: str = "購買日期："
+    form_integrity_label: str = "檔案完整性："
+    form_media_label: str = "歸檔硬碟："
+    form_media_placeholder: str = "例如 HDD-01"
+
+    # ---- v1.4 階段 3：本機資料夾工具 ----
+    menu_tools: str = "工具"
+    action_scan_all_folders: str = "掃描所有本機資料夾"
+    action_scan_checked_folders: str = "掃描已勾選課程的資料夾"
+    action_relocate_folders: str = "重新尋找搬移過的資料夾"
+    action_rename_folders: str = "依範本重新命名資料夾…"
+    action_extract_archives: str = "解壓縮資料夾內的壓縮檔…"
+    action_view_tree: str = "檢視目錄樹"
+    context_folder_menu: str = "本機資料夾"
+    context_scan_folder: str = "掃描資料夾"
+    batch_folder: str = "資料夾"
+    scan_progress: str = "正在掃描資料夾 {done}/{total}：{title}"
+    scan_btn_cancel: str = "取消"
+    scan_done: str = "掃描完成：{ok} 個資料夾，{relocated} 個已更新位置，{failed} 個找不到"
+    scan_cancelled: str = "已取消掃描"
+    scan_none: str = "沒有設定本機資料夾的課程"
+    scan_busy: str = "正在掃描中，請等目前的掃描結束"
+    scan_relocated_one: str = "資料夾換了位置，已更新為：{path}"
+    folder_drive_offline_title: str = "外接硬碟未接上"
+    folder_drive_offline_msg: str = "這個資料夾在硬碟「{label}」上，目前沒有接上。\n\n請接上硬碟後再試一次。\n\n{path}"
+    folder_unknown_drive: str = "（未命名硬碟）"
+    drawer_btn_scan: str = "掃描"
+    drawer_btn_rename: str = "改名"
+    drawer_btn_extract: str = "解壓"
+    drawer_btn_tree: str = "目錄樹"
+    drawer_scanned_at: str = "掃描於 {date}"
+    drawer_volume_serial: str = "硬碟序號 {serial}"
+    tree_title: str = "目錄樹：{title}"
+    tree_filter_placeholder: str = "篩選檔名…"
+    tree_empty: str = "還沒有目錄樹，請先掃描資料夾。"
+    tree_summary: str = "{size} · {videos} 部影片 · 掃描於 {date}（硬碟沒接上時也能查看）"
+    tree_btn_copy: str = "複製目錄樹"
+    tree_btn_close: str = "關閉"
+    rename_title: str = "依範本重新命名資料夾"
+    rename_template_label: str = "命名範本："
+    rename_fields_hint: str = "可用欄位：{instructor} 講師、{title} 課程名稱、{platform} 平台、{channel} 購買管道、{purchase_date} 購買日期、{year} 年份、{media} 歸檔硬碟、{id} 編號"
+    rename_col_course: str = "課程"
+    rename_col_old: str = "目前名稱"
+    rename_col_new: str = "新名稱"
+    rename_status_unchanged: str = "不用改"
+    rename_status_missing: str = "找不到資料夾"
+    rename_status_conflict: str = "同名資料夾已存在，加上編號"
+    rename_status_no_folder: str = "沒有設定資料夾"
+    rename_summary: str = "會重新命名 {count} 個資料夾"
+    rename_btn_apply: str = "重新命名"
+    rename_btn_cancel: str = "取消"
+    rename_failed: str = "以下資料夾無法改名（可能正被其他程式開啟）：\n\n{items}"
+    rename_done: str = "已重新命名 {count} 個資料夾"
+    extract_title: str = "解壓縮：{title}"
+    extract_tool_label: str = "解壓程式："
+    extract_password_label: str = "解壓密碼："
+    extract_dest_label: str = "解壓到："
+    extract_dest_here: str = "壓縮檔所在的資料夾"
+    extract_dest_subfolder: str = "與壓縮檔同名的子資料夾"
+    extract_recursive: str = "包含子資料夾裡的壓縮檔"
+    extract_trash_after: str = "全部成功後，把壓縮檔移到資源回收筒"
+    extract_advance_status: str = "完成後把下載狀態改成「{status}」"
+    extract_files_label: str = "要解壓的檔案（分卷只列第一卷）："
+    extract_no_archives: str = "這個資料夾裡沒有 .zip、.rar 或 .7z 壓縮檔。"
+    extract_no_tool: str = "找不到 7-Zip 或 Bandizip。請先安裝其中一個，或在「設定」裡指定 7z.exe／bz.exe 的位置。"
+    extract_btn_start: str = "開始解壓"
+    extract_btn_stop: str = "停止"
+    extract_btn_close: str = "關閉"
+    extract_running: str = "正在解壓 {index}/{total}：{name}"
+    extract_wrong_password: str = "密碼錯誤：{name}\n請確認解壓密碼後再試一次。"
+    extract_failed: str = "解壓失敗：{name}"
+    extract_all_done: str = "全部解壓完成（{count} 個）"
+    extract_partial: str = "完成 {ok} 個，失敗 {failed} 個"
+    extract_stopped: str = "已停止"
+    extract_trashed: str = "已把 {count} 個壓縮檔移到資源回收筒"
+    settings_folder_group: str = "本機資料夾"
+    settings_template_label: str = "資料夾命名範本："
+    settings_extractor_label: str = "解壓程式："
+    settings_extractor_auto: str = "自動偵測"
+    settings_extractor_browse: str = "選擇…"
+    settings_extractor_found: str = "已找到：{name}（{path}）"
+    settings_extractor_missing: str = "沒有找到 7-Zip 或 Bandizip"
+    settings_extractor_filter: str = "解壓程式 (7z.exe bz.exe 7za.exe)"
+    action_upload_rclone: str = "以 Rclone 上傳到個人雲端…"
+    action_copy_rclone_command: str = "複製 rclone 上傳指令"
+    action_show_upload_log: str = "上傳進度與日誌"
+    drawer_btn_upload: str = "上傳雲端"
+    drawer_btn_rclone_cmd: str = "複製上傳指令"
+    upload_title: str = "以 Rclone 上傳到個人雲端"
+    upload_exe_label: str = "rclone："
+    upload_remote_label: str = "遠端目標："
+    upload_extra_label: str = "額外參數："
+    upload_remote_invalid: str = "請填入 rclone 遠端目標，格式為「遠端名稱:路徑」，例如 gdrive:Courses/"
+    upload_col_course: str = "課程"
+    upload_col_folder: str = "本機資料夾"
+    upload_col_dest: str = "上傳到"
+    upload_col_state: str = "狀態"
+    upload_dry_run: str = "先試跑（--dry-run，只列出會傳哪些檔案，不實際上傳）"
+    upload_update_status: str = "完成後把下載狀態改成「已上傳個人雲端」（已歸檔硬碟的改成「雲端＋硬碟雙備份」）"
+    upload_backfill: str = "完成後把遠端路徑填入「個人雲端歸檔連結」"
+    upload_backfill_tip: str = "已經填了 https 分享連結的課程不會被覆蓋"
+    upload_command_label: str = "對應的 rclone 指令（可複製到終端機自己執行）："
+    upload_btn_copy_command: str = "複製指令"
+    upload_btn_cancel: str = "取消"
+    upload_btn_start: str = "開始上傳"
+    upload_btn_dry_run: str = "開始試跑"
+    upload_btn_log: str = "日誌"
+    upload_btn_stop: str = "停止"
+    upload_btn_stop_all: str = "停止全部"
+    upload_btn_clear_finished: str = "清除已完成"
+    upload_btn_copy_log: str = "複製日誌"
+    upload_btn_close: str = "關閉"
+    upload_log_title: str = "Rclone 上傳進度與日誌"
+    upload_idle: str = "目前沒有進行中的上傳"
+    upload_state_queued: str = "等待中"
+    upload_state_running: str = "上傳中 {percent}%"
+    upload_state_ok: str = "完成"
+    upload_state_dry_ok: str = "試跑完成"
+    upload_state_cancelled: str = "已取消"
+    upload_state_failed: str = "失敗"
+    upload_eta: str = "剩 {eta}"
+    upload_status_running: str = "上傳 {index}/{total}：{title}"
+    upload_log_start: str = "▶ 開始上傳「{title}」→ {dest}"
+    upload_log_dry_suffix: str = "（試跑）"
+    upload_log_ok: str = "✔ 「{title}」完成"
+    upload_log_cancelled: str = "■ 「{title}」已取消"
+    upload_log_failed: str = "✖ 「{title}」失敗：{message}"
+    upload_failed_start: str = "無法啟動 rclone，請確認設定裡的路徑"
+    upload_failed_crash: str = "rclone 意外結束"
+    upload_queued: str = "已加入上傳佇列：{count} 門課程"
+    upload_already_queued: str = "這些課程已經在上傳佇列裡"
+    upload_all_done: str = "上傳結束：完成 {ok}，失敗 {failed}，取消 {cancelled}"
+    upload_quit_title: str = "上傳仍在進行"
+    upload_quit_msg: str = "還有 {count} 門課程正在上傳或等待上傳。\n\n現在結束會中斷上傳；下次再上傳時，rclone 會略過已經傳完的檔案。\n\n確定要結束嗎？"
+    rclone_command_copied: str = "已複製 {count} 行 rclone 指令"
+    rclone_remote_missing_title: str = "尚未設定遠端目標"
+    rclone_remote_missing_msg: str = "請先在「設定」填入 Rclone 的預設遠端目標，例如 gdrive:Courses/。"
+    rclone_missing_title: str = "找不到 rclone"
+    rclone_missing_msg: str = "上傳到個人雲端需要 rclone，這台電腦上沒有找到。\n\n可以從 rclone 官網下載，或在終端機執行：\nwinget install Rclone.Rclone\n\n安裝後先執行 rclone config 設定雲端帳號；若 rclone 不在 PATH 裡，請在「設定」指定 rclone.exe 的位置。\n\n其他功能不受影響。"
+    rclone_missing_open_settings: str = "開啟設定"
+    rclone_missing_open_download: str = "前往下載頁"
+    rclone_exit_1: str = "指令或參數錯誤（代碼 {code}）"
+    rclone_exit_2: str = "發生錯誤（代碼 {code}），詳情請看日誌"
+    rclone_exit_3: str = "找不到資料夾（代碼 {code}）"
+    rclone_exit_4: str = "找不到檔案（代碼 {code}）"
+    rclone_exit_5: str = "暫時性錯誤，可以稍後再試（代碼 {code}）"
+    rclone_exit_6: str = "部分檔案沒有傳成功（代碼 {code}）"
+    rclone_exit_7: str = "嚴重錯誤，例如帳號或設定有問題（代碼 {code}）"
+    rclone_exit_8: str = "超過傳輸量上限（代碼 {code}）"
+    rclone_exit_9: str = "沒有任何檔案被傳輸（代碼 {code}）"
+    rclone_exit_other: str = "rclone 結束代碼 {code}"
+    settings_rclone_group: str = "Rclone 雲端上傳"
+    settings_rclone_path_label: str = "rclone 程式："
+    settings_rclone_auto: str = "自動尋找"
+    settings_rclone_filter: str = "rclone (rclone.exe)"
+    settings_rclone_found: str = "已找到：{path}"
+    settings_rclone_missing: str = "沒有找到 rclone（不影響其他功能）"
+    settings_rclone_remote_label: str = "預設遠端目標："
+    settings_rclone_remote_placeholder: str = "例如 gdrive:Courses/"
+    settings_rclone_args_label: str = "額外參數："
+    settings_rclone_args_placeholder: str = "例如 --transfers 4 --bwlimit 20M"
+    settings_rclone_hint: str = "每門課會上傳到「遠端目標／資料夾名稱」，使用 rclone copy，不會刪除雲端上既有的檔案。"
+    settings_rclone_test: str = "檢查遠端"
+    settings_rclone_testing: str = "正在讀取 rclone 的遠端設定…"
+    settings_rclone_remotes: str = "rclone 已設定的遠端：{names}"
+    settings_rclone_no_remotes: str = "rclone 還沒有設定任何遠端，請先在終端機執行 rclone config"
+    settings_rclone_remote_not_found: str = "注意：rclone 裡沒有名為「{name}」的遠端"
+    settings_rclone_remote_invalid: str = "遠端目標格式應為「遠端名稱:路徑」"
+    settings_rclone_test_failed: str = "無法執行 rclone：{error}"
+    action_batch_check: str = "批次查重…"
+    btn_batch_check: str = "批次查重"
+    tooltip_batch_check: str = "貼上賣家的課程清單，一次檢查哪些已經買過（Ctrl+Shift+D）"
+    batch_check_title: str = "買前批次撞課檢查"
+    batch_check_hint: str = "每行一門課，可以混合貼上官網網址、百度／Google 雲端連結或課程名稱；只有提取碼的行會自動略過。"
+    batch_check_placeholder: str = "例如：\nhttps://coloso.global/products/…\n链接: https://pan.baidu.com/s/1xxxx 提取码: abcd\n厚塗光影進階班"
+    batch_check_paste: str = "從剪貼簿貼上"
+    batch_check_clear: str = "清空"
+    batch_check_run: str = "開始比對"
+    batch_check_stop: str = "停止"
+    batch_check_line_count: str = "{count} 門課"
+    batch_check_running: str = "比對中… {done}／{total}"
+    batch_check_empty: str = "沒有可以比對的課程"
+    batch_check_summary: str = "共 {total} 門：已擁有 {owned}、疑似撞課 {similar}、願望清單 {wishlist}、未購買 {not_owned}"
+    batch_check_cat_owned: str = "確定已擁有"
+    batch_check_cat_similar: str = "疑似撞課"
+    batch_check_cat_wishlist: str = "已在願望清單"
+    batch_check_cat_not_owned: str = "未購買"
+    batch_check_cat_count: str = "{name}（{count}）"
+    batch_check_col_input: str = "貼上的內容"
+    batch_check_col_match: str = "收藏中的課程"
+    batch_check_col_reason: str = "比對依據"
+    batch_check_reason_url: str = "課程網址相同"
+    batch_check_reason_cloud: str = "雲端連結相同"
+    batch_check_reason_name: str = "名稱相似 {percent}%"
+    batch_check_wishlist_suffix: str = "（願望清單）"
+    batch_check_copy_not_owned: str = "複製未購買清單"
+    batch_check_include_wishlist: str = "包含願望清單裡的"
+    batch_check_copied: str = "已複製 {count} 行未購買清單"
+    batch_check_nothing_to_copy: str = "沒有未購買的課程"
+    batch_check_close: str = "關閉"
+    batch_check_open_tip: str = "雙擊可在主視窗選取這門課"
+    batch_check_not_found_in_view: str = "這門課被目前的篩選條件隱藏了，已清除篩選"
+    action_mark_purchased: str = "轉為已購買…"
+    drawer_btn_mark_purchased: str = "轉為已購買"
+    purchase_dialog_title: str = "轉為已購買"
+    purchase_dialog_intro: str = "「{title}」會從願望清單移到已購買，開始計入花費統計。可以順手補上價格與下載連結。"
+    purchase_dialog_confirm: str = "轉為已購買"
+    purchase_cloud_parsed: str = "已從分享文拆出提取碼或解壓密碼"
+    purchase_done: str = "已把「{title}」轉為已購買"
+    filter_integrity_all: str = "全部完整性"
+    filter_channel_all: str = "全部購買管道"
+    filter_channel_none: str = "（未填購買管道）"
+    settings_language_label: str = "語言／Language："
+    settings_language_restart: str = "重新啟動 CourseShelf 後才會套用新語言。"
+    settings_language_changed: str = "介面語言已改為 {language}，重新啟動 CourseShelf 後套用"
+    price_free: str = "免費"
+    badge_sub_zh_tw: str = "繁中"
+    badge_sub_zh_cn: str = "簡中"
+    badge_sub_machine_zh: str = "機翻中字"
+    badge_sub_foreign: str = "原文字幕"
+    badge_sub_none: str = "無字幕"
+    badge_baidu: str = "百度"
+    cloud_provider_baidu: str = "百度網盤"
+    cloud_provider_gdrive: str = "Google 雲端"
+    cloud_provider_quark: str = "夸克網盤"
+    cloud_provider_aliyun: str = "阿里雲盤"
+    cloud_provider_other: str = "雲端連結"
+    cloud_provider_generic: str = "雲端"
+    cloud_share_source: str = "雲端來源：{provider}"
+    fmt_label_value: str = "{label}：{value}"
+    fmt_paren: str = "{text}（{note}）"
+    fmt_status_separator: str = " ｜ "
+    fmt_name_separator: str = "｜"
+    placeholder_course_label: str = "課程"
+    err_import_mode: str = "不支援的匯入模式：{mode}"
+    err_backup_not_zip: str = "選擇的檔案不是有效的 ZIP 備份壓縮檔。"
+    err_backup_no_data: str = "備份檔中找不到 data.json。"
+    err_backup_bad_data: str = "data.json 格式不正確：缺少 courses 清單。"
+    err_backup_bad_entry: str = "data.json 第 {index} 筆課程格式錯誤。"
+    err_backup_entry_no_title: str = "data.json 第 {index} 筆課程缺少必填的課程名稱。"
+    err_backup_read: str = "無法讀取備份檔內容：{error}"
+    err_title_required: str = "課程名稱為必填欄位。"
+    err_course_not_found: str = "找不到 ID 為 {course_id} 的課程。"
+    err_image_not_found: str = "找不到圖片檔案：{path}"
+    err_image_empty: str = "圖片資料為空。"
+    err_image_format: str = "不支援的圖片格式：{format}"
+    err_image_format_unknown: str = "未知"
+    err_image_unreadable: str = "無法解析圖片內容，請確認檔案未損毀且為支援格式。"
+    err_ocr_empty: str = "空白圖片資料"
+    err_ocr_no_powershell: str = "找不到系統 PowerShell 以呼叫 Windows 離線 OCR"
+    err_ocr_failed: str = "Windows OCR 執行失敗"
+    err_invalid_url: str = "無效的網址"
+    err_update_redirect_version: str = "無法從 GitHub 轉址解析最新版本號。"
+    err_update_rate_limited: str = "GitHub API 速率限制，備援查詢亦失敗：{error}"
+    err_update_http: str = "GitHub 伺服器回應錯誤（HTTP {code}）"
+    err_update_bad_payload: str = "GitHub 回傳的資料格式不正確。"
+    err_update_no_tag: str = "GitHub Release 未包含有效的版本標籤。"
+    err_update_unsafe_url: str = "不安全的安裝檔下載網址，已中止下載。"
+    err_update_not_exe: str = "下載的檔案不是有效的 Windows 執行檔（可能被網路防火牆攔截或檔案損毀）。"
+    err_update_size: str = "安裝檔大小不符（預期 {expected} bytes，實際下載 {actual} bytes）。"
+    err_update_sha256: str = "安裝檔 SHA-256 安全雜湊校驗失敗，已拒絕執行。"
+    err_update_no_installer: str = "找不到有效的安裝程式：{path}"
+
 
 S = Strings()
+
+# 英文介面文字（以欄位名稱對應）。v1.4 新增的字串都必須在這裡有英文；
+# 其餘舊字串會在語言設定上線時一併補齊。
+ENGLISH: dict[str, str] = {
+    # ---- v1.0～v1.3 介面 ----
+    "app_title": "CourseShelf",
+    "app_subtitle": "Keep track of the online courses you've bought",
+    "about_title": "About CourseShelf",
+    "about_body": "<h3>CourseShelf v{version}</h3><p>A free, open-source desktop app for organizing the online courses you've bought on different platforms.</p><p>License: MIT License<br>Built with Python + PySide6 (Qt 6)</p>",
+    "menu_file": "&File",
+    "menu_edit": "&Edit",
+    "menu_view": "&View",
+    "menu_help": "&Help",
+    "action_add_course": "+ Add course",
+    "action_add_course_menu": "&New course...",
+    "action_edit_course": "&Edit selected course...",
+    "action_delete_course": "&Delete selected course",
+    "action_quick_paste": "Quick add from clip&board",
+    "action_copy_url_list": "Copy URLs and titles",
+    "action_copy_cloud_list": "Copy Baidu links and titles",
+    "action_copy_url_list_menu": "&Copy list: URLs and titles",
+    "action_copy_cloud_list_menu": "Copy list: &Baidu links and titles",
+    "action_copy_all_url": "Copy current list: URLs and titles",
+    "action_copy_all_cloud": "Copy current list: Baidu links and titles",
+    "action_copy_selected_url": "Copy checked ({count}): URLs and titles",
+    "action_copy_selected_cloud": "Copy checked ({count}): Baidu links and titles",
+    "action_open_copy_picker": "Choose courses to copy...",
+    "action_open_copy_picker_menu": "Choose courses to co&py...",
+    "btn_check_all_visible": "Check all on page",
+    "btn_clear_checked": "Clear checks",
+    "status_checked_count": "{count} checked",
+    "context_check_course": "Check this course (for copying lists)",
+    "context_uncheck_course": "Uncheck this course",
+    "tooltip_check_all_visible": "Check every course shown right now",
+    "picker_title": "Choose courses to copy",
+    "picker_hint": "Check the courses to copy, then pick a format. Checked courses hidden by the search are still copied.",
+    "picker_search_placeholder": "Search titles, artists, tags or notes...",
+    "picker_check_visible": "Check all shown",
+    "picker_check_cloud": "Check only those with Baidu or cloud links",
+    "picker_clear": "Clear all checks",
+    "picker_count": "{checked} of {total} checked",
+    "picker_copy_url": "Copy \"URLs and titles\"",
+    "picker_copy_cloud": "Copy \"Baidu links and titles\"",
+    "picker_tag_baidu": "[Baidu]",
+    "picker_tag_cloud": "[Cloud]",
+    "picker_tag_none": "[No cloud]",
+    "picker_nothing_checked": "Check at least one course first",
+    "picker_check_images": "Check only those with covers",
+    "picker_image_label": "Images:",
+    "picker_image_info": "{with_image} of the checked courses have a cover image",
+    "copy_image_mode_menu": "Include cover images when copying",
+    "copy_image_mode_none": "No images (text only)",
+    "copy_image_mode_embed": "Text with images (for Word, OneNote, Gmail, Notion)",
+    "copy_image_mode_files": "Attach image files (for folders, LINE, Discord)",
+    "copy_image_mode_none_tip": "Same as before: copies only the text list.",
+    "copy_image_mode_embed_tip": "Each course's cover goes under its title and link. Apps that accept formatted text show the images; plain-text apps like Notepad get only the text.",
+    "copy_image_mode_files_tip": "Adds the cover image files (named \"artist | title\") along with the text. Pasting into a folder gives image files, and chat apps get attachments; a single image is pasted as a picture.",
+    "copy_with_images_suffix": " + images",
+    "status_copied_images_part": ", with {count} cover images",
+    "status_copied_images_missing_part": " ({count} without a cover)",
+    "action_export_backup": "&Export backup...",
+    "action_import_backup": "&Import backup...",
+    "action_settings": "&Settings...",
+    "action_quit": "&Quit",
+    "action_view_grid": "Card view",
+    "action_view_list": "List view",
+    "action_focus_search": "&Find courses",
+    "action_check_update": "Check for &updates...",
+    "action_about": "&About CourseShelf",
+    "search_placeholder": "Search titles, artists, tags, notes or paths (Ctrl+F)...",
+    "sort_label": "Sort:",
+    "sort_recent": "Recently added",
+    "sort_instructor_az": "Artist A→Z",
+    "sort_title": "Title",
+    "sort_price_desc": "Price: high → low",
+    "sort_price_asc": "Price: low → high",
+    "filter_download_all": "Any download status",
+    "filter_watch_all": "Any watch progress",
+    "filter_attr_all": "Any subtitles or assets",
+    "filter_attr_any_zh": "Chinese subtitles",
+    "filter_attr_has_assets": "Includes brushes or project files",
+    "btn_settings": "Settings",
+    "tooltip_view_grid": "Show courses as cards",
+    "tooltip_view_list": "Show courses as a list",
+    "tooltip_copy_list": "Copy a list of \"URLs and titles\" or \"Baidu links and titles\" in one click",
+    "tooltip_add_course": "Add a course (Ctrl+N), or press Ctrl+V to add one from a copied URL or image",
+    "sidebar_tags_title": "Tags",
+    "sidebar_clear_tags": "Clear filters",
+    "sidebar_all_courses": "All courses ({count})",
+    "sidebar_no_tags": "No tags yet",
+    "sidebar_tag_item": "{name} ({count})",
+    "sidebar_multi_hint": "Click tags to filter (you can pick several)",
+    "empty_welcome_title": "Welcome to CourseShelf",
+    "empty_welcome_body": "Keep track of the courses you've bought on online learning platforms.\n\nTo start your list:\n• Click \"+ Add course\" at the top right (Ctrl+N)\n• Copy a course URL or cover image, then press Ctrl+V in the main window\n• Load an existing .zip backup with \"Backup ▾ → Import backup\"",
+    "empty_btn_add_first": "+ Add your first course",
+    "empty_btn_import": "Import a backup...",
+    "no_match_title": "No courses match",
+    "no_match_body": "Try other search words, or clear the tag filters on the left.",
+    "no_match_clear_btn": "Clear search and tag filters",
+    "card_no_instructor": "No artist",
+    "card_no_site": "No URL",
+    "card_no_notes": "(No notes)",
+    "context_open_detail": "Show details",
+    "context_open_url": "Open course page in browser",
+    "context_open_cloud": "Open cloud download link",
+    "context_open_local_folder": "Open local course folder",
+    "context_copy_passcode": "Copy passcode ({code})",
+    "context_copy_archive_pwd": "Copy archive password",
+    "context_copy_single_url_title": "Copy this course's URL and title",
+    "context_copy_single_cloud_title": "Copy this course's Baidu link and title",
+    "context_mark_watch": "Set watch progress",
+    "context_mark_download": "Set download status",
+    "context_edit": "Edit course (Ctrl+E)",
+    "context_delete": "Delete course (Delete)",
+    "dl_not_downloaded": "Not downloaded",
+    "dl_downloading": "Downloading",
+    "dl_pending_extract": "To extract and sort",
+    "dl_pending_upload": "To upload to cloud",
+    "dl_uploaded_cloud": "In my cloud",
+    "dl_archived_hdd": "Archived to drive",
+    "dl_dual_backup": "Cloud + drive backup",
+    "dl_short_pending_extract": "To extract",
+    "dl_short_pending_upload": "To upload",
+    "dl_short_uploaded_cloud": "In cloud",
+    "dl_short_archived_hdd": "Archived",
+    "dl_short_dual_backup": "2 backups",
+    "watch_unwatched": "Not started",
+    "watch_watching": "Watching",
+    "watch_completed": "Finished",
+    "sub_unset": "Not set",
+    "sub_zh_tw": "Trad. Chinese subs",
+    "sub_zh_cn": "Simp. Chinese subs",
+    "sub_machine_zh": "AI-translated Chinese subs",
+    "sub_foreign": "Original-language subs",
+    "sub_none": "No subtitles",
+    "attr_has_assets": "Assets",
+    "attr_has_assets_full": "Includes brushes, project files or assets",
+    "detail_window_title": "Course details",
+    "detail_instructor_label": "Artist:",
+    "detail_site_label": "Site:",
+    "detail_price_label": "Price:",
+    "detail_price_unset": "Not set",
+    "detail_download_label": "Download status:",
+    "detail_watch_label": "Watch progress:",
+    "detail_subtitle_label": "Subtitles and assets:",
+    "detail_cloud_section": "Cloud downloads and local files",
+    "detail_cloud_url_label": "Cloud link:",
+    "detail_cloud_passcode_label": "Passcode:",
+    "detail_archive_pwd_label": "Archive password:",
+    "detail_local_folder_label": "Local folder:",
+    "detail_btn_open_cloud": "Open cloud link",
+    "detail_btn_copy_passcode": "Copy passcode",
+    "detail_btn_copy_archive_pwd": "Copy archive password",
+    "detail_btn_open_folder": "Open local folder",
+    "detail_copied_temp": "Copied!",
+    "detail_folder_missing_title": "Local folder not found",
+    "detail_folder_missing_msg": "This folder can't be found. Check the path, or connect the external drive:\n\n{path}",
+    "detail_added_date_label": "Added:",
+    "detail_updated_date_label": "Last updated:",
+    "detail_url_label": "Course URL:",
+    "detail_tags_label": "Tags:",
+    "detail_notes_label": "Notes",
+    "detail_no_tags": "No tags",
+    "detail_no_url": "No URL",
+    "detail_btn_open_url": "Open course page",
+    "detail_btn_open_url_disabled_tip": "Only secure https:// URLs can be opened",
+    "detail_btn_edit": "Edit",
+    "detail_btn_delete": "Delete",
+    "detail_btn_close": "Close",
+    "form_add_title": "Add course",
+    "form_edit_title": "Edit course",
+    "form_url_label": "Course URL:",
+    "form_url_placeholder": "Paste the course page URL to fill in the title, artist and cover automatically...",
+    "form_btn_fetch_web": "Auto-fill",
+    "form_btn_fetch_web_busy": "Reading...",
+    "form_instructor_label": "Artist:",
+    "form_instructor_placeholder": "Artist, instructor or creator name",
+    "form_price_label": "Price:",
+    "form_price_placeholder": "Optional, e.g. 2980 or 39.99",
+    "form_title_label": "Title (required):",
+    "form_title_placeholder": "Full course title",
+    "form_tags_label": "Tags:",
+    "form_tags_placeholder": "Separate tags with commas, e.g. illustration, character design, lighting",
+    "form_cloud_url_label": "Cloud link:",
+    "form_cloud_url_placeholder": "Paste a Baidu or Google Drive link (or the whole share text with its passcode)",
+    "form_cloud_passcode_label": "Passcode:",
+    "form_cloud_passcode_placeholder": "E.g. Baidu's 4-character code",
+    "form_archive_pwd_label": "Archive password:",
+    "form_archive_pwd_placeholder": "Password for the archive files",
+    "form_status_row_label": "Download and progress:",
+    "form_attr_row_label": "Subtitles and assets:",
+    "form_local_folder_label": "Local folder:",
+    "form_local_folder_placeholder": "Optional: where the downloaded course is on this PC or an external drive",
+    "form_btn_browse_folder": "Choose folder...",
+    "form_notes_label": "Notes:",
+    "form_notes_placeholder": "Progress, key points, the account you bought it with, or other notes...",
+    "form_image_label": "Cover:",
+    "form_btn_save": "Save",
+    "form_btn_cancel": "Cancel",
+    "form_btn_delete": "Delete course",
+    "url_recognized_coloso_with_instructor": "Recognized: {site} (artist looks like {instructor})",
+    "url_recognized_site_only": "Site: {site}",
+    "url_non_https_hint": "Note: \"Open course page\" only accepts https:// URLs.",
+    "web_fetch_loading": "Reading the page title, artist, category and cover in the background...",
+    "web_fetch_screenshot_loading": "Taking a clean banner screenshot with the local browser...",
+    "web_fetch_done_og": "✓ Filled in from the web page, with its official cover",
+    "web_fetch_done_screenshot": "✓ Filled in from the web page, with a banner screenshot",
+    "web_fetch_done_text_only": "✓ Filled in the title and artist (no cover found; try \"Take page screenshot\")",
+    "web_fetch_failed": "Couldn't read the page (it may need a login or block bots). Fill it in yourself or click \"Take page screenshot\"",
+    "web_screenshot_failed": "Couldn't take a screenshot of the page (check the URL, and that Edge or Chrome is installed).",
+    "img_ocr_loading": "Reading the title, artist and category from the image offline...",
+    "img_ocr_done": "✓ Read text from the image and filled in the empty fields",
+    "img_ocr_empty": "No course text found in the image.",
+    "img_ocr_failed": "Couldn't read text from the image (make sure Windows OCR is installed for that language).",
+    "cloud_share_parsed_hint": "✓ Split the {provider} link and passwords out of the text",
+    "duplicate_url_warning_header": "This course is already in your list (same course URL):",
+    "duplicate_cloud_warning_header": "This cloud link is already in your list (avoid buying or downloading twice):",
+    "duplicate_url_item": "• {instructor} | {title}",
+    "duplicate_url_item_no_instructor": "• {title}",
+    "img_drop_hint": "Drop an image here, or use the buttons below\n(JPG, PNG, WebP or GIF)",
+    "img_btn_choose": "Choose image...",
+    "img_btn_paste": "Paste from clipboard",
+    "img_btn_web_screenshot": "Take page screenshot",
+    "img_btn_ocr": "Read text from image",
+    "img_btn_ocr_busy": "Reading image...",
+    "img_btn_remove": "Remove image",
+    "img_dialog_title": "Choose a cover image",
+    "img_dialog_filter": "Images (*.jpg *.jpeg *.png *.webp *.gif)",
+    "img_unsupported_msg": "That image format isn't supported. Choose a JPG, PNG, WebP or GIF image.",
+    "img_clipboard_empty_msg": "There's no image on the clipboard.",
+    "url_invalid_scheme_title": "Can't open this URL",
+    "url_invalid_scheme_msg": "To keep your PC safe, \"Open course page\" only opens URLs that start with https://.",
+    "validation_title_required_title": "Enter a course title",
+    "validation_title_required_msg": "The course title is required. Enter one before saving.",
+    "confirm_delete_title": "Delete course?",
+    "confirm_delete_msg": "Delete \"{title}\"?\nIts cover image is deleted too. This can't be undone.",
+    "site_coloso_kr": "Korea",
+    "site_coloso_global": "Global",
+    "site_coloso_jp": "Japan",
+    "copy_no_url": "(no URL)",
+    "copy_no_cloud_url": "(no cloud link)",
+    "copy_passcode_part": "Passcode: {code}",
+    "copy_archive_pwd_part": "Archive password: {pwd}",
+    "status_course_count": "Showing {shown} of {total} courses",
+    "status_downloaded_part": "{downloaded} downloaded",
+    "status_spending_part": "Spent: {spending}",
+    "status_copied_url_list": "Copied {count} courses (URLs and titles) to the clipboard",
+    "status_copied_cloud_list": "Copied {count} courses (Baidu links and titles) to the clipboard",
+    "status_copied_text": "Copied to the clipboard",
+    "status_copy_empty": "No courses to copy in the current results",
+    "status_quick_paste_nothing": "The clipboard has no URL, cloud share text or image to add",
+    "status_added": "Added: {title}",
+    "status_updated": "Updated: {title}",
+    "status_deleted": "Deleted: {title}",
+    "export_dialog_title": "Export CourseShelf backup",
+    "export_dialog_filter": "ZIP backup (*.zip)",
+    "export_default_filename": "courseshelf-backup-{date}.zip",
+    "export_success_title": "Backup exported",
+    "export_success_msg": "Exported {count} courses and their images to:\n{path}",
+    "import_dialog_title": "Choose a backup to import",
+    "import_dialog_filter": "ZIP backup (*.zip)",
+    "import_mode_title": "How to import",
+    "import_mode_prompt": "How should \"{filename}\" be imported?",
+    "import_mode_merge_label": "Merge into my list (recommended)",
+    "import_mode_merge_desc": "Keeps your current courses and adds the new ones from the backup; courses with the same URL are skipped.",
+    "import_mode_replace_label": "Replace my whole list",
+    "import_mode_replace_desc": "Removes all current courses and covers and uses only what's in the backup.",
+    "import_btn_confirm": "Import",
+    "import_btn_cancel": "Cancel",
+    "import_replace_confirm_title": "Replace all your data?",
+    "import_replace_confirm_msg": "You chose \"Replace my whole list\".\n\nAll {current_count} courses in your list and their covers will be permanently deleted and replaced with the backup's data.\n(A safety backup is saved in the backups folder first.)\n\nReplace everything?",
+    "import_success_title": "Backup imported",
+    "import_merge_success_msg": "Merged: added {imported} courses, skipped {skipped} with URLs already in your list.",
+    "import_replace_success_msg": "Replaced: loaded {imported} courses.",
+    "settings_title": "Settings",
+    "settings_data_group": "Data folder and update safety",
+    "settings_data_desc": "The course database (courses.db), covers (images/) and automatic backups (backups/) are kept in this folder. Installing a new version keeps all of it:",
+    "settings_btn_open_folder": "Open folder",
+    "settings_btn_open_backups": "Open backups",
+    "settings_appearance_group": "Appearance",
+    "settings_theme_label": "Theme:",
+    "settings_theme_system": "Match system",
+    "settings_theme_light": "Light",
+    "settings_theme_dark": "Dark",
+    "settings_update_group": "Version and updates",
+    "settings_current_version_label": "Current version: v{version}",
+    "settings_auto_check_checkbox": "Check for new versions in the background at startup",
+    "settings_btn_check_now": "Check for updates now",
+    "settings_btn_close": "Done",
+    "update_banner_text": "Version v{latest} is available (you have v{current}). Your courses and covers are kept when you update",
+    "update_banner_btn_view": "View update / install...",
+    "update_banner_btn_skip": "Skip this version",
+    "update_banner_btn_dismiss": "Close",
+    "update_checking_status": "Checking GitHub for the latest version...",
+    "update_up_to_date_title": "You're up to date",
+    "update_up_to_date_msg": "You already have the latest version (v{version}).",
+    "update_check_failed_title": "Couldn't check for updates",
+    "update_check_failed_msg": "Couldn't reach GitHub to check for the latest version:\n{error}\n\nOpen the GitHub Releases page in your browser instead?",
+    "update_dialog_title": "Version v{latest} is available",
+    "update_dialog_header": "A new version of CourseShelf is available",
+    "update_dialog_versions": "Current: v{current}   →   Latest: v{latest}",
+    "update_dialog_safety_note": "Your data is safe: before updating, a full backup ZIP (courses and covers) is saved in your data folder, and all your data is kept after installing.",
+    "update_dialog_notes_label": "What's new:",
+    "update_dialog_notes_empty": "(This version has no release notes. Use the button below to see it on GitHub.)",
+    "update_btn_install_now": "Download and install",
+    "update_btn_open_release": "Open GitHub download page",
+    "update_btn_later": "Later",
+    "update_progress_backup": "Saving a safety backup before updating...",
+    "update_progress_downloading": "Downloading the installer... {percent}% ({downloaded_mb:.1f} / {total_mb:.1f} MB)",
+    "update_progress_downloading_unknown": "Downloading the installer... ({downloaded_mb:.1f} MB so far)",
+    "update_progress_launching": "Downloaded and verified, and your data is backed up. Starting the installer...",
+    "update_download_failed_title": "Update download failed",
+    "update_download_failed_msg": "Something went wrong downloading the installer:\n{error}\n\nYour data wasn't affected. Open the GitHub download page to download it yourself?",
+    "error_dialog_title": "Something went wrong",
+    "error_generic_header": "Something unexpected went wrong. CourseShelf caught the error safely.",
+    "error_log_hint": "Details were written to the log file:\n{log_path}",
+    "error_detail_label": "Error: ",
+    # ---- v1.4 ----
+    "action_copy_list_btn": "Copy list",
+    "action_copy_selected_btn": "Copy selected ({count})",
+    "btn_backup_menu": "Backup",
+    "seg_view_grid": "Cards",
+    "seg_view_list": "List",
+    "btn_toggle_drawer": "Details",
+    "tooltip_toggle_drawer": "Show or hide the details panel (Ctrl+I)",
+    "action_toggle_drawer": "Show &details panel",
+    "nav_section_quick": "Quick views",
+    "nav_section_media": "Archive location",
+    "nav_section_tags": "Tags",
+    "nav_all": "All courses",
+    "nav_wishlist": "Wishlist",
+    "nav_expiring": "Links expiring",
+    "nav_pending_work": "To organize",
+    "nav_needs_refill": "Needs files",
+    "nav_cloud": "In my cloud",
+    "nav_wishlist_tip": "Courses you want but have not bought; excluded from spending and download counts",
+    "nav_expiring_tip": "Source link expires within 3 days or already expired, and the download is not finished",
+    "nav_pending_work_tip": "Downloaded, but not yet extracted, organized or uploaded",
+    "nav_needs_refill_tip": "Ongoing series, missing subtitles or damaged files",
+    "nav_cloud_tip": "Uploaded to your own cloud, or with a personal archive link",
+    "nav_media_all": "All locations",
+    "nav_media_empty": "No course has an archive drive yet",
+    "nav_tags_hint": "Click tags to filter; you can pick several",
+    "drawer_empty_title": "No course selected",
+    "drawer_empty_body": "Click a course to see its details here.\nDouble-click or press Ctrl+E to edit.",
+    "drawer_collapse_tip": "Hide the details panel",
+    "drawer_section_links": "Links",
+    "drawer_section_local": "Local files & archive",
+    "drawer_section_purchase": "Purchase",
+    "drawer_section_notes": "Notes",
+    "drawer_source_link": "Course page",
+    "drawer_cloud_link": "Source cloud",
+    "drawer_archive_link": "My archive",
+    "drawer_resource_unnamed": "Resource {n}",
+    "drawer_passcode": "Code {code}",
+    "drawer_has_archive_pwd": "Has archive password",
+    "drawer_btn_open": "Open",
+    "drawer_btn_copy": "Copy",
+    "drawer_btn_copy_passcode": "Copy code",
+    "drawer_btn_copy_archive_pwd": "Copy archive password",
+    "drawer_btn_open_folder": "Open folder",
+    "drawer_copied": "Copied",
+    "drawer_folder_label": "Folder",
+    "drawer_folder_scan": "{size} · {videos} videos",
+    "drawer_folder_archives": "The folder still has archive files to clean up",
+    "drawer_folder_not_scanned": "Folder not scanned yet",
+    "drawer_media_label": "Archive drive",
+    "drawer_volume": "Volume",
+    "drawer_channel": "Channel",
+    "drawer_date": "Date",
+    "drawer_price": "Price",
+    "drawer_expiry_expired": "Source link expired on {date}",
+    "drawer_expiry_soon": "Source link expires on {date} ({days} days left). Download it soon.",
+    "drawer_expiry_today": "Source link expires today ({date}). Download it soon.",
+    "drawer_expiry_set": "Source link expires on {date}",
+    "drawer_btn_edit": "Edit",
+    "drawer_btn_delete": "Delete",
+    "drawer_no_notes": "No notes",
+    "drawer_added": "Added {date}",
+    "drawer_open_url_disabled_tip": "Only https:// links can be opened",
+    "integrity_unknown": "Not checked",
+    "integrity_verified": "Complete, verified",
+    "integrity_ongoing": "Ongoing, more files due",
+    "integrity_defective": "Missing subtitles / damaged",
+    "ownership_owned": "Owned",
+    "ownership_wishlist": "Wishlist",
+    "card_expired": "Link expired",
+    "card_expires_in": "{days} days left",
+    "card_expires_today": "Expires today",
+    "card_folder_info": "{size} · {videos} videos",
+    "card_folder_archives": "Archives left",
+    "qa_open_url": "Open course page",
+    "qa_open_folder": "Open local folder",
+    "qa_copy_code": "Copy code",
+    "qa_edit": "Edit",
+    "batch_select_all": "Select page",
+    "batch_clear": "Clear selection",
+    "batch_set_status": "Download status",
+    "batch_add_tags": "Add tags…",
+    "batch_move": "Move to…",
+    "batch_move_owned": "Move to owned",
+    "batch_move_wishlist": "Move to wishlist",
+    "batch_delete": "Delete",
+    "batch_tags_title": "Add tags",
+    "batch_tags_prompt": "Tags to add to {count} courses (comma-separated):",
+    "batch_delete_title": "Delete selected courses",
+    "batch_delete_msg": "Delete the {count} selected courses?\n\nA safety backup is saved to the backups folder first.",
+    "status_batch_updated": "Updated {count} courses",
+    "status_batch_deleted": "Deleted {count} courses",
+    "form_section_basic": "Basics",
+    "form_section_files": "Cloud & files",
+    "form_section_purchase": "Purchase & status",
+    "form_section_notes": "Notes & cover",
+    "form_archive_url_label": "My archive:",
+    "form_archive_url_placeholder": "Where you keep your own copy, e.g. a Google Drive link or an rclone path like gdrive:Courses/…",
+    "form_expires_label": "Link expires:",
+    "form_date_unset": "Not set",
+    "form_btn_clear_date": "Clear",
+    "form_resources_label": "Extra resources:",
+    "form_resources_hint": "E.g. a brush pack, subtitle patch or a second share link. Paste a whole share message to split out the code.",
+    "res_col_label": "Name",
+    "res_col_url": "Link",
+    "res_col_passcode": "Code",
+    "res_col_archive": "Archive password",
+    "form_btn_add_resource": "+ Add resource",
+    "form_btn_remove_resource": "Remove selected",
+    "form_ownership_label": "Ownership:",
+    "form_channel_label": "Bought from:",
+    "form_channel_placeholder": "E.g. official site, a reseller, group buy",
+    "form_purchase_date_label": "Bought on:",
+    "form_integrity_label": "File integrity:",
+    "form_media_label": "Archive drive:",
+    "form_media_placeholder": "E.g. HDD-01",
+    "menu_tools": "Tools",
+    "action_scan_all_folders": "Scan all local folders",
+    "action_scan_checked_folders": "Scan folders of checked courses",
+    "action_relocate_folders": "Find moved folders again",
+    "action_rename_folders": "Rename folders by template…",
+    "action_extract_archives": "Extract archives in folder…",
+    "action_view_tree": "View folder tree",
+    "context_folder_menu": "Local folder",
+    "context_scan_folder": "Scan folder",
+    "batch_folder": "Folders",
+    "scan_progress": "Scanning folders {done}/{total}: {title}",
+    "scan_btn_cancel": "Cancel",
+    "scan_done": "Scan finished: {ok} folders, {relocated} moved, {failed} not found",
+    "scan_cancelled": "Scan cancelled",
+    "scan_none": "No course has a local folder set",
+    "scan_busy": "A scan is already running",
+    "scan_relocated_one": "The folder moved; updated to: {path}",
+    "folder_drive_offline_title": "Drive not connected",
+    "folder_drive_offline_msg": "This folder is on the drive \"{label}\", which isn't connected.\n\nConnect the drive and try again.\n\n{path}",
+    "folder_unknown_drive": "(unnamed drive)",
+    "drawer_btn_scan": "Scan",
+    "drawer_btn_rename": "Rename",
+    "drawer_btn_extract": "Extract",
+    "drawer_btn_tree": "Tree",
+    "drawer_scanned_at": "Scanned {date}",
+    "drawer_volume_serial": "Drive serial {serial}",
+    "tree_title": "Folder tree: {title}",
+    "tree_filter_placeholder": "Filter file names…",
+    "tree_empty": "No tree yet. Scan the folder first.",
+    "tree_summary": "{size} · {videos} videos · scanned {date} (viewable even when the drive is unplugged)",
+    "tree_btn_copy": "Copy tree",
+    "tree_btn_close": "Close",
+    "rename_title": "Rename folders by template",
+    "rename_template_label": "Name template:",
+    "rename_fields_hint": "Fields: {instructor}, {title}, {platform}, {channel} (bought from), {purchase_date}, {year}, {media} (archive drive), {id}",
+    "rename_col_course": "Course",
+    "rename_col_old": "Current name",
+    "rename_col_new": "New name",
+    "rename_status_unchanged": "Unchanged",
+    "rename_status_missing": "Folder not found",
+    "rename_status_conflict": "Name taken; number added",
+    "rename_status_no_folder": "No folder set",
+    "rename_summary": "{count} folders will be renamed",
+    "rename_btn_apply": "Rename",
+    "rename_btn_cancel": "Cancel",
+    "rename_failed": "These folders couldn't be renamed (they may be open in another program):\n\n{items}",
+    "rename_done": "Renamed {count} folders",
+    "extract_title": "Extract: {title}",
+    "extract_tool_label": "Extractor:",
+    "extract_password_label": "Password:",
+    "extract_dest_label": "Extract to:",
+    "extract_dest_here": "The archive's folder",
+    "extract_dest_subfolder": "A subfolder named after the archive",
+    "extract_recursive": "Include archives in subfolders",
+    "extract_trash_after": "Move archives to the Recycle Bin when all succeed",
+    "extract_advance_status": "Set the download status to \"{status}\" when done",
+    "extract_files_label": "Archives to extract (first volume only for split sets):",
+    "extract_no_archives": "No .zip, .rar or .7z archives in this folder.",
+    "extract_no_tool": "7-Zip or Bandizip wasn't found. Install one, or set the path to 7z.exe / bz.exe in Settings.",
+    "extract_btn_start": "Extract",
+    "extract_btn_stop": "Stop",
+    "extract_btn_close": "Close",
+    "extract_running": "Extracting {index}/{total}: {name}",
+    "extract_wrong_password": "Wrong password: {name}\nCheck the password and try again.",
+    "extract_failed": "Failed to extract: {name}",
+    "extract_all_done": "All {count} archives extracted",
+    "extract_partial": "{ok} extracted, {failed} failed",
+    "extract_stopped": "Stopped",
+    "extract_trashed": "Moved {count} archives to the Recycle Bin",
+    "settings_folder_group": "Local folders",
+    "settings_template_label": "Folder name template:",
+    "settings_extractor_label": "Extractor:",
+    "settings_extractor_auto": "Detect automatically",
+    "settings_extractor_browse": "Browse…",
+    "settings_extractor_found": "Found: {name} ({path})",
+    "settings_extractor_missing": "Neither 7-Zip nor Bandizip was found",
+    "settings_extractor_filter": "Extractor (7z.exe bz.exe 7za.exe)",
+    "action_upload_rclone": "Upload to cloud with Rclone…",
+    "action_copy_rclone_command": "Copy rclone upload command",
+    "action_show_upload_log": "Upload progress and log",
+    "drawer_btn_upload": "Upload",
+    "drawer_btn_rclone_cmd": "Copy command",
+    "upload_title": "Upload to your cloud with Rclone",
+    "upload_exe_label": "rclone:",
+    "upload_remote_label": "Remote destination:",
+    "upload_extra_label": "Extra flags:",
+    "upload_remote_invalid": "Enter an rclone remote as \"remote:path\", for example gdrive:Courses/",
+    "upload_col_course": "Course",
+    "upload_col_folder": "Local folder",
+    "upload_col_dest": "Destination",
+    "upload_col_state": "Status",
+    "upload_dry_run": "Dry run first (--dry-run: list what would be copied without uploading)",
+    "upload_update_status": "When done, set the status to \"Uploaded to cloud\" (\"Cloud + HDD\" if already archived to a drive)",
+    "upload_backfill": "When done, fill in the personal archive link with the remote path",
+    "upload_backfill_tip": "Courses that already have an https share link keep it",
+    "upload_command_label": "Matching rclone commands (you can run them in a terminal yourself):",
+    "upload_btn_copy_command": "Copy commands",
+    "upload_btn_cancel": "Cancel",
+    "upload_btn_start": "Start upload",
+    "upload_btn_dry_run": "Start dry run",
+    "upload_btn_log": "Log",
+    "upload_btn_stop": "Stop",
+    "upload_btn_stop_all": "Stop all",
+    "upload_btn_clear_finished": "Clear finished",
+    "upload_btn_copy_log": "Copy log",
+    "upload_btn_close": "Close",
+    "upload_log_title": "Rclone upload progress and log",
+    "upload_idle": "No upload in progress",
+    "upload_state_queued": "Queued",
+    "upload_state_running": "Uploading {percent}%",
+    "upload_state_ok": "Done",
+    "upload_state_dry_ok": "Dry run done",
+    "upload_state_cancelled": "Cancelled",
+    "upload_state_failed": "Failed",
+    "upload_eta": "ETA {eta}",
+    "upload_status_running": "Uploading {index}/{total}: {title}",
+    "upload_log_start": "▶ Uploading \"{title}\" → {dest}",
+    "upload_log_dry_suffix": " (dry run)",
+    "upload_log_ok": "✔ \"{title}\" done",
+    "upload_log_cancelled": "■ \"{title}\" cancelled",
+    "upload_log_failed": "✖ \"{title}\" failed: {message}",
+    "upload_failed_start": "Could not start rclone. Check its path in Settings",
+    "upload_failed_crash": "rclone exited unexpectedly",
+    "upload_queued": "Added {count} courses to the upload queue",
+    "upload_already_queued": "These courses are already in the upload queue",
+    "upload_all_done": "Uploads finished: {ok} done, {failed} failed, {cancelled} cancelled",
+    "upload_quit_title": "Upload in progress",
+    "upload_quit_msg": "{count} courses are still uploading or waiting.\n\nQuitting now stops the upload. Next time, rclone skips files that were already copied.\n\nQuit anyway?",
+    "rclone_command_copied": "Copied {count} rclone commands",
+    "rclone_remote_missing_title": "No remote destination set",
+    "rclone_remote_missing_msg": "Set a default Rclone remote in Settings first, for example gdrive:Courses/.",
+    "rclone_missing_title": "rclone not found",
+    "rclone_missing_msg": "Uploading to your cloud needs rclone, which wasn't found on this computer.\n\nDownload it from the rclone website, or run this in a terminal:\nwinget install Rclone.Rclone\n\nAfter installing, run rclone config to add your cloud account. If rclone isn't on PATH, set the path to rclone.exe in Settings.\n\nEverything else keeps working.",
+    "rclone_missing_open_settings": "Open Settings",
+    "rclone_missing_open_download": "Open download page",
+    "rclone_exit_1": "Syntax or usage error (code {code})",
+    "rclone_exit_2": "An error occurred (code {code}). See the log",
+    "rclone_exit_3": "Directory not found (code {code})",
+    "rclone_exit_4": "File not found (code {code})",
+    "rclone_exit_5": "Temporary error; try again later (code {code})",
+    "rclone_exit_6": "Some files failed to transfer (code {code})",
+    "rclone_exit_7": "Fatal error, such as an account or config problem (code {code})",
+    "rclone_exit_8": "Transfer limit exceeded (code {code})",
+    "rclone_exit_9": "No files were transferred (code {code})",
+    "rclone_exit_other": "rclone exited with code {code}",
+    "settings_rclone_group": "Rclone cloud upload",
+    "settings_rclone_path_label": "rclone program:",
+    "settings_rclone_auto": "Find automatically",
+    "settings_rclone_filter": "rclone (rclone.exe)",
+    "settings_rclone_found": "Found: {path}",
+    "settings_rclone_missing": "rclone not found (other features are unaffected)",
+    "settings_rclone_remote_label": "Default remote:",
+    "settings_rclone_remote_placeholder": "E.g. gdrive:Courses/",
+    "settings_rclone_args_label": "Extra flags:",
+    "settings_rclone_args_placeholder": "E.g. --transfers 4 --bwlimit 20M",
+    "settings_rclone_hint": "Each course goes to \"remote/folder name\" with rclone copy, which never deletes files already in the cloud.",
+    "settings_rclone_test": "Check remotes",
+    "settings_rclone_testing": "Reading rclone remotes…",
+    "settings_rclone_remotes": "Remotes configured in rclone: {names}",
+    "settings_rclone_no_remotes": "rclone has no remotes yet. Run rclone config in a terminal first",
+    "settings_rclone_remote_not_found": "Note: rclone has no remote named \"{name}\"",
+    "settings_rclone_remote_invalid": "The remote should look like \"remote:path\"",
+    "settings_rclone_test_failed": "Could not run rclone: {error}",
+    "action_batch_check": "Batch duplicate check…",
+    "btn_batch_check": "Batch check",
+    "tooltip_batch_check": "Paste a seller's course list and see which ones you already own (Ctrl+Shift+D)",
+    "batch_check_title": "Check a list before buying",
+    "batch_check_hint": "One course per line. Mix course URLs, Baidu or Google Drive links and plain course names; lines that only hold a passcode are skipped.",
+    "batch_check_placeholder": "For example:\nhttps://coloso.global/products/…\nhttps://pan.baidu.com/s/1xxxx passcode: abcd\nPainting light and shadow, advanced",
+    "batch_check_paste": "Paste",
+    "batch_check_clear": "Clear",
+    "batch_check_run": "Check",
+    "batch_check_stop": "Stop",
+    "batch_check_line_count": "{count} courses",
+    "batch_check_running": "Checking… {done} of {total}",
+    "batch_check_empty": "Nothing to check",
+    "batch_check_summary": "{total} courses: {owned} owned, {similar} possible duplicates, {wishlist} on wishlist, {not_owned} not owned",
+    "batch_check_cat_owned": "Already owned",
+    "batch_check_cat_similar": "Possible duplicate",
+    "batch_check_cat_wishlist": "On your wishlist",
+    "batch_check_cat_not_owned": "Not owned",
+    "batch_check_cat_count": "{name} ({count})",
+    "batch_check_col_input": "Your list",
+    "batch_check_col_match": "Course in your library",
+    "batch_check_col_reason": "Matched by",
+    "batch_check_reason_url": "Same course URL",
+    "batch_check_reason_cloud": "Same cloud link",
+    "batch_check_reason_name": "Similar name, {percent}%",
+    "batch_check_wishlist_suffix": " (wishlist)",
+    "batch_check_copy_not_owned": "Copy not-owned list",
+    "batch_check_include_wishlist": "Include wishlist items",
+    "batch_check_copied": "Copied {count} not-owned lines",
+    "batch_check_nothing_to_copy": "Nothing to copy: you own all of them",
+    "batch_check_close": "Close",
+    "batch_check_open_tip": "Double-click to select this course in the main window",
+    "batch_check_not_found_in_view": "This course was hidden by the current filters, so the filters were cleared",
+    "action_mark_purchased": "Mark as purchased…",
+    "drawer_btn_mark_purchased": "Mark as purchased",
+    "purchase_dialog_title": "Mark as purchased",
+    "purchase_dialog_intro": "\"{title}\" moves from your wishlist to purchased and starts counting toward spending. You can fill in the price and download link now.",
+    "purchase_dialog_confirm": "Mark as purchased",
+    "purchase_cloud_parsed": "Passcode or archive password taken from the shared text",
+    "purchase_done": "Moved \"{title}\" to purchased",
+    "filter_integrity_all": "Any file integrity",
+    "filter_channel_all": "Any purchase channel",
+    "filter_channel_none": "(No channel)",
+    "settings_language_label": "Language / 語言:",
+    "settings_language_restart": "The new language applies after you restart CourseShelf.",
+    "settings_language_changed": "Language changed to {language}. Restart CourseShelf to apply it",
+    "price_free": "Free",
+    "badge_sub_zh_tw": "Trad. CN subs",
+    "badge_sub_zh_cn": "Simp. CN subs",
+    "badge_sub_machine_zh": "AI subs",
+    "badge_sub_foreign": "Orig. subs",
+    "badge_sub_none": "No subs",
+    "badge_baidu": "Baidu",
+    "cloud_provider_baidu": "Baidu Netdisk",
+    "cloud_provider_gdrive": "Google Drive",
+    "cloud_provider_quark": "Quark Drive",
+    "cloud_provider_aliyun": "Aliyun Drive",
+    "cloud_provider_other": "Cloud link",
+    "cloud_provider_generic": "cloud",
+    "cloud_share_source": "Cloud source: {provider}",
+    "fmt_label_value": "{label}: {value}",
+    "fmt_paren": "{text} ({note})",
+    "fmt_status_separator": " | ",
+    "fmt_name_separator": " | ",
+    "placeholder_course_label": "Course",
+    "err_import_mode": "Unsupported import mode: {mode}",
+    "err_backup_not_zip": "That file isn't a valid ZIP backup.",
+    "err_backup_no_data": "The backup has no data.json.",
+    "err_backup_bad_data": "data.json is invalid: the courses list is missing.",
+    "err_backup_bad_entry": "Course {index} in data.json is invalid.",
+    "err_backup_entry_no_title": "Course {index} in data.json has no title.",
+    "err_backup_read": "Couldn't read the backup: {error}",
+    "err_title_required": "A course title is required.",
+    "err_course_not_found": "No course with ID {course_id}.",
+    "err_image_not_found": "Image file not found: {path}",
+    "err_image_empty": "The image is empty.",
+    "err_image_format": "Unsupported image format: {format}",
+    "err_image_format_unknown": "unknown",
+    "err_image_unreadable": "Couldn't read the image. Make sure the file isn't damaged and is a supported format.",
+    "err_ocr_empty": "The image is empty",
+    "err_ocr_no_powershell": "PowerShell wasn't found, so Windows offline OCR can't run",
+    "err_ocr_failed": "Windows OCR failed",
+    "err_invalid_url": "Invalid URL",
+    "err_update_redirect_version": "Couldn't read the latest version number from GitHub's redirect.",
+    "err_update_rate_limited": "GitHub's API rate limit was hit and the fallback check also failed: {error}",
+    "err_update_http": "GitHub returned an error (HTTP {code})",
+    "err_update_bad_payload": "GitHub returned data in an unexpected format.",
+    "err_update_no_tag": "The GitHub release has no valid version tag.",
+    "err_update_unsafe_url": "The installer URL isn't safe, so the download was stopped.",
+    "err_update_not_exe": "The downloaded file isn't a valid Windows program (a firewall may have blocked it, or it's damaged).",
+    "err_update_size": "The installer size doesn't match (expected {expected} bytes, got {actual} bytes).",
+    "err_update_sha256": "The installer failed its SHA-256 check, so it wasn't run.",
+    "err_update_no_installer": "No valid installer found: {path}",
+}
+
+# v1.4 起新增的區段起點（保留給舊測試使用；現在所有欄位都必須有英文）
+V14_KEYS_START = "seg_view_grid"
+
+LANG_ZH_TW = "zh_TW"
+LANG_EN = "en"
+DEFAULT_LANGUAGE = LANG_ZH_TW
+# 語言選單用該語言自己的名稱顯示，不跟著介面語言翻譯
+LANGUAGE_CHOICES: tuple[tuple[str, str], ...] = ((LANG_ZH_TW, "繁體中文"), (LANG_EN, "English"))
+
+_ZH_TW_VALUES: dict[str, str] = {f.name: f.default for f in fields(Strings)}
+_current_language = LANG_ZH_TW
+
+
+def normalize_language(code: object) -> str:
+    """把設定檔裡的語言代碼整理成支援的值；不認得的一律回到繁體中文。"""
+    raw = str(code or "").strip().replace("-", "_").lower()
+    if raw.startswith("en"):
+        return LANG_EN
+    return LANG_ZH_TW
+
+
+def set_language(code: object) -> str:
+    """把全域 S 換成指定語言（英文缺漏的欄位退回中文），回傳實際套用的語言代碼。"""
+    global _current_language
+    lang = normalize_language(code)
+    table = ENGLISH if lang == LANG_EN else {}
+    for name, zh in _ZH_TW_VALUES.items():
+        object.__setattr__(S, name, table.get(name, zh))
+    _current_language = lang
+    _apply_qt_locale(lang)
+    return lang
+
+
+def _apply_qt_locale(lang: str) -> None:
+    """日期欄位的月份、星期名稱跟著介面語言（只影響之後才建立的元件）。"""
+    try:
+        from PySide6.QtCore import QLocale
+    except ImportError:  # pragma: no cover - 純資料層測試不一定載入 Qt
+        return
+    if lang == LANG_EN:
+        QLocale.setDefault(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
+    else:
+        QLocale.setDefault(QLocale.system())
+
+
+def current_language() -> str:
+    return _current_language
+
+
+def language_display_name(code: object) -> str:
+    lang = normalize_language(code)
+    return next(name for key, name in LANGUAGE_CHOICES if key == lang)

@@ -5,12 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QThread, QUrl, Signal
-from PySide6.QtGui import QCloseEvent, QDesktopServices, QFont
+from PySide6.QtCore import QProcess, QThread, QTimer, QUrl, Qt, Signal
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QFont, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QFileDialog,
     QFormLayout,
     QFrame,
     QGroupBox,
@@ -22,11 +23,17 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QRadioButton,
+    QScrollArea,
     QVBoxLayout,
+    QWidget,
 )
 
 from courseshelf import __version__
-from courseshelf.i18n import S
+from courseshelf.extractors import detect_extractors
+from courseshelf.i18n import DEFAULT_LANGUAGE, LANGUAGE_CHOICES, S, normalize_language
+from courseshelf.naming import DEFAULT_FOLDER_TEMPLATE
+from courseshelf import rclone as rclone_mod
+from courseshelf.rclone import detect_rclone, is_valid_remote, parse_listremotes, remote_name
 from courseshelf.models import ThemeMode, UpdateCheckResult
 from courseshelf.ui.theme import ThemeManager
 from courseshelf.updater import GITHUB_RELEASES_PAGE_URL, download_update_installer
@@ -100,19 +107,36 @@ class SettingsDialog(QDialog):
         *,
         auto_check_updates: bool = True,
         on_check_update_callback: Callable[[], None] | None = None,
+        folder_name_template: str = "",
+        extractor_path: str = "",
+        rclone_path: str = "",
+        rclone_remote: str = "",
+        rclone_extra_args: str = "",
+        language: str = DEFAULT_LANGUAGE,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._data_dir = Path(data_dir)
+        self._rclone_probe: QProcess | None = None
         self._backups_dir = self._data_dir / "backups"
         self._theme_manager = theme_manager
         self._on_check_update_callback = on_check_update_callback
 
         self.setWindowTitle(S.settings_title)
-        self.setMinimumWidth(540)
+        self.setMinimumWidth(560)
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 18, 20, 18)
+        # 設定項目放在可捲動區域：螢幕較矮的筆電也看得到底部的按鈕
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 16)
+        outer.setSpacing(10)
+        self.scroll = QScrollArea(self)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget(self.scroll)
+        content.setObjectName("SettingsContent")
+        root = QVBoxLayout(content)
+        root.setContentsMargins(20, 18, 20, 4)
         root.setSpacing(14)
 
         # 1. 資料存放位置與更新保護
@@ -157,6 +181,18 @@ class SettingsDialog(QDialog):
         self.theme_combo.currentIndexChanged.connect(self._on_theme_changed)
         app_form.addRow(S.settings_theme_label, self.theme_combo)
 
+        self.language_combo = QComboBox(appearance_group)
+        for code, name in LANGUAGE_CHOICES:
+            self.language_combo.addItem(name, code)
+        lang_idx = self.language_combo.findData(normalize_language(language))
+        self.language_combo.setCurrentIndex(max(lang_idx, 0))
+        self._initial_language = self.language
+        self.lbl_language_note = QLabel(S.settings_language_restart, appearance_group)
+        self.lbl_language_note.setObjectName("SecondaryLabel")
+        self.lbl_language_note.setWordWrap(True)
+        app_form.addRow(S.settings_language_label, self.language_combo)
+        app_form.addRow("", self.lbl_language_note)
+
         root.addWidget(appearance_group)
 
         # 3. 版本與自動更新檢查
@@ -181,6 +217,67 @@ class SettingsDialog(QDialog):
 
         root.addWidget(update_group)
 
+        # 4. 本機資料夾工具
+        folder_group = QGroupBox(S.settings_folder_group, self)
+        folder_form = QFormLayout(folder_group)
+        folder_form.setContentsMargins(14, 14, 14, 14)
+        self.template_edit = QLineEdit(folder_name_template, folder_group)
+        self.template_edit.setPlaceholderText(DEFAULT_FOLDER_TEMPLATE)
+        folder_form.addRow(S.settings_template_label, self.template_edit)
+        tool_row = QHBoxLayout()
+        self.extractor_edit = QLineEdit(extractor_path, folder_group)
+        self.extractor_edit.setPlaceholderText(S.settings_extractor_auto)
+        self.extractor_edit.setClearButtonEnabled(True)
+        btn_browse = QPushButton(S.settings_extractor_browse, folder_group)
+        btn_browse.clicked.connect(self._browse_extractor)
+        tool_row.addWidget(self.extractor_edit, stretch=1)
+        tool_row.addWidget(btn_browse)
+        folder_form.addRow(S.settings_extractor_label, tool_row)
+        self.lbl_extractor = QLabel(folder_group)
+        self.lbl_extractor.setObjectName("SecondaryLabel")
+        self.lbl_extractor.setWordWrap(True)
+        folder_form.addRow("", self.lbl_extractor)
+        self.extractor_edit.editingFinished.connect(self._refresh_extractor_label)
+        self._refresh_extractor_label()
+        root.addWidget(folder_group)
+
+        # 5. Rclone 雲端上傳
+        rclone_group = QGroupBox(S.settings_rclone_group, self)
+        rclone_form = QFormLayout(rclone_group)
+        rclone_form.setContentsMargins(14, 14, 14, 14)
+        rclone_row = QHBoxLayout()
+        self.rclone_edit = QLineEdit(rclone_path, rclone_group)
+        self.rclone_edit.setPlaceholderText(S.settings_rclone_auto)
+        self.rclone_edit.setClearButtonEnabled(True)
+        btn_rclone_browse = QPushButton(S.settings_extractor_browse, rclone_group)
+        btn_rclone_browse.clicked.connect(self._browse_rclone)
+        rclone_row.addWidget(self.rclone_edit, stretch=1)
+        rclone_row.addWidget(btn_rclone_browse)
+        rclone_form.addRow(S.settings_rclone_path_label, rclone_row)
+        self.lbl_rclone = QLabel(rclone_group)
+        self.lbl_rclone.setObjectName("SecondaryLabel")
+        self.lbl_rclone.setWordWrap(True)
+        rclone_form.addRow("", self.lbl_rclone)
+        remote_row = QHBoxLayout()
+        self.remote_edit = QLineEdit(rclone_remote, rclone_group)
+        self.remote_edit.setPlaceholderText(S.settings_rclone_remote_placeholder)
+        self.btn_rclone_test = QPushButton(S.settings_rclone_test, rclone_group)
+        self.btn_rclone_test.clicked.connect(self.check_rclone_remotes)
+        remote_row.addWidget(self.remote_edit, stretch=1)
+        remote_row.addWidget(self.btn_rclone_test)
+        rclone_form.addRow(S.settings_rclone_remote_label, remote_row)
+        self.rclone_args_edit = QLineEdit(rclone_extra_args, rclone_group)
+        self.rclone_args_edit.setPlaceholderText(S.settings_rclone_args_placeholder)
+        rclone_form.addRow(S.settings_rclone_args_label, self.rclone_args_edit)
+        self.lbl_rclone_check = QLabel(S.settings_rclone_hint, rclone_group)
+        self.lbl_rclone_check.setObjectName("SecondaryLabel")
+        self.lbl_rclone_check.setWordWrap(True)
+        rclone_form.addRow("", self.lbl_rclone_check)
+        self.rclone_edit.editingFinished.connect(self._refresh_rclone_label)
+        self.remote_edit.editingFinished.connect(self._validate_remote)
+        self._refresh_rclone_label()
+        root.addWidget(rclone_group)
+
         # 關閉按鈕
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
@@ -188,11 +285,148 @@ class SettingsDialog(QDialog):
         btn_close.setObjectName("PrimaryButton")
         btn_close.clicked.connect(self.accept)
         btn_row.addWidget(btn_close)
-        root.addLayout(btn_row)
+        btn_row.setContentsMargins(20, 0, 20, 0)
+        root.addStretch(1)
+        self.scroll.setWidget(content)
+        outer.addWidget(self.scroll, stretch=1)
+        outer.addLayout(btn_row)
+        self._fit_to_screen(content)
+
+    def _fit_to_screen(self, content: QWidget) -> None:
+        hint = content.sizeHint()
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        avail = screen.availableGeometry().height() if screen is not None else 900
+        height = min(hint.height() + 70, int(avail * 0.88))
+        self.resize(max(self.minimumWidth(), hint.width() + 24), height)
 
     @property
     def auto_check_updates(self) -> bool:
         return self.chk_auto_update.isChecked()
+
+    @property
+    def folder_name_template(self) -> str:
+        text = self.template_edit.text().strip()
+        return "" if text == DEFAULT_FOLDER_TEMPLATE else text
+
+    @property
+    def extractor_path(self) -> str:
+        return self.extractor_edit.text().strip()
+
+    @property
+    def language(self) -> str:
+        return normalize_language(self.language_combo.currentData())
+
+    @property
+    def language_changed(self) -> bool:
+        return self.language != self._initial_language
+
+    @property
+    def rclone_path(self) -> str:
+        return self.rclone_edit.text().strip().strip('"')
+
+    @property
+    def rclone_remote(self) -> str:
+        return self.remote_edit.text().strip()
+
+    @property
+    def rclone_extra_args(self) -> str:
+        return self.rclone_args_edit.text().strip()
+
+    def _browse_rclone(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, S.settings_rclone_path_label, "", S.settings_rclone_filter)
+        if path:
+            self.rclone_edit.setText(str(Path(path)))
+            self._refresh_rclone_label()
+
+    def _refresh_rclone_label(self) -> str:
+        exe = detect_rclone(self.rclone_path)
+        self.lbl_rclone.setText(S.settings_rclone_found.format(path=exe) if exe else S.settings_rclone_missing)
+        self.btn_rclone_test.setEnabled(bool(exe))
+        return exe
+
+    def _set_rclone_check(self, text: str, *, warn: bool = False) -> None:
+        self.lbl_rclone_check.setText(text)
+        self.lbl_rclone_check.setObjectName("DrawerWarn" if warn else "SecondaryLabel")
+        self.lbl_rclone_check.style().unpolish(self.lbl_rclone_check)
+        self.lbl_rclone_check.style().polish(self.lbl_rclone_check)
+
+    def _validate_remote(self) -> bool:
+        remote = self.rclone_remote
+        if remote and not is_valid_remote(remote):
+            self._set_rclone_check(S.settings_rclone_remote_invalid, warn=True)
+            return False
+        self._set_rclone_check(S.settings_rclone_hint)
+        return True
+
+    def check_rclone_remotes(self) -> None:
+        """在背景執行 rclone listremotes，列出已設定的遠端，並檢查填的遠端名稱存不存在。"""
+        exe = self._refresh_rclone_label()
+        if not exe or self._rclone_probe is not None:
+            return
+        program, prefix = rclone_mod.rclone_invocation(exe)
+        proc = QProcess(self)
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
+        proc.finished.connect(lambda code, status: self._on_rclone_probe_finished(proc, code, status))
+        proc.errorOccurred.connect(lambda err: self._on_rclone_probe_error(proc, err))
+        self._rclone_probe = proc
+        self.btn_rclone_test.setEnabled(False)
+        self._set_rclone_check(S.settings_rclone_testing)
+        # --ask-password=false：設定檔有加密時直接失敗，不會卡著等輸入
+        proc.start(program, [*prefix, "listremotes", "--ask-password=false"])
+        proc.closeWriteChannel()
+        QTimer.singleShot(15000, lambda: proc.kill() if self._rclone_probe is proc else None)
+
+    def _on_rclone_probe_error(self, proc: QProcess, error: QProcess.ProcessError) -> None:
+        if error == QProcess.ProcessError.FailedToStart and self._rclone_probe is proc:
+            self._rclone_probe = None
+            self.btn_rclone_test.setEnabled(True)
+            self._set_rclone_check(S.settings_rclone_test_failed.format(error=proc.errorString()), warn=True)
+            proc.deleteLater()
+
+    def _on_rclone_probe_finished(self, proc: QProcess, code: int, status: QProcess.ExitStatus) -> None:
+        if self._rclone_probe is not proc:
+            return
+        self._rclone_probe = None
+        self.btn_rclone_test.setEnabled(True)
+        out = bytes(proc.readAllStandardOutput()).decode("utf-8", errors="replace")
+        err = bytes(proc.readAllStandardError()).decode("utf-8", errors="replace").strip()
+        proc.deleteLater()
+        if status != QProcess.ExitStatus.NormalExit or code != 0:
+            detail = err.splitlines()[-1] if err else f"exit {code}"
+            self._set_rclone_check(S.settings_rclone_test_failed.format(error=detail), warn=True)
+            return
+        names = parse_listremotes(out)
+        if not names:
+            self._set_rclone_check(S.settings_rclone_no_remotes, warn=True)
+            return
+        text = S.settings_rclone_remotes.format(names="、".join(names))
+        wanted = remote_name(self.rclone_remote)
+        if self.rclone_remote and not is_valid_remote(self.rclone_remote):
+            self._set_rclone_check(text + "\n" + S.settings_rclone_remote_invalid, warn=True)
+        elif wanted and wanted not in names:
+            self._set_rclone_check(text + "\n" + S.settings_rclone_remote_not_found.format(name=wanted), warn=True)
+        else:
+            self._set_rclone_check(text)
+
+    def done(self, result: int) -> None:  # noqa: D401
+        if self._rclone_probe is not None:
+            probe, self._rclone_probe = self._rclone_probe, None
+            probe.kill()
+            probe.waitForFinished(1000)
+        super().done(result)
+
+    def _browse_extractor(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, S.settings_extractor_label, "", S.settings_extractor_filter)
+        if path:
+            self.extractor_edit.setText(str(Path(path)))
+            self._refresh_extractor_label()
+
+    def _refresh_extractor_label(self) -> None:
+        found = detect_extractors(custom_path=self.extractor_path)
+        if found:
+            self.lbl_extractor.setText(S.settings_extractor_found.format(name=found[0].display_name, path=found[0].exe))
+        else:
+            self.lbl_extractor.setText(S.settings_extractor_missing)
 
     def _open_data_folder(self) -> None:
         self._data_dir.mkdir(parents=True, exist_ok=True)
