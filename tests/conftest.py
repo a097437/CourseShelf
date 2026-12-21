@@ -8,6 +8,10 @@ import sys
 
 import pytest
 
+# 原生 Windows 桌面會限制頂層視窗的寬度，讓寬版測試受執行機解析度影響。
+# 在建立 QApplication 前預設使用離屏平台，並隔離測試用的剪貼簿。
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 # 避免一般介面測試在背景發送真實網路請求或啟動無頭瀏覽器
 os.environ.setdefault("COURSESHELF_DISABLE_AUTO_WEB_FETCH", "1")
 

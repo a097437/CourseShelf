@@ -7,7 +7,6 @@ from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
-    QColor,
     QDesktopServices,
     QFont,
     QGuiApplication,
@@ -41,6 +40,7 @@ from courseshelf.models import (
     format_price,
     format_size_bytes,
 )
+from courseshelf.ui.cover import paint_placeholder
 from courseshelf.ui.flow_layout import FlowLayout
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors
@@ -199,13 +199,7 @@ class _Cover(QWidget):
                 src = QRectF(0, (ph - ch) / 2, pw, ch)
             painter.drawPixmap(rect, pix, src)
             return
-        painter.fillRect(rect, QColor(self._bg))
-        font = QFont(self.font())
-        font.setPointSize(30)
-        font.setBold(True)
-        painter.setFont(font)
-        painter.setPen(QColor("#FFFFFF"))
-        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self._label)
+        paint_placeholder(painter, rect, self._label, self._bg, 30)
 
 
 def _pill(text: str, parent: QWidget, *, tag: bool = False) -> QLabel:
@@ -243,9 +237,14 @@ class DetailDrawer(QFrame):
 
         # 標頭：收合按鈕
         header = QHBoxLayout()
-        header.setContentsMargins(14, 8, 8, 0)
+        header.setContentsMargins(16, 8, 10, 4)
+        heading = QLabel(S.btn_toggle_drawer, self)
+        heading.setObjectName("DrawerHeading")
+        header.addWidget(heading)
         header.addStretch(1)
         self.btn_collapse = QToolButton(self)
+        self.btn_collapse.setObjectName("DrawerCollapse")
+        self.btn_collapse.setAccessibleName(S.drawer_collapse_tip)
         self.btn_collapse.setAutoRaise(True)
         self.btn_collapse.setToolTip(S.drawer_collapse_tip)
         self.btn_collapse.clicked.connect(self.collapse_requested.emit)
@@ -264,11 +263,13 @@ class DetailDrawer(QFrame):
 
         # 底部固定按鈕
         self.footer = QFrame(self)
+        self.footer.setObjectName("DrawerFooter")
         foot = QHBoxLayout(self.footer)
         foot.setContentsMargins(16, 8, 16, 12)
         foot.setSpacing(8)
         self.lbl_added = QLabel("", self.footer)
         self.lbl_added.setObjectName("MutedLabel")
+        self.lbl_added.setWordWrap(True)
         foot.addWidget(self.lbl_added, stretch=1)
         self.btn_edit = QPushButton(S.drawer_btn_edit, self.footer)
         self.btn_edit.setObjectName("PrimaryButton")
@@ -297,6 +298,7 @@ class DetailDrawer(QFrame):
 
     def _apply_icons(self) -> None:
         self.btn_collapse.setIcon(make_icon("close", self._colors.text_secondary, 14))
+        self.btn_edit.setIcon(make_icon("edit", self._colors.accent_fg))
 
     def _new_body(self) -> None:
         """每次換課程都建立新的內容容器：先在畫面外排好版，再一次換上去，不會閃出重疊畫面。"""
@@ -451,11 +453,12 @@ class DetailDrawer(QFrame):
         """名稱＋網址（可選取）＋「開啟」「複製」按鈕。"""
         cap = QLabel(caption, self.body)
         cap.setObjectName("SecondaryLabel")
+        cap.setWordWrap(True)
         self.body_layout.addWidget(cap)
         shown = url if len(url) <= 72 else url[:69] + "…"
         self.body_layout.addWidget(self._value_label(shown, elide_tip=url if shown != url else ""))
-        row = QHBoxLayout()
-        row.setSpacing(6)
+        box = QWidget(self.body)
+        row = FlowLayout(box, h_spacing=6)
         safe = is_safe_https_url(url)
         if safe or always_open_button:
             btn_open = self._small_button(S.drawer_btn_open, "open")
@@ -471,14 +474,13 @@ class DetailDrawer(QFrame):
         row.addWidget(btn_copy)
         if copy_attr:
             setattr(self, copy_attr, btn_copy)
-        row.addStretch(1)
-        self.body_layout.addLayout(row)
+        self.body_layout.addWidget(box)
 
     def _secret_row(self, passcode: str, archive_pwd: str, *, primary: bool) -> None:
         if not passcode and not archive_pwd:
             return
-        row = QHBoxLayout()
-        row.setSpacing(6)
+        box = QWidget(self.body)
+        row = FlowLayout(box, h_spacing=6)
         if passcode:
             btn = self._small_button(S.drawer_passcode.format(code=passcode), "copy")
             btn.setToolTip(S.drawer_btn_copy_passcode)
@@ -492,8 +494,7 @@ class DetailDrawer(QFrame):
             row.addWidget(btn2)
             if primary:
                 self.btn_copy_archive_pwd = btn2
-        row.addStretch(1)
-        self.body_layout.addLayout(row)
+        self.body_layout.addWidget(box)
 
     # ---- 各區塊 ----
     def _build_header(self, course: Course) -> None:

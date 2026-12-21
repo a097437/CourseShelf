@@ -34,6 +34,7 @@ from courseshelf.image_store import (
     get_placeholder_info,
     is_supported_image_file,
 )
+from courseshelf.ui.cover import paint_placeholder
 
 
 def qimage_to_png_bytes(qimage: QImage) -> bytes:
@@ -128,16 +129,8 @@ class _ImagePreviewCanvas(QWidget):
             painter.drawPixmap(int(x), int(y), scaled)
         else:
             label, bg_hex = get_placeholder_info(self._instructor, self._title)
-            painter.fillRect(rect, QColor(bg_hex))
-
-            initials_font = QFont(self.font())
-            initials_font.setPointSize(26)
-            initials_font.setBold(True)
-            painter.setFont(initials_font)
-            painter.setPen(QColor("#FFFFFF"))
-
             top_area = QRectF(rect.left(), rect.top() + 18, rect.width(), 72)
-            painter.drawText(top_area, Qt.AlignmentFlag.AlignCenter, label)
+            paint_placeholder(painter, rect, label, bg_hex, 26, label_area=top_area)
 
             hint_font = QFont(self.font())
             hint_font.setPointSize(9)
