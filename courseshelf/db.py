@@ -612,6 +612,49 @@ class CourseDatabase:
                     self._set_course_tags(course_id, normalize_tag_list(current + tags))
         return affected
 
+    def mark_purchased(
+        self,
+        course_id: int,
+        *,
+        price_amount: float | None = None,
+        price_currency: str | None = None,
+        purchase_date: str | None = None,
+        purchase_channel: str | None = None,
+        cloud_url: str | None = None,
+        cloud_passcode: str | None = None,
+        archive_password: str | None = None,
+    ) -> Course | None:
+        """願望清單「轉為已購買」：改為已購買，並寫入有給的欄位（None 代表保留原值）。"""
+        if self.get_course(course_id) is None:
+            return None
+        assignments = ["ownership = ?", "updated_at = ?"]
+        params: list[object] = [Ownership.OWNED.value, utc_now_iso()]
+
+        def put(column: str, value: object) -> None:
+            assignments.append(f"{column} = ?")
+            params.append(value)
+
+        if price_amount is not None:
+            put("price_amount", max(0.0, round(float(price_amount), 2)))
+        if price_currency is not None:
+            put("price_currency", normalize_currency(price_currency))
+        if purchase_date is not None:
+            put("purchase_date", normalize_iso_date(purchase_date))
+        if purchase_channel is not None:
+            put("purchase_channel", purchase_channel.strip())
+        if cloud_url is not None:
+            put("cloud_url", cloud_url.strip())
+            put("normalized_cloud_url", normalize_cloud_url_for_compare(cloud_url))
+        if cloud_passcode is not None:
+            put("cloud_passcode", cloud_passcode.strip())
+        if archive_password is not None:
+            put("archive_password", archive_password.strip())
+        with self._conn:
+            self._conn.execute(
+                f"UPDATE courses SET {', '.join(assignments)} WHERE id = ?", (*params, course_id)
+            )
+        return self.get_course(course_id)
+
     def save_folder_scan(self, course_id: int, result: FolderScanResult) -> None:
         """寫入本機資料夾掃描結果與目錄樹快照。"""
         scanned_at = result.scanned_at or utc_now_iso()
@@ -807,6 +850,7 @@ class CourseDatabase:
         quick_view: str | None = None,
         media_label: str | None = None,
         integrity_status: str | None = None,
+        purchase_channel: str | None = None,
         search_snapshots: bool = True,
         pin_expiring: bool = False,
         today: date | None = None,
@@ -816,6 +860,7 @@ class CourseDatabase:
         - 預設多選標籤採聯集，tag_match_all=True 改為交集。
         - quick_view：all／wishlist／expiring／pending_work／needs_refill／cloud。
         - media_label：只顯示歸檔在指定硬碟標籤的課程。
+        - purchase_channel：只顯示指定購買管道；空字串代表「未填購買管道」，None 代表不篩選。
         - search_snapshots：搜尋時一併比對離線目錄樹快照（外接硬碟沒接上也搜得到）。
         - pin_expiring：把來源連結快到期／已過期且尚未下載完成的課程排在最前面。
         """
@@ -883,6 +928,10 @@ class CourseDatabase:
         if integrity_status and integrity_status != "all":
             where_clauses.append("c.integrity_status = ?")
             params.append(normalize_integrity_status(integrity_status))
+
+        if purchase_channel is not None:
+            where_clauses.append("TRIM(c.purchase_channel) = ? COLLATE NOCASE")
+            params.append(purchase_channel.strip())
 
         if download_status and download_status != "all":
             where_clauses.append("c.download_status = ?")

@@ -695,6 +695,49 @@ class Strings:
     settings_rclone_remote_not_found: str = "注意：rclone 裡沒有名為「{name}」的遠端"
     settings_rclone_remote_invalid: str = "遠端目標格式應為「遠端名稱:路徑」"
     settings_rclone_test_failed: str = "無法執行 rclone：{error}"
+    action_batch_check: str = "批次查重…"
+    btn_batch_check: str = "批次查重"
+    tooltip_batch_check: str = "貼上賣家的課程清單，一次檢查哪些已經買過（Ctrl+Shift+D）"
+    batch_check_title: str = "買前批次撞課檢查"
+    batch_check_hint: str = "每行一門課，可以混合貼上官網網址、百度／Google 雲端連結或課程名稱；只有提取碼的行會自動略過。"
+    batch_check_placeholder: str = "例如：\nhttps://coloso.global/products/…\n链接: https://pan.baidu.com/s/1xxxx 提取码: abcd\n厚塗光影進階班"
+    batch_check_paste: str = "從剪貼簿貼上"
+    batch_check_clear: str = "清空"
+    batch_check_run: str = "開始比對"
+    batch_check_stop: str = "停止"
+    batch_check_line_count: str = "{count} 門課"
+    batch_check_running: str = "比對中… {done}／{total}"
+    batch_check_empty: str = "沒有可以比對的課程"
+    batch_check_summary: str = "共 {total} 門：已擁有 {owned}、疑似撞課 {similar}、願望清單 {wishlist}、未購買 {not_owned}"
+    batch_check_cat_owned: str = "確定已擁有"
+    batch_check_cat_similar: str = "疑似撞課"
+    batch_check_cat_wishlist: str = "已在願望清單"
+    batch_check_cat_not_owned: str = "未購買"
+    batch_check_cat_count: str = "{name}（{count}）"
+    batch_check_col_input: str = "貼上的內容"
+    batch_check_col_match: str = "收藏中的課程"
+    batch_check_col_reason: str = "比對依據"
+    batch_check_reason_url: str = "課程網址相同"
+    batch_check_reason_cloud: str = "雲端連結相同"
+    batch_check_reason_name: str = "名稱相似 {percent}%"
+    batch_check_wishlist_suffix: str = "（願望清單）"
+    batch_check_copy_not_owned: str = "複製未購買清單"
+    batch_check_include_wishlist: str = "包含願望清單裡的"
+    batch_check_copied: str = "已複製 {count} 行未購買清單"
+    batch_check_nothing_to_copy: str = "沒有未購買的課程"
+    batch_check_close: str = "關閉"
+    batch_check_open_tip: str = "雙擊可在主視窗選取這門課"
+    batch_check_not_found_in_view: str = "這門課被目前的篩選條件隱藏了，已清除篩選"
+    action_mark_purchased: str = "轉為已購買…"
+    drawer_btn_mark_purchased: str = "轉為已購買"
+    purchase_dialog_title: str = "轉為已購買"
+    purchase_dialog_intro: str = "「{title}」會從願望清單移到已購買，開始計入花費統計。可以順手補上價格與下載連結。"
+    purchase_dialog_confirm: str = "轉為已購買"
+    purchase_cloud_parsed: str = "已從分享文拆出提取碼或解壓密碼"
+    purchase_done: str = "已把「{title}」轉為已購買"
+    filter_integrity_all: str = "全部完整性"
+    filter_channel_all: str = "全部購買管道"
+    filter_channel_none: str = "（未填購買管道）"
 
 
 S = Strings()
@@ -980,6 +1023,49 @@ ENGLISH: dict[str, str] = {
     "settings_rclone_remote_not_found": "Note: rclone has no remote named \"{name}\"",
     "settings_rclone_remote_invalid": "The remote should look like \"remote:path\"",
     "settings_rclone_test_failed": "Could not run rclone: {error}",
+    "action_batch_check": "Batch duplicate check…",
+    "btn_batch_check": "Batch check",
+    "tooltip_batch_check": "Paste a seller's course list and see which ones you already own (Ctrl+Shift+D)",
+    "batch_check_title": "Check a list before buying",
+    "batch_check_hint": "One course per line. Mix course URLs, Baidu or Google Drive links and plain course names; lines that only hold a passcode are skipped.",
+    "batch_check_placeholder": "For example:\nhttps://coloso.global/products/…\nhttps://pan.baidu.com/s/1xxxx passcode: abcd\nPainting light and shadow, advanced",
+    "batch_check_paste": "Paste",
+    "batch_check_clear": "Clear",
+    "batch_check_run": "Check",
+    "batch_check_stop": "Stop",
+    "batch_check_line_count": "{count} courses",
+    "batch_check_running": "Checking… {done} of {total}",
+    "batch_check_empty": "Nothing to check",
+    "batch_check_summary": "{total} courses: {owned} owned, {similar} possible duplicates, {wishlist} on wishlist, {not_owned} not owned",
+    "batch_check_cat_owned": "Already owned",
+    "batch_check_cat_similar": "Possible duplicate",
+    "batch_check_cat_wishlist": "On your wishlist",
+    "batch_check_cat_not_owned": "Not owned",
+    "batch_check_cat_count": "{name} ({count})",
+    "batch_check_col_input": "Your list",
+    "batch_check_col_match": "Course in your library",
+    "batch_check_col_reason": "Matched by",
+    "batch_check_reason_url": "Same course URL",
+    "batch_check_reason_cloud": "Same cloud link",
+    "batch_check_reason_name": "Similar name, {percent}%",
+    "batch_check_wishlist_suffix": " (wishlist)",
+    "batch_check_copy_not_owned": "Copy not-owned list",
+    "batch_check_include_wishlist": "Include wishlist items",
+    "batch_check_copied": "Copied {count} not-owned lines",
+    "batch_check_nothing_to_copy": "Nothing to copy: you own all of them",
+    "batch_check_close": "Close",
+    "batch_check_open_tip": "Double-click to select this course in the main window",
+    "batch_check_not_found_in_view": "This course was hidden by the current filters, so the filters were cleared",
+    "action_mark_purchased": "Mark as purchased…",
+    "drawer_btn_mark_purchased": "Mark as purchased",
+    "purchase_dialog_title": "Mark as purchased",
+    "purchase_dialog_intro": "\"{title}\" moves from your wishlist to purchased and starts counting toward spending. You can fill in the price and download link now.",
+    "purchase_dialog_confirm": "Mark as purchased",
+    "purchase_cloud_parsed": "Passcode or archive password taken from the shared text",
+    "purchase_done": "Moved \"{title}\" to purchased",
+    "filter_integrity_all": "Any file integrity",
+    "filter_channel_all": "Any purchase channel",
+    "filter_channel_none": "(No channel)",
 }
 
 # 必須有英文的欄位：v1.4 新增區段（測試會檢查）

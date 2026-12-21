@@ -222,6 +222,7 @@ class DetailDrawer(QFrame):
     collapse_requested = Signal()
     status_message = Signal(str)
     folder_action_requested = Signal(str, int)  # FOLDER_ACTION_*, course_id
+    purchase_requested = Signal(int)  # 願望清單「轉為已購買」
 
     COVER_DECODE_WIDTH = 760
 
@@ -321,6 +322,7 @@ class DetailDrawer(QFrame):
             "btn_view_tree",
             "btn_upload",
             "btn_rclone_cmd",
+            "btn_mark_purchased",
             "lbl_expiry",
         ):
             if hasattr(self, attr):
@@ -539,6 +541,17 @@ class DetailDrawer(QFrame):
         if course.has_assets:
             flow.addWidget(_pill(S.attr_has_assets, badges))
         self.body_layout.addWidget(badges)
+
+        if course.is_wishlist:
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 2, 0, 2)
+            btn = QPushButton(S.drawer_btn_mark_purchased, self.body)
+            btn.setObjectName("PrimaryButton")
+            btn.clicked.connect(lambda: self.purchase_requested.emit(int(course.id)))
+            row.addWidget(btn)
+            row.addStretch(1)
+            self.body_layout.addLayout(row)
+            self.btn_mark_purchased = btn
 
         msg, warn = expiry_message(course, self.today)
         if msg:

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QComboBox,
+    QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -108,11 +109,14 @@ from courseshelf.ui.rclone_upload import (
     UploadStatusWidget,
     show_rclone_missing,
 )
+from courseshelf.ui.batch_check_dialog import BatchCheckDialog
 from courseshelf.ui.course_form_dialog import (
     CourseFormDialog,
     download_status_options,
+    integrity_status_options,
     watch_status_options,
 )
+from courseshelf.ui.purchase_dialog import PurchaseDialog
 from courseshelf.ui.course_model import CourseListModel
 from courseshelf.ui.dialogs_misc import BackupImportModeDialog, SettingsDialog, UpdateDialog
 from courseshelf.ui.error_dialog import run_safely
@@ -299,6 +303,7 @@ class MainWindow(QMainWindow):
         self.upload_manager.job_finished.connect(self._on_upload_job_finished)
         self.upload_manager.idle.connect(self._on_upload_idle)
         self._upload_log_dialog: UploadLogDialog | None = None
+        self._batch_check_dialog: BatchCheckDialog | None = None
         self._latest_update_result: UpdateCheckResult | None = None
         self._settings: AppSettings = self.settings_store.load()
 
@@ -469,6 +474,11 @@ class MainWindow(QMainWindow):
 
         # 工具選單
         tools_menu = menubar.addMenu(S.menu_tools)
+        self.act_batch_check = QAction(S.action_batch_check, self)
+        self.act_batch_check.setShortcut(QKeySequence("Ctrl+Shift+D"))
+        self.act_batch_check.triggered.connect(lambda: self.action_batch_check())
+        tools_menu.addAction(self.act_batch_check)
+        tools_menu.addSeparator()
         self.act_scan_all_folders = QAction(S.action_scan_all_folders, self)
         self.act_scan_all_folders.triggered.connect(self.action_scan_all_folders)
         tools_menu.addAction(self.act_scan_all_folders)
@@ -565,6 +575,11 @@ class MainWindow(QMainWindow):
         self.btn_view_list.clicked.connect(lambda: self.set_view_mode(ViewMode.LIST))
         tb_layout.addWidget(seg)
 
+        self.btn_batch_check = QPushButton(S.btn_batch_check, toolbar)
+        self.btn_batch_check.setToolTip(S.tooltip_batch_check)
+        self.btn_batch_check.clicked.connect(lambda: self.action_batch_check())
+        tb_layout.addWidget(self.btn_batch_check)
+
         # 複製清單下拉按鈕（選擇性一鍵複製「網址與標題」或「百度網盤與標題」）
         self.btn_copy_list = QPushButton(S.action_copy_list_btn, toolbar)
         self.btn_copy_list.setToolTip(S.tooltip_copy_list)
@@ -642,6 +657,20 @@ class MainWindow(QMainWindow):
         self.attr_filter_combo.addItem(S.filter_attr_has_assets, "has_assets")
         self.attr_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
         fb_layout.addWidget(self.attr_filter_combo)
+
+        self.integrity_filter_combo = QComboBox(filter_bar)
+        self.integrity_filter_combo.addItem(S.filter_integrity_all, "all")
+        for val, label in integrity_status_options():
+            self.integrity_filter_combo.addItem(label, val)
+        self.integrity_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
+        fb_layout.addWidget(self.integrity_filter_combo)
+
+        self.channel_filter_combo = QComboBox(filter_bar)
+        self.channel_filter_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.channel_filter_combo.addItem(S.filter_channel_all, None)
+        self.channel_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
+        self.channel_filter_combo.setVisible(False)
+        fb_layout.addWidget(self.channel_filter_combo)
 
         self.btn_reset_quick_filters = QPushButton(S.sidebar_clear_tags, filter_bar)
         self.btn_reset_quick_filters.setVisible(False)
@@ -730,6 +759,7 @@ class MainWindow(QMainWindow):
         self.drawer.edit_requested.connect(self._on_drawer_edit)
         self.drawer.folder_action_requested.connect(self._on_folder_action)
         self.drawer.delete_requested.connect(self._on_drawer_delete)
+        self.drawer.purchase_requested.connect(lambda cid: self.action_mark_purchased(cid))
         self.drawer.collapse_requested.connect(lambda: self.set_drawer_visible(False))
         self.drawer.status_message.connect(lambda msg: self.statusBar().showMessage(msg, 2500))
         self.splitter.addWidget(self.drawer)
@@ -898,8 +928,34 @@ class MainWindow(QMainWindow):
         self.sidebar.update_quick_counts(self.db.count_quick_views(today=self._today()))
         self.sidebar.update_media_labels(self.db.list_media_label_counts(), self.db.count_courses())
         self.sidebar.update_tags(self.db.list_tag_counts())
+        self._refresh_channel_filter()
 
     refresh_sidebar = refresh_tags
+
+    def _refresh_channel_filter(self) -> None:
+        """購買管道下拉跟著資料更新；目前選的管道已不存在時回到「全部」。只有填過管道才顯示。"""
+        combo = self.channel_filter_combo
+        current = combo.currentData()
+        channels: list[str] = []
+        seen: set[str] = set()
+        for name in self.db.list_purchase_channels():
+            key = name.strip().casefold()
+            if key and key not in seen:
+                seen.add(key)
+                channels.append(name.strip())
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem(S.filter_channel_all, None)
+        for name in channels:
+            combo.addItem(name, name)
+        if channels:
+            combo.addItem(S.filter_channel_none, "")
+        idx = combo.findData(current) if current is not None else 0
+        combo.setCurrentIndex(max(0, idx))
+        combo.blockSignals(False)
+        combo.setVisible(bool(channels))
+        if current is not None and idx < 0:
+            QTimer.singleShot(0, self.refresh_courses)
 
     @staticmethod
     def _today() -> date:
@@ -916,6 +972,8 @@ class MainWindow(QMainWindow):
         dl_filter = str(self.download_filter_combo.currentData() or "all")
         watch_filter = str(self.watch_filter_combo.currentData() or "all")
         attr_filter = str(self.attr_filter_combo.currentData() or "all")
+        integrity_filter = str(self.integrity_filter_combo.currentData() or "all")
+        channel_filter = self.channel_filter_combo.currentData()
 
         subtitle_filter = "any_zh" if attr_filter == "any_zh" else None
         has_assets_only = attr_filter == "has_assets"
@@ -926,6 +984,8 @@ class MainWindow(QMainWindow):
             dl_filter != "all"
             or watch_filter != "all"
             or attr_filter != "all"
+            or integrity_filter != "all"
+            or channel_filter is not None
             or quick_view != QUICK_VIEW_ALL
             or bool(media_label)
         )
@@ -941,6 +1001,8 @@ class MainWindow(QMainWindow):
             has_assets_only=has_assets_only,
             quick_view=quick_view,
             media_label=media_label or None,
+            integrity_status=None if integrity_filter == "all" else integrity_filter,
+            purchase_channel=channel_filter,
             pin_expiring=True,
             today=today,
         )
@@ -988,7 +1050,13 @@ class MainWindow(QMainWindow):
         self.search_edit.blockSignals(True)
         self.search_edit.clear()
         self.search_edit.blockSignals(False)
-        for combo in (self.download_filter_combo, self.watch_filter_combo, self.attr_filter_combo):
+        for combo in (
+            self.download_filter_combo,
+            self.watch_filter_combo,
+            self.attr_filter_combo,
+            self.integrity_filter_combo,
+            self.channel_filter_combo,
+        ):
             combo.blockSignals(True)
             combo.setCurrentIndex(0)
             combo.blockSignals(False)
@@ -1717,6 +1785,67 @@ class MainWindow(QMainWindow):
         self._upload_log_dialog.activateWindow()
         return self._upload_log_dialog
 
+    # ------------------------------------------------------------------
+    # 買前批次查重、願望清單轉為已購買
+    # ------------------------------------------------------------------
+
+    def action_batch_check(self, text: str | None = None) -> BatchCheckDialog:
+        """開啟（或叫回）批次查重視窗；視窗不強制回應，可以邊看結果邊在主視窗查課程。"""
+        if self._batch_check_dialog is None:
+            dlg = BatchCheckDialog(self.db.list_courses, self)
+            dlg.course_activated.connect(self.reveal_course)
+            dlg.status_message.connect(lambda msg: self.statusBar().showMessage(msg, 3000))
+            self._batch_check_dialog = dlg
+        dlg = self._batch_check_dialog
+        if text is not None:
+            dlg.set_text(text)
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+        return dlg
+
+    def reveal_course(self, course_id: int) -> None:
+        """在主視窗選取指定課程；被篩選條件藏起來時先清除篩選。"""
+        if self.db.get_course(course_id) is None:
+            return
+        if self.course_model.find_row_by_id(course_id) < 0:
+            self.clear_all_filters()
+            self.statusBar().showMessage(S.batch_check_not_found_in_view, 3000)
+        self.show_course_in_drawer(course_id)
+        row = self.course_model.find_row_by_id(course_id)
+        if row >= 0:
+            self.course_view.scrollTo(self.course_model.index(row, 0))
+
+    def action_mark_purchased(self, course_id: int, *, exec_dialog: bool = True) -> PurchaseDialog | None:
+        """願望清單 →「轉為已購買」：彈出確認視窗補填價格與雲端連結。exec_dialog=False 供測試取得視窗。"""
+        course = self.db.get_course(course_id)
+        if course is None or not course.is_wishlist:
+            return None
+        dlg = PurchaseDialog(course, channels=self.db.list_purchase_channels(), today=self._today(), parent=self)
+        if not exec_dialog:
+            return dlg
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.apply_purchase(course_id, dlg)
+        return dlg
+
+    def apply_purchase(self, course_id: int, dlg: PurchaseDialog) -> Course | None:
+        info = dlg.info()
+        updated = self.db.mark_purchased(
+            course_id,
+            price_amount=info.price_amount,
+            price_currency=info.price_currency,
+            purchase_date=info.purchase_date,
+            purchase_channel=info.purchase_channel,
+            cloud_url=info.cloud_url,
+            cloud_passcode=info.cloud_passcode,
+            archive_password=info.archive_password,
+        )
+        if updated is None:
+            return None
+        self.refresh_all(preserve_course_id=course_id)
+        self.statusBar().showMessage(S.purchase_done.format(title=updated.title), 3000)
+        return updated
+
     def _on_upload_job_finished(self, job: UploadJob) -> None:
         if job.state != UploadOutcome.OK.value or job.dry_run:
             return
@@ -2193,6 +2322,7 @@ class MainWindow(QMainWindow):
             dl_actions[a] = val
 
         menu.addSeparator()
+        act_purchase = menu.addAction(S.action_mark_purchased) if course.is_wishlist else None
         act_edit = menu.addAction(S.context_edit)
         act_del = menu.addAction(S.context_delete)
 
@@ -2229,6 +2359,8 @@ class MainWindow(QMainWindow):
             self._quick_update_course_status(course, watch_status=watch_actions[chosen])
         elif chosen in dl_actions:
             self._quick_update_course_status(course, download_status=dl_actions[chosen])
+        elif act_purchase is not None and chosen == act_purchase:
+            self.action_mark_purchased(int(course.id))
         elif chosen == act_edit:
             self.edit_course(course)
         elif chosen == act_del:
@@ -2348,6 +2480,8 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
             self.upload_manager.kill_now()
+        if self._batch_check_dialog is not None:
+            self._batch_check_dialog.close()
         if self._scan_worker is not None and self._scan_worker.isRunning():
             self._scan_worker.cancel()
             self._scan_worker.wait(3000)
