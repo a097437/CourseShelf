@@ -226,7 +226,7 @@ class CourseFormDialog(QDialog):
 
         self.setWindowTitle(S.form_edit_title if course is not None else S.form_add_title)
         self.setMinimumSize(580, 520)
-        self.resize(700, 760)
+        self.resize(700, min(760, self.screen().availableGeometry().height() - 64))
         self.setAcceptDrops(True)
 
         self._build_ui()

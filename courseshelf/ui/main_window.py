@@ -69,6 +69,7 @@ from courseshelf.models import (
 from courseshelf.paths import DataPaths, get_package_assets_dir
 from courseshelf.settings_store import AppSettings, SettingsStore
 from courseshelf.ui.batch_bar import BatchBar
+from courseshelf.ui.command_bar import CommandBar, FilterCombo
 from courseshelf.ui.course_delegate import (
     ACTION_COPY_CODE,
     ACTION_EDIT,
@@ -317,7 +318,7 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle(S.app_title)
         self.setMinimumSize(920, 600)
-        self.resize(1180, 760)
+        self.resize(1180, min(760, self.screen().availableGeometry().height() - 64))
         self._apply_window_icon()
 
         # 非同步縮圖載入器與課程資料模型
@@ -529,16 +530,16 @@ class MainWindow(QMainWindow):
         root_layout.setSpacing(0)
 
         # 1. 上方工具列
-        toolbar = QFrame(central)
+        toolbar = CommandBar(central, padding=8)
         toolbar.setObjectName("TopToolbar")
-        tb_layout = QHBoxLayout(toolbar)
-        tb_layout.setContentsMargins(14, 10, 14, 10)
-        tb_layout.setSpacing(10)
+        tb_layout = toolbar.leading
 
         self.search_edit = QLineEdit(toolbar)
         self.search_edit.setPlaceholderText(S.search_placeholder)
         self.search_edit.setClearButtonEnabled(True)
-        self.search_edit.setMinimumWidth(260)
+        self.search_edit.setMinimumWidth(200)
+        self.search_edit.setToolTip(S.search_placeholder)
+        self.search_edit.setAccessibleName(S.search_placeholder)
         self.search_edit.installEventFilter(self)
         self.search_edit.textChanged.connect(self._on_search_text_changed)
         self.search_edit.returnPressed.connect(self.flush_search)
@@ -549,6 +550,7 @@ class MainWindow(QMainWindow):
         tb_layout.addWidget(sort_lbl)
 
         self.sort_combo = QComboBox(toolbar)
+        sort_lbl.setBuddy(self.sort_combo)
         self.sort_combo.addItem(S.sort_recent, SortOrder.RECENT.value)
         self.sort_combo.addItem(S.sort_instructor_az, SortOrder.INSTRUCTOR_AZ.value)
         self.sort_combo.addItem(S.sort_title, SortOrder.TITLE.value)
@@ -581,6 +583,7 @@ class MainWindow(QMainWindow):
         self.btn_view_list.clicked.connect(lambda: self.set_view_mode(ViewMode.LIST))
         tb_layout.addWidget(seg)
 
+        tb_layout = toolbar.trailing
         self.btn_batch_check = QPushButton(S.btn_batch_check, toolbar)
         self.btn_batch_check.setToolTip(S.tooltip_batch_check)
         self.btn_batch_check.clicked.connect(lambda: self.action_batch_check())
@@ -626,6 +629,7 @@ class MainWindow(QMainWindow):
         self.btn_toggle_drawer.setAccessibleName(S.btn_toggle_drawer)
         self.btn_toggle_drawer.clicked.connect(lambda checked: self.set_drawer_visible(checked))
         tb_layout.addWidget(self.btn_toggle_drawer)
+        tb_layout.addStretch(1)
 
         # 「＋ 新增課程」主要按鈕
         self.btn_add = QPushButton(S.action_add_course, toolbar)
@@ -637,41 +641,42 @@ class MainWindow(QMainWindow):
         root_layout.addWidget(toolbar)
 
         # 1b. 快速狀態與屬性篩選列（下載狀態／觀看進度／字幕與素材）
-        filter_bar = QFrame(central)
+        filter_bar = CommandBar(central)
         filter_bar.setObjectName("TopToolbar")
-        fb_layout = QHBoxLayout(filter_bar)
-        fb_layout.setContentsMargins(14, 6, 14, 6)
-        fb_layout.setSpacing(8)
+        fb_layout = filter_bar.leading
 
-        self.download_filter_combo = QComboBox(filter_bar)
+        self.download_filter_combo = FilterCombo(filter_bar)
         self.download_filter_combo.addItem(S.filter_download_all, "all")
         for val, label in download_status_options():
             self.download_filter_combo.addItem(label, val)
         self.download_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
         fb_layout.addWidget(self.download_filter_combo)
 
-        self.watch_filter_combo = QComboBox(filter_bar)
+        self.watch_filter_combo = FilterCombo(filter_bar)
         self.watch_filter_combo.addItem(S.filter_watch_all, "all")
         for val, label in watch_status_options():
             self.watch_filter_combo.addItem(label, val)
         self.watch_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
         fb_layout.addWidget(self.watch_filter_combo)
 
-        self.attr_filter_combo = QComboBox(filter_bar)
+        self.attr_filter_combo = FilterCombo(filter_bar)
         self.attr_filter_combo.addItem(S.filter_attr_all, "all")
         self.attr_filter_combo.addItem(S.filter_attr_any_zh, "any_zh")
         self.attr_filter_combo.addItem(S.filter_attr_has_assets, "has_assets")
         self.attr_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
         fb_layout.addWidget(self.attr_filter_combo)
+        fb_layout.addStretch(1)
 
-        self.integrity_filter_combo = QComboBox(filter_bar)
+        fb_layout = filter_bar.trailing
+        self.integrity_filter_combo = FilterCombo(filter_bar)
         self.integrity_filter_combo.addItem(S.filter_integrity_all, "all")
         for val, label in integrity_status_options():
             self.integrity_filter_combo.addItem(label, val)
         self.integrity_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
         fb_layout.addWidget(self.integrity_filter_combo)
 
-        self.channel_filter_combo = QComboBox(filter_bar)
+        self.channel_filter_combo = FilterCombo(filter_bar)
+        self.channel_filter_combo.setMaximumWidth(220)
         self.channel_filter_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.channel_filter_combo.addItem(S.filter_channel_all, None)
         self.channel_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
@@ -959,6 +964,8 @@ class MainWindow(QMainWindow):
         idx = combo.findData(current) if current is not None else 0
         combo.setCurrentIndex(max(0, idx))
         combo.blockSignals(False)
+        combo.setToolTip(combo.currentText())
+        combo.updateGeometry()
         combo.setVisible(bool(channels))
         if current is not None and idx < 0:
             QTimer.singleShot(0, self.refresh_courses)
@@ -1066,6 +1073,8 @@ class MainWindow(QMainWindow):
             combo.blockSignals(True)
             combo.setCurrentIndex(0)
             combo.blockSignals(False)
+            combo.setToolTip(combo.currentText())
+            combo.updateGeometry()
         self.sidebar.set_quick_view(QUICK_VIEW_ALL, emit=False)
         self.sidebar.set_media_label("", emit=False)
         self.clear_tag_selection()
@@ -2454,7 +2463,11 @@ class MainWindow(QMainWindow):
     def _ensure_on_visible_screen(self) -> None:
         frame = self.frameGeometry()
         for screen in QGuiApplication.screens():
-            if screen.availableGeometry().intersects(frame):
+            avail = screen.availableGeometry()
+            if avail.intersects(frame):
+                if self.height() > avail.height() - 48 and not self.isMaximized():
+                    self.resize(self.width(), avail.height() - 48)
+                    self.move(self.x(), avail.top())
                 return
         primary = QGuiApplication.primaryScreen()
         if primary is not None:

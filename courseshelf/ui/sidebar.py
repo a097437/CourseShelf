@@ -249,6 +249,7 @@ class SidebarPanel(QFrame):
         tags_lay.setSpacing(2)
         self.lbl_tags_hint = QLabel(S.nav_tags_hint, tags_body)
         self.lbl_tags_hint.setObjectName("MutedLabel")
+        self.lbl_tags_hint.setWordWrap(True)
         hint_font = QFont(self.lbl_tags_hint.font())
         hint_font.setPointSize(8)
         self.lbl_tags_hint.setFont(hint_font)
@@ -265,7 +266,8 @@ class SidebarPanel(QFrame):
         self.btn_clear_tags = QPushButton(S.sidebar_clear_tags, self.section_tags)
         self.btn_clear_tags.setVisible(False)
         self.btn_clear_tags.clicked.connect(lambda: self.clear_tags(emit=True))
-        self.section_tags.header_row.addWidget(self.btn_clear_tags)
+        # 標題與清除按鈕同列會撐寬英文版側欄。
+        self.section_tags.layout().insertWidget(1, self.btn_clear_tags)
         lay.addWidget(self.section_tags)
 
         lay.addStretch(1)
