@@ -1,0 +1,797 @@
+{
+  "contract_version": 4,
+  "application": "CourseShelf",
+  "profile": "full",
+  "author_id": "claude-code",
+  "recipe_id": "data-console",
+  "identity": {
+    "primary_object": "一門已購買或想買的線上課程，連同它在本機與雲端的檔案",
+    "dominant_time_model": "每門課沿著固定的保存流程前進：下載、解壓、上傳、歸檔、雙重備份",
+    "core_outcome": "每門買過的課都找得到、不重複購買，而且至少有兩份備份",
+    "hero_interaction": "從大量課程中找到一門，看清它卡在保存流程的哪一步，再做下一步",
+    "signature_surface": "五段式保存刻度：每門課的卡片、看板或帳本列都用同一組五段標示進度"
+  },
+  "references": {
+    "aligned": {
+      "name": "Windows 相片與檔案總管的圖庫檢視",
+      "fit": "以縮圖辨識物件、側欄放常用位置、右側顯示詳細資料，與課程收藏的瀏覽方式相同",
+      "transferred_traits": [
+        "縮圖為主、文字為輔的辨識方式",
+        "左側固定位置清單搭配數量"
+      ],
+      "rejected_traits": [
+        "相片的時間軸分組，課程要依保存狀態而不是拍攝日期分組"
+      ]
+    },
+    "contrast": {
+      "name": "看板式工作追蹤（例如 Planner 的分欄看板）",
+      "fit": "把保存流程當成生產線，用分欄直接呈現每一步卡住多少門課",
+      "transferred_traits": [
+        "每一欄代表一個流程階段，欄頭顯示數量與下一步"
+      ],
+      "rejected_traits": [
+        "拖曳卡片改變狀態；保存狀態應由實際檔案操作推進，不靠手動拖曳"
+      ]
+    }
+  },
+  "taste_context": {
+    "user_signals": [
+      "使用者要求整個介面改成 Fluent-Qt 風格",
+      "使用者看不懂英文，介面與說明一律用繁體中文",
+      "使用者決定維持 PySide6，不換框架"
+    ],
+    "project_signals": [
+      "assets/icon.svg 的深藍漸層 #2855B8→#1A3578，搭配青綠 #4ECDC4、珊瑚 #FF7B6B、金黃 #F59E0B",
+      "v1.4 起的保存流程七種狀態與右側詳細面板",
+      "現有介面文字集中在 courseshelf/i18n.py，中英雙語"
+    ],
+    "non_ui_reference": {
+      "name": "實體書架與圖書館的借閱登記簿",
+      "source": "課程收藏簿的命名與圖示中的書架意象（assets/icon.svg）",
+      "transferred_traits": [
+        "書背整齊排列、一眼看出缺了哪一本的秩序感"
+      ],
+      "rejected_traits": [
+        "木紋、紙張紋理等擬物裝飾"
+      ]
+    },
+    "recent_patterns_to_avoid": [
+      "v1.5 以樣式表調出的 Fluent 外觀：一般 Qt 視窗背景跟系統色，淺色主題出現深色底",
+      "所有區塊都包成圓角卡片、卡片裡再放卡片的層層外框",
+      "儀表板式的大數字方塊佔滿首頁，課程本身反而被擠到下面"
+    ]
+  },
+  "subject_vernacular": {
+    "materials": [
+      "課程封面圖",
+      "本機與外接硬碟上的課程資料夾",
+      "雲端硬碟上的備份"
+    ],
+    "artifacts": [
+      "已購買的課程",
+      "願望清單",
+      "壓縮檔與影片檔",
+      "備份檔（.zip）"
+    ],
+    "instruments": [
+      "搜尋與篩選",
+      "保存流程的下一步按鈕",
+      "Rclone 上傳佇列",
+      "買前批次查重"
+    ],
+    "verbs": [
+      "收藏",
+      "下載",
+      "解壓",
+      "上傳",
+      "歸檔",
+      "查重"
+    ],
+    "tempo": "平常是偶爾新增一門、整理一批；促銷季會一次買進數十門再批次處理"
+  },
+  "art_direction": {
+    "desired_impression": [
+      "收藏完整、有秩序",
+      "一眼看出哪些課還沒備份好",
+      "安靜的 Windows 原生工具"
+    ],
+    "visual_world": "個人的數位圖書館：書架上的課程封面、每本書背上的保存標籤",
+    "signature_element": "五段式保存刻度，在卡片、看板和帳本中以相同的五格呈現下載到雙重備份",
+    "typography_voice": "標題用 Fluent 的 Title 字級，課程名稱用 BodyStrong 兩行，數據與說明用 Caption 次要色；中文不加粗到難以辨識",
+    "palette_strategy": "中性灰階為底，只用一個取自程式圖示的強調色表示選取與進度；警示只用 Fluent 的系統警示色",
+    "motion_voice": "只有進度條和頁面切換有動畫，卡片和清單不做裝飾性動畫",
+    "aesthetic_risk": {
+      "move": "保存刻度用五個獨立小段，而不是一條普通進度條",
+      "evidence": "保存流程是本程式最獨特的資料，五個階段的名稱固定，使用者需要知道停在哪一步",
+      "quiet_zone": "刻度以外的卡片內容保持單色文字，不另加顏色標籤",
+      "usability_guard": "刻度旁一定有文字狀態（例如「上傳中 62%」），色盲或高對比模式下仍可讀",
+      "fallback": "若五段在窄寬度下太小，改成文字狀態加一條普通 ProgressBar"
+    },
+    "anti_goals": [
+      "用樣式表覆蓋 FluentQt 元件的外觀",
+      "每個區塊都包一層卡片外框",
+      "大面積漸層或彩色背景",
+      "只用顏色表示狀態、沒有文字"
+    ],
+    "content_fixture": {
+      "id": "courseshelf-501-demo",
+      "source": "docs/design/fluentqt/concepts/fixture.py 的合成資料，數量對齊 501 門示範課程（scripts/generate_sample_backup.py 的題材）",
+      "scenario": "收藏 501 門課，其中「光影與色彩敘事：數位插畫完整實戰」正在上傳到雲端（62%），另有 3 個雲端連結快過期",
+      "required_strings": [
+        "光影與色彩敘事：數位插畫完整實戰",
+        "上傳中 62%",
+        "3 個連結快過期",
+        "501 門",
+        "NT$ 1,284,560"
+      ],
+      "required_states": [
+        "選取中的課程與它的詳細資料",
+        "進行中的上傳（含百分比與剩餘時間）",
+        "快過期的雲端連結警示",
+        "願望清單（尚未購買）的課程"
+      ]
+    }
+  },
+  "genericity_review": {
+    "default_solution": "左側導覽、上方搜尋、中間一張表格、右側屬性面板的通用管理後台",
+    "detected_cliches": [
+      "首頁放四個大數字方塊",
+      "保存狀態只用彩色圓點表示",
+      "分類標籤全部做成彩色膠囊"
+    ],
+    "revisions": [
+      {
+        "from": "保存狀態只用彩色圓點",
+        "to": "五段式保存刻度加上文字狀態",
+        "reason": "使用者要知道停在哪一步、下一步是什麼，圓點只能表示好或不好"
+      },
+      {
+        "from": "分類標籤用多種顏色的膠囊",
+        "to": "標籤統一用中性色膠囊，顏色只留給保存狀態與警示",
+        "reason": "顏色太多會讓真正需要注意的過期警示不顯眼"
+      },
+      {
+        "from": "數字方塊放在首頁最上方",
+        "to": "只在帳本概念中以一條摘要列呈現，並附上走勢",
+        "reason": "課程本身才是主角，統計數字只在需要時提供脈絡"
+      }
+    ],
+    "recognizable_without_brand": "拿掉圖示與強調色後，五段保存刻度與「下載→雙重備份」的固定順序仍能讓人認出這是課程收藏簿"
+  },
+  "tuning_axes": {
+    "density": {
+      "value": 3,
+      "note": "中等密度：卡片概念一屏 8～12 門，帳本概念一屏 12 列以上"
+    },
+    "contrast": {
+      "value": 3,
+      "note": "內文對比至少 4.5:1，次要文字用 Fluent 次要色，不再自行調淡"
+    },
+    "material_depth": {
+      "value": 2,
+      "note": "只有視窗底層、內容表面、卡片三層，不加陰影堆疊"
+    },
+    "corner_softness": {
+      "value": 3,
+      "note": "沿用 FluentQt 預設圓角（控制項 4、表面 8）"
+    },
+    "motion_energy": {
+      "value": 2,
+      "note": "只有進度與頁面切換有動畫"
+    },
+    "visual_expressiveness": {
+      "value": 3,
+      "note": "表現力集中在課程封面與保存刻度，其他維持中性"
+    }
+  },
+  "concepts": [
+    {
+      "id": "cover-shelf",
+      "title": "封面書架",
+      "topology": "cover-grid-with-persistent-inspector",
+      "primary_surface": "以課程封面卡片排成的書架，四欄網格，每張卡片底部有五段保存刻度",
+      "hero_interaction": "用封面認出課程，點一下就在右側看到保存流程與檔案位置",
+      "layout_regions": [
+        {
+          "id": "quick-views",
+          "placement": "left",
+          "lifetime": "persistent",
+          "priority": "supporting"
+        },
+        {
+          "id": "command-filter-bar",
+          "placement": "top",
+          "lifetime": "persistent",
+          "priority": "supporting"
+        },
+        {
+          "id": "cover-grid",
+          "placement": "center",
+          "lifetime": "persistent",
+          "priority": "hero"
+        },
+        {
+          "id": "course-inspector",
+          "placement": "right",
+          "lifetime": "conditional",
+          "priority": "primary"
+        },
+        {
+          "id": "expiry-info-bar",
+          "placement": "top",
+          "lifetime": "conditional",
+          "priority": "supporting"
+        }
+      ],
+      "narrow_behavior": "寬度不足時網格減為二至三欄，右側詳細面板改為從右邊滑出的抽屜（DrawerView）",
+      "failure_risk": "封面相似時不易區分；500 門以上需要虛擬化的 GridView，否則捲動會卡",
+      "preferred_components": [
+        "grid-view",
+        "card",
+        "list-view",
+        "command-bar",
+        "selector-bar",
+        "info-bar",
+        "split-button",
+        "drawer-view"
+      ],
+      "scores": {
+        "workflow_fit": 4,
+        "state_visibility": 3,
+        "responsiveness": 4,
+        "component_semantics": 4,
+        "implementation_risk": 4,
+        "distinctiveness": 4
+      },
+      "visual_direction": {
+        "name": "書架陳列",
+        "composition_character": "大面積封面網格，左右兩側是安靜的清單與詳細面板，視線集中在中間",
+        "palette_strategy": "封面提供色彩，介面本身維持中性；強調色 #2855B8 只用在選取框與主要按鈕",
+        "type_strategy": "課程名稱 BodyStrong 兩行，價格與狀態 Caption，詳細面板標題用 Subtitle",
+        "icon_strategy": "側欄每列一個 Fluent 線條圖示，卡片內只在狀態膠囊上用圖示",
+        "subject_translation": "收藏＝書架，每門課是一本書，書背上的五段刻度就是保存標籤",
+        "signature_move": "卡片底部的五段保存刻度，選取後在詳細面板放大成帶名稱的刻度",
+        "aesthetic_risk": "封面佔卡片一半面積，介面色彩由使用者的課程封面決定",
+        "risk_guard": "封面上不放文字；沒有封面時用分類色漸層與分類圖示替代，文字一律在封面下方",
+        "restraint_rule": "不替卡片加陰影與彩色標籤，分類標籤一律中性色"
+      },
+      "visual_scores": {
+        "workflow_fit": {
+          "score": 4,
+          "note": "瀏覽與挑選很順，但批次整理保存流程要靠篩選"
+        },
+        "product_signature": {
+          "score": 4,
+          "note": "封面加五段刻度很容易認出是課程收藏"
+        },
+        "visual_hierarchy": {
+          "score": 4,
+          "note": "封面網格明顯是主角，左右兩側退到次要"
+        },
+        "density_and_typography": {
+          "score": 3,
+          "note": "一屏約 8 門完整卡片，數量多時需要捲動"
+        },
+        "theme_and_material": {
+          "score": 4,
+          "note": "淺深色都由 FluentQt 配色決定，卡片與表面層次清楚"
+        },
+        "iconography": {
+          "score": 4,
+          "note": "側欄與狀態膠囊都用同一套 Fluent 線條圖示"
+        },
+        "surface_composition": {
+          "score": 4,
+          "note": "三欄配置平衡，詳細面板資訊完整"
+        },
+        "responsive_quality": {
+          "score": 3,
+          "note": "窄寬度需改用抽屜，尚未實作驗證"
+        },
+        "state_and_interaction_polish": {
+          "score": 3,
+          "note": "過期與進行中狀態清楚，但同時進行的工作只看得到一門"
+        }
+      },
+      "comp": {
+        "path": "concepts/cover-shelf.png",
+        "fidelity": "high",
+        "source_kind": "code-native",
+        "theme": "light",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "content_fixture_id": "courseshelf-501-demo"
+      }
+    },
+    {
+      "id": "pipeline-board",
+      "title": "保存流程看板",
+      "topology": "stage-lanes-with-transfer-dock",
+      "primary_surface": "五個保存階段並排成看板，每欄列出卡在這一步的課程，底部固定傳輸佇列",
+      "hero_interaction": "看出哪個階段堆最多課，直接在卡片上按下一步（開始下載、解壓、上傳、歸檔）",
+      "layout_regions": [
+        {
+          "id": "view-rail",
+          "placement": "left",
+          "lifetime": "persistent",
+          "priority": "supporting"
+        },
+        {
+          "id": "stage-ribbon",
+          "placement": "top",
+          "lifetime": "persistent",
+          "priority": "primary"
+        },
+        {
+          "id": "stage-lanes",
+          "placement": "center",
+          "lifetime": "persistent",
+          "priority": "hero"
+        },
+        {
+          "id": "transfer-dock",
+          "placement": "bottom",
+          "lifetime": "conditional",
+          "priority": "supporting"
+        }
+      ],
+      "narrow_behavior": "寬度不足時改成一次顯示一個階段，頂端比例條變成可點選的階段切換",
+      "failure_risk": "已歸檔欄有數百門課，看板只適合處理待辦，不適合瀏覽整個收藏",
+      "preferred_components": [
+        "card",
+        "progress-bar",
+        "selector-bar",
+        "split-button",
+        "info-badge",
+        "file-list-view",
+        "navigation-view"
+      ],
+      "scores": {
+        "workflow_fit": 4,
+        "state_visibility": 5,
+        "responsiveness": 2,
+        "component_semantics": 4,
+        "implementation_risk": 2,
+        "distinctiveness": 5
+      },
+      "visual_direction": {
+        "name": "整理工作檯",
+        "composition_character": "五欄等寬並排，從左到右就是流程順序，欄頭色條呼應頂端比例條",
+        "palette_strategy": "每個階段一個低彩度識別色，只出現在欄頭色條與比例條；強調色 #0F7C74 青綠用在主要按鈕與進度",
+        "type_strategy": "欄頭數量用 Subtitle 大字，課程名稱 BodyStrong，下一步說明用 Caption",
+        "icon_strategy": "每個階段固定一個圖示（下載、資料夾、上傳、雲端、硬碟），欄頭與傳輸佇列共用",
+        "subject_translation": "保存流程＝生產線，每一欄是一個工作站，卡片上的按鈕就是工作站的動作",
+        "signature_move": "頂端的比例條把 468 門已購買課程依階段切分，點選就跳到該欄",
+        "aesthetic_risk": "五種階段色同時出現，畫面比其他兩款熱鬧",
+        "risk_guard": "階段色只用在細色條，不填滿卡片；每欄都有文字名稱與數量",
+        "restraint_rule": "卡片內不放封面大圖，只用小縮圖，避免看板變成圖牆"
+      },
+      "visual_scores": {
+        "workflow_fit": {
+          "score": 5,
+          "note": "批次整理保存流程最直接，下一步按鈕就在卡片上"
+        },
+        "product_signature": {
+          "score": 5,
+          "note": "流程看板與傳輸佇列是課程收藏簿獨有的工作方式"
+        },
+        "visual_hierarchy": {
+          "score": 4,
+          "note": "比例條與欄頭數量清楚，但五欄同等重要，視線較分散"
+        },
+        "density_and_typography": {
+          "score": 3,
+          "note": "每欄只顯示二到三門，其餘收在「還有 N 門」"
+        },
+        "theme_and_material": {
+          "score": 4,
+          "note": "欄位用 LayerAlt 表面，深淺色層次一致"
+        },
+        "iconography": {
+          "score": 4,
+          "note": "階段圖示在欄頭、佇列與側欄重複使用，意義固定"
+        },
+        "surface_composition": {
+          "score": 4,
+          "note": "看板加底部佇列，佇列在沒有工作時可收起"
+        },
+        "responsive_quality": {
+          "score": 2,
+          "note": "五欄在 1100 像素以下必須改成單欄切換"
+        },
+        "state_and_interaction_polish": {
+          "score": 4,
+          "note": "進行中、等待、快過期都有文字與進度"
+        }
+      },
+      "comp": {
+        "path": "concepts/pipeline-board.png",
+        "fidelity": "high",
+        "source_kind": "code-native",
+        "theme": "light",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "content_fixture_id": "courseshelf-501-demo"
+      }
+    },
+    {
+      "id": "catalog-ledger",
+      "title": "目錄帳本",
+      "topology": "faceted-ledger-with-summary-band",
+      "primary_surface": "密集的課程帳本表格，左側勾選式篩選，頂端一條收藏與花費摘要",
+      "hero_interaction": "用多個條件勾選縮小範圍，在表格中比對價格、購買日與保存狀態",
+      "layout_regions": [
+        {
+          "id": "facet-panel",
+          "placement": "left",
+          "lifetime": "persistent",
+          "priority": "supporting"
+        },
+        {
+          "id": "summary-band",
+          "placement": "top",
+          "lifetime": "persistent",
+          "priority": "supporting"
+        },
+        {
+          "id": "ledger-grid",
+          "placement": "center",
+          "lifetime": "persistent",
+          "priority": "hero"
+        },
+        {
+          "id": "record-detail",
+          "placement": "right",
+          "lifetime": "conditional",
+          "priority": "primary"
+        }
+      ],
+      "narrow_behavior": "篩選面板收進按鈕彈出，詳細資料改成抽屜；表格保留課程、價格、保存狀態三欄",
+      "failure_risk": "看起來像試算表，封面的辨識力消失；新使用者可能覺得資訊太密",
+      "preferred_components": [
+        "data-grid",
+        "checkbox",
+        "sparkline",
+        "progress-bar",
+        "pivot",
+        "stepper",
+        "command-bar",
+        "hyperlink-button"
+      ],
+      "scores": {
+        "workflow_fit": 4,
+        "state_visibility": 4,
+        "responsiveness": 3,
+        "component_semantics": 5,
+        "implementation_risk": 4,
+        "distinctiveness": 3
+      },
+      "visual_direction": {
+        "name": "收藏帳簿",
+        "composition_character": "水平帶狀分層：摘要列、指令列、表格，一列一門課，像帳簿一樣逐列對齊",
+        "palette_strategy": "近乎單色，只用圖示背景的深藍 #1A3578 表示選取；狀態用小圓點加文字",
+        "type_strategy": "摘要數字用 Subtitle，表格全用 Body，金額靠右對齊方便比對",
+        "icon_strategy": "圖示只出現在指令列與篩選標題，表格列內只用封面縮圖與狀態圓點",
+        "subject_translation": "收藏＝帳簿，每門課是一筆登記，詳細面板用點線連接的「項目……金額」排版",
+        "signature_move": "頂端摘要列：收藏數、累計花費附 12 個月走勢，已歸檔比例與待處理數",
+        "aesthetic_risk": "幾乎不用顏色，靠排版與對齊撐起質感",
+        "risk_guard": "表格列高 40、行距充足；狀態一律附文字，不只靠圓點顏色",
+        "restraint_rule": "不放大封面、不用彩色標籤，表格內不出現按鈕"
+      },
+      "visual_scores": {
+        "workflow_fit": {
+          "score": 4,
+          "note": "查重、比價、整理清單最有效率，但瀏覽樂趣較少"
+        },
+        "product_signature": {
+          "score": 3,
+          "note": "帳本排版穩重，但與一般管理工具的差異較小"
+        },
+        "visual_hierarchy": {
+          "score": 4,
+          "note": "摘要、指令、表格三層分明"
+        },
+        "density_and_typography": {
+          "score": 5,
+          "note": "一屏 12 列以上，金額與日期對齊易讀"
+        },
+        "theme_and_material": {
+          "score": 4,
+          "note": "深色主題改用較淺的同色系藍以維持對比"
+        },
+        "iconography": {
+          "score": 4,
+          "note": "圖示用量最少，集中在指令列"
+        },
+        "surface_composition": {
+          "score": 4,
+          "note": "篩選、表格、詳細資料三欄比例清楚"
+        },
+        "responsive_quality": {
+          "score": 3,
+          "note": "窄寬度可隱藏次要欄位，但需要重新排序欄位"
+        },
+        "state_and_interaction_polish": {
+          "score": 4,
+          "note": "垂直的保存歷程顯示每一步的日期與結果"
+        }
+      },
+      "comp": {
+        "path": "concepts/catalog-ledger.png",
+        "fidelity": "high",
+        "source_kind": "code-native",
+        "theme": "light",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "content_fixture_id": "courseshelf-501-demo"
+      }
+    }
+  ],
+  "approval": {
+    "status": "approved",
+    "decision_maker_kind": "human",
+    "decision_maker_id": "courseshelf-owner",
+    "decided_at": "2026-12-22T07:05:30+08:00",
+    "selected_concept_id": "cover-shelf",
+    "selection_reason": "專案擁有者在 2026-12-22 的對話中看過三款淺色與深色截圖後，回覆「A」選定封面書架；未另外說明理由。",
+    "rejected_concept_reasons": {
+      "pipeline-board": "專案擁有者選擇 A 而非 B，未另外說明理由。比較時列出的風險：已歸檔欄有數百門課，不適合瀏覽整個收藏；窄視窗要改成單欄。",
+      "catalog-ledger": "專案擁有者選擇 A 而非 C，未另外說明理由。比較時列出的風險：像試算表，看不到封面大圖，比較難一眼認出課程。"
+    }
+  },
+  "density": {
+    "chrome_height": 40,
+    "edge_inset": 16,
+    "related_gap": 8,
+    "section_gap": 16,
+    "control_height": 32,
+    "row_height": 36,
+    "icon_size": 16
+  },
+  "theme": {
+    "material": "mica",
+    "light_strategy": "視窗底層用 FluentQt 的 Mica／實色底，內容表面用 bgLayer 白色，卡片用 Layer／LayerAlt 區分層級",
+    "dark_strategy": "沿用 FluentQt 深色配色，強調色在深色主題自動改用同色系的較淺色調，維持 4.5:1 文字對比",
+    "palette_source": "assets/icon.svg 的深藍漸層 #2855B8→#1A3578，以及青綠 #4ECDC4、珊瑚 #FF7B6B、金黃 #F59E0B",
+    "palette_derivation": "取圖示的藍色作為唯一強調色；青綠、珊瑚、金黃只用於封面替代圖與分類，不作為介面狀態色",
+    "brand_cues": [
+      "五段式保存刻度（下載、解壓、上傳、歸檔、雙重備份）",
+      "書架意象：封面縮圖整齊排列",
+      "標題列左側的書架小圖示與「課程收藏簿」名稱"
+    ]
+  },
+  "iconography": {
+    "family": "FluentQt 內建的 Fluent System Icons（線條版）",
+    "provenance": "fluentqt 套件內建字型圖示（Microsoft Fluent UI System Icons，MIT 授權），以 fluentqt.Icons 名稱取用",
+    "source_strategy": "reuse：全部沿用內建圖示，不另外下載或繪製",
+    "style": "20 像素網格、圓角線條、單色",
+    "base_grid": 20,
+    "compact_glyph_size": 16,
+    "standard_glyph_size": 20,
+    "action_slot_size": 28,
+    "stroke_policy": "一律使用 regular 線條版，不混用不同粗細",
+    "filled_policy": "只有選取中的導覽項目與已勾選狀態可用 filled 版",
+    "color_policy": "圖示跟隨文字顏色；只有警示圖示使用系統警示色",
+    "icon_only_policy": "只有圖示的按鈕一定設定無障礙名稱與工具提示，點擊範圍至少 32 像素",
+    "application_icon_strategy": "沿用 assets/icon.ico 多尺寸圖示，安裝檔與工作列共用",
+    "in_app_mark_strategy": "標題列左側用透明背景的 18 像素程式圖示，旁邊是「課程收藏簿」文字",
+    "small_size_validation": "在 100% 與 150% 縮放、淺色與深色下確認 16 像素圖示清晰可辨",
+    "palette_seed": "圖示背景深藍 #2855B8，中性色取 FluentQt 預設灰階，不取封面像素",
+    "prohibited": [
+      "emoji used as an action icon",
+      "mixed icon packs in one hierarchy",
+      "arbitrary Unicode glyphs or scaled raster icons"
+    ]
+  },
+  "copy_policy": {
+    "audience": "自己買課、自己整理檔案的個人使用者，不一定懂技術名詞",
+    "voice": "簡短、直接，用動詞開頭的按鈕文字，例如「開始下載」「開啟資料夾」",
+    "locale_strategy": "繁體中文（台灣用語）為預設，英文由 i18n.py 提供；中文不斷詞換行，按鈕寬度預留英文長度",
+    "allowed_technical_terms": [
+      "Rclone",
+      "雲端硬碟",
+      "壓縮檔",
+      "外接硬碟"
+    ],
+    "compression_rules": [
+      "按鈕用動作名稱，不加「請」「您」",
+      "數量寫成「N 門」「N 個」，不寫完整句子",
+      "說明文字只在狀態異常時出現，正常狀態不解釋"
+    ],
+    "state_vocabulary": [
+      "未下載",
+      "下載中",
+      "待解壓",
+      "待上傳",
+      "上傳中",
+      "已上雲端",
+      "硬碟歸檔",
+      "雙重備份",
+      "快過期",
+      "願望清單"
+    ],
+    "forbidden_patterns": [
+      "raw protocol method names",
+      "unexplained identifiers and filesystem paths",
+      "assistant self-narration such as I will or I can",
+      "unsupported marketing adjectives and duplicated help",
+      "英文狀態碼或資料庫欄位名稱（例如 pending_upload）",
+      "只用顏色表示的狀態"
+    ]
+  },
+  "action_inventory": [
+    {
+      "action_id": "add-course",
+      "owner_region": "content-header",
+      "primary_entry": "標題右側的「新增課程」主要按鈕，旁邊的下拉箭頭提供「從網址新增」「從圖片辨識」",
+      "primary_visible_when": "視窗寬度足以顯示內容標題列時",
+      "responsive_fallback": "none",
+      "fallback_visible_when": "none",
+      "simultaneously_visible": false,
+      "coexistence_reason": "none"
+    },
+    {
+      "action_id": "advance-pipeline-step",
+      "owner_region": "course-detail",
+      "primary_entry": "詳細面板或看板卡片上的下一步按鈕（開始下載、解壓、上傳、歸檔）",
+      "primary_visible_when": "選取的課程尚未完成雙重備份時",
+      "responsive_fallback": "抽屜式詳細面板中的同一顆按鈕",
+      "fallback_visible_when": "詳細面板改為抽屜顯示時",
+      "simultaneously_visible": false,
+      "coexistence_reason": "none"
+    },
+    {
+      "action_id": "batch-dedupe",
+      "owner_region": "command-bar",
+      "primary_entry": "指令列的「批次查重」",
+      "primary_visible_when": "指令列有足夠寬度時",
+      "responsive_fallback": "指令列「更多」選單中的「批次查重」",
+      "fallback_visible_when": "指令列寬度不足而收進「更多」時",
+      "simultaneously_visible": false,
+      "coexistence_reason": "none"
+    },
+    {
+      "action_id": "open-course-folder",
+      "owner_region": "course-detail",
+      "primary_entry": "詳細面板底部的「開啟資料夾」",
+      "primary_visible_when": "選取的課程已有本機資料夾時",
+      "responsive_fallback": "none",
+      "fallback_visible_when": "none",
+      "simultaneously_visible": false,
+      "coexistence_reason": "none"
+    }
+  ],
+  "component_decisions": [
+    {
+      "need": "應用程式視窗與標題列，背景跟隨 FluentQt 主題",
+      "component_id": "window",
+      "decision": "must-use",
+      "reason": "修正一般 Qt 視窗背景跟系統色、淺色主題出現深色底的問題"
+    },
+    {
+      "need": "500 門以上課程的瀏覽與比對",
+      "component_id": "data-grid",
+      "decision": "must-use",
+      "reason": "帳本與清單檢視需要排序、固定欄與虛擬化，自繪卡片清單保留給封面檢視"
+    },
+    {
+      "need": "批次指令與窄寬度收納",
+      "component_id": "command-bar",
+      "decision": "must-use",
+      "reason": "內建「更多」溢出選單，取代現有工具列按鈕"
+    },
+    {
+      "need": "雲端連結快過期等全域警示",
+      "component_id": "info-bar",
+      "decision": "must-use",
+      "reason": "Fluent 的嚴重程度與關閉行為一致，不必自繪警示列"
+    },
+    {
+      "need": "搜尋課程、講師與標籤",
+      "component_id": "auto-suggest-box",
+      "decision": "must-use",
+      "reason": "放在標題列中央，輸入時提供建議"
+    },
+    {
+      "need": "上傳與下載進度",
+      "component_id": "progress-bar",
+      "decision": "must-use",
+      "reason": "支援暫停與錯誤狀態，對應 Rclone 佇列"
+    },
+    {
+      "need": "新增課程與其他新增方式",
+      "component_id": "split-button",
+      "decision": "must-use",
+      "reason": "主要動作一鍵完成，次要方式收在下拉選單"
+    },
+    {
+      "need": "保存流程的步驟與歷程",
+      "component_id": "stepper",
+      "decision": "prefer",
+      "reason": "垂直方向適合詳細面板；水平方向在 340 像素寬時放不下五步，改用自繪刻度"
+    }
+  ],
+  "implementation_spec": {
+    "source_concept_id": "cover-shelf",
+    "container_model": "fluentqt Window（實色底、48 像素標題列：程式圖示、「課程收藏簿」、置中的搜尋框）→ 內容區左右三塊：左側 240 像素導覽（直接放在視窗底層，三段清單：快速檢視、歸檔位置、分類標籤，最下方「設定」）｜中間 Layer 表面（標題列、指令列、篩選列、條件式 InfoBar、封面網格）｜右側 344 像素詳細面板（Layer 卡片，有選取課程時才顯示）。區塊間距 12，表面內距 16～20。",
+    "semantic_tokens": [
+      "唯一強調色取自程式圖示 #2855B8，只用在選取框、主要按鈕、保存刻度已完成段與進行中文字；深色主題由 FluentQt 自動調亮",
+      "視窗底層與導覽用 bgCanvas，內容表面與詳細面板用 bgLayer，課程卡片用 Card Layer；不得再用樣式表指定背景",
+      "次要文字用 textSecondary，第三層說明用 textTertiary；快過期一律用 systemCaution 與 systemCautionBg",
+      "間距沿用 density：區塊間 12、相關元素 8、段落 16；圓角沿用 FluentQt 控制項 4、表面 8"
+    ],
+    "typography_roles": [
+      "頁面標題「全部課程」用 Title，下方統計列用 Body 次要色",
+      "卡片課程名稱用 BodyStrong，最多兩行；講師與網域、價格用 Caption",
+      "詳細面板課程名稱用 Subtitle，欄位名稱用 Body 次要色、欄位值用 Body",
+      "導覽分段標題用 Caption 次要色，導覽項目用 Body，數量靠右用 Caption"
+    ],
+    "component_families": [
+      "Button：Accent 只用於「新增課程」與詳細面板「編輯」，其餘 Standard，低調動作用 Subtle；只有圖示的按鈕一定有無障礙名稱",
+      "SplitButton（新增課程）、DropDownButton（排序與篩選）、SelectorBar（卡片／清單）、CommandBar（批次查重、複製清單、備份）",
+      "ListView 導覽：左側圖示、右側數量；選取時顯示強調色指示條",
+      "課程卡片：Card + 封面 16:10 + 狀態膠囊 + 五段保存刻度；大量課程時改用自繪清單委派以維持流暢",
+      "InfoBar（快過期警示）、AutoSuggestBox（搜尋）、ScrollView／GridView（封面網格）、DrawerView（窄視窗詳細面板）"
+    ],
+    "state_grammar": [
+      "選取中的課程：卡片外框改為 2 像素強調色，右側詳細面板顯示該課程",
+      "進行中（下載或上傳）：強調色膠囊「上傳中 62%」，保存刻度目前那一段部分填滿",
+      "快過期：警示色膠囊附時鐘圖示「3 天後到期」，同時在網格上方顯示 InfoBar",
+      "願望清單：愛心膠囊「願望清單」，保存刻度整條灰色",
+      "已完成的步驟：刻度該段填滿強調色；詳細面板的放大刻度顯示步驟名稱，目前步驟用 BodyStrong 強調色"
+    ],
+    "motion_cues": [
+      "只有進度條數值變化與窄視窗詳細抽屜滑入有動畫；系統關閉動畫時直接切換，不做卡片懸停或載入的裝飾動畫"
+    ],
+    "responsive_rules": [
+      "寬 1360 以上：四欄卡片＋右側詳細面板",
+      "寬 1100～1360：三欄卡片＋右側詳細面板",
+      "寬 1100 以下：詳細面板改為右側滑出的 DrawerView，網格維持至少兩欄",
+      "寬 900 以下：導覽收成只有圖示的窄列，指令列按鈕收進「更多」"
+    ],
+    "locked_decisions": [
+      "封面網格是畫面中心的主角，詳細面板固定在右側，導覽固定在左側",
+      "每張卡片底部都有五段保存刻度（下載、解壓、上傳、歸檔、雙重備份），順序不可變",
+      "全介面只用一個強調色；分類標籤一律中性色",
+      "搜尋框放在標題列中央，主要動作「新增課程」放在內容標題右側"
+    ],
+    "allowed_adaptations": [
+      "每列卡片數依視窗寬度調整",
+      "英文介面按鈕與導覽可變寬，過長時以省略號截斷並提供工具提示",
+      "高對比主題下刻度改用系統色外框，不依賴填色",
+      "沒有封面的課程使用分類色漸層與分類圖示的替代封面"
+    ],
+    "known_risks": [
+      "500 門以上的封面網格需要虛擬化；Card 元件逐一建立會變慢，正式版要沿用並重寫現有自繪清單委派",
+      "ScrollView 會替內容與檢視區填上視窗底色，需在顯示後關掉 autoFillBackground",
+      "InfoBar 寬度似乎有上限，未必能填滿整列，要在實作時確認",
+      "離屏測試沒有中文補字，畫面判斷要用 Windows 實機視窗"
+    ],
+    "comparison_regions": [
+      "1440×900 淺色完整視窗，對照 concepts/cover-shelf.png",
+      "1440×900 深色完整視窗，對照 concepts/cover-shelf-dark.png",
+      "右側詳細面板的保存流程區（放大刻度、進度文字、欄位表）",
+      "進行中與快過期兩種卡片的狀態膠囊與刻度"
+    ]
+  },
+  "planned_states": [
+    "normal-light",
+    "normal-dark",
+    "narrow",
+    "minimum",
+    "empty",
+    "collection-density",
+    "long-localized-content",
+    "scroll-end",
+    "async-settled",
+    "selected-focus-disabled",
+    "transient-surface"
+  ],
+  "design_board": "design-board.svg"
+}

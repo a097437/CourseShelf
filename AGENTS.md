@@ -85,6 +85,16 @@ $env:QT_QPA_PLATFORM = "offscreen"
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
 
+### 2026-12-22 · Claude Code → Codex（FluentQt 遷移・階段 1）
+
+- **已完成**：依 `build-fluentqt-gui` 技能做出三款完整視窗概念，說明見 [docs/design/fluentqt/README.md](docs/design/fluentqt/README.md)。
+  - A 封面書架、B 保存流程看板、C 目錄帳本，淺色與深色各一張，都用 `concepts/fixture.py` 的同一批 501 門示範資料，在 Windows 原生視窗繪製後截圖。
+  - **使用者已選定 A「封面書架」**（未說明理由，紀錄中照實註明）。`design-brief.json` 已填入 `approval` 與 `implementation_spec`，通過 `validate_design_brief.py` 正式階段檢查（PASS）。
+  - README 另列出現有 Qt 元件可換成的 FluentQt 元件，以及可新增的功能。
+- **目前狀態**：分支 `feat/fluentqt-migration`。階段 1 的檔案（`docs/design/` 與本檔）尚未提交，程式介面還沒改。
+- **FluentQt 實測發現**：`ScrollView` 會替內容與檢視區填上視窗底色，卡片之間會多一層灰底，要在顯示後關掉 `autoFillBackground`（見 `concept_cover_shelf.py` 的 `_ShelfHost`）。水平 `Stepper` 每步約需 140 像素，340 像素寬的面板放不下五步。
+- **下一步**：階段 2。啟動時初始化 FluentQt、主題接上現有設定並加入高對比、處理一般 Qt 元件的配色。實作要對照 `implementation_spec`；`locked_decisions` 若要更動，先問使用者。
+
 ### 2026-12-22 · Claude Code → Codex（FluentQt 遷移・階段 0）
 
 - **已完成**：使用者同意把介面全部換成 FluentQt，分 0～5 階段進行。
