@@ -75,6 +75,12 @@ $env:QT_QPA_PLATFORM = "offscreen"
 
 每次交接時在最上面加一筆：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
 
+### 2026-12-22 · Codex → Claude Code
+
+- **已完成**：在本機 Codex 安裝並檢查三個第三方技能 `pyside6-fluent-ui`、`py-side6-gui-design`、`ui-ux-pro-max`。新增[專案介面技能](.agents/skills/courseshelf-ui-design/SKILL.md)與可獨立執行的離屏健檢腳本，腳本不依賴第三方技能。
+- **目前狀態**：分支 `codex/courseshelf-ui-audit` 從 `3445523` 建立。以 501 門合成課程檢查中英文、深淺色和三種縮放，詳見[介面健檢報告](docs/ui-audit-2026-12-22.md)。Windows 完整測試 118 項通過，程式介面及版本均未變更。
+- **待處理**：先修正窄視窗搜尋框與排序區重疊，再處理英文側欄提示裁切和文字對比。尚未在實體桌面驗證 150% 縮放下的表單底部按鈕、跨螢幕操作、螢幕閱讀器與大量真實縮圖捲動。
+
 ### 2026-12-22 · Claude Code → Codex
 
 - **已完成**：v1.4.0 全部六個階段，已合併到 `main`（PR #1、#2），並已正式發布 [v1.4.0](https://github.com/a097437/CourseShelf/releases/tag/v1.4.0)。
