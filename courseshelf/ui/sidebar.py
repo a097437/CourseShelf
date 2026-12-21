@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QModelIndex, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
-    QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -31,6 +30,7 @@ from courseshelf.db import (
 )
 from courseshelf.i18n import S
 from courseshelf.models import QuickViewCounts, TagCount
+from courseshelf.ui.icons import draw_icon
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors
 
 KEY_ROLE = Qt.ItemDataRole.UserRole
@@ -41,7 +41,16 @@ SECTION_QUICK = "quick"
 SECTION_MEDIA = "media"
 SECTION_TAGS = "tags"
 
-ROW_HEIGHT = 30
+ROW_HEIGHT = 34
+ICON_ROLE = Qt.ItemDataRole.UserRole + 3
+QUICK_ICONS = {
+    QUICK_VIEW_ALL: "library",
+    QUICK_VIEW_WISHLIST: "heart",
+    QUICK_VIEW_EXPIRING: "clock",
+    QUICK_VIEW_PENDING_WORK: "checklist",
+    QUICK_VIEW_NEEDS_REFILL: "alert",
+    QUICK_VIEW_CLOUD: "cloud",
+}
 
 
 class NavItemDelegate(QStyledItemDelegate):
@@ -67,13 +76,17 @@ class NavItemDelegate(QStyledItemDelegate):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         if selected or hovered:
             path = QPainterPath()
-            path.addRoundedRect(rect, 7.0, 7.0)
+            path.addRoundedRect(rect, 5.0, 5.0)
             painter.fillPath(path, QColor(c.tag_bg if selected else c.bg_card_hover))
         if selected:
             bar = QRectF(rect.left(), rect.top() + 6, 3.0, rect.height() - 12)
             bar_path = QPainterPath()
             bar_path.addRoundedRect(bar, 1.5, 1.5)
             painter.fillPath(bar_path, QColor(c.accent))
+        if option.state & QStyle.StateFlag.State_HasFocus:
+            painter.setPen(QPen(QColor(c.text_primary), 1.3))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(rect, 5, 5)
 
         font = QFont(option.font)
         font.setBold(selected)
@@ -95,6 +108,11 @@ class NavItemDelegate(QStyledItemDelegate):
 
         label = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
         left = int(rect.left()) + 12
+        icon = index.data(ICON_ROLE)
+        if icon:
+            icon_rect = QRectF(left, rect.center().y() - 8, 16, 16)
+            draw_icon(painter, icon, icon_rect, QColor(c.accent if selected else c.text_secondary))
+            left += 24
         avail = int(rect.right()) - 14 - count_w - left
         painter.setPen(QColor(c.tag_fg if selected else c.text_primary))
         painter.drawText(
@@ -137,9 +155,6 @@ class _Section(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(2)
 
-        header_row = QHBoxLayout()
-        header_row.setContentsMargins(0, 0, 0, 0)
-        header_row.setSpacing(4)
         self.header = QToolButton(self)
         self.header.setObjectName("SectionHeader")
         self.header.setText(title)
@@ -149,10 +164,7 @@ class _Section(QWidget):
         self.header.setArrowType(Qt.ArrowType.DownArrow)
         self.header.setCursor(Qt.CursorShape.PointingHandCursor)
         self.header.toggled.connect(self._on_toggled)
-        header_row.addWidget(self.header)
-        header_row.addStretch(1)
-        self.header_row = header_row
-        lay.addLayout(header_row)
+        lay.addWidget(self.header, alignment=Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(body)
 
     def is_expanded(self) -> bool:
@@ -197,6 +209,7 @@ class SidebarPanel(QFrame):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         scroll = QScrollArea(self)
+        scroll.setObjectName("NavigationScroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -214,6 +227,7 @@ class SidebarPanel(QFrame):
         for key, label_attr, tip_attr, warn in QUICK_VIEW_ITEMS:
             item = QListWidgetItem(getattr(S, label_attr), self.quick_list)
             item.setData(KEY_ROLE, key)
+            item.setData(ICON_ROLE, QUICK_ICONS[key])
             item.setData(COUNT_ROLE, 0)
             item.setData(WARN_ROLE, warn)
             if tip_attr:
@@ -343,10 +357,12 @@ class SidebarPanel(QFrame):
             self.media_list.clear()
             if labels:
                 all_item = QListWidgetItem(S.nav_media_all, self.media_list)
+                all_item.setData(ICON_ROLE, "folder")
                 all_item.setData(KEY_ROLE, "")
                 all_item.setData(COUNT_ROLE, total)
                 for tc in labels:
                     item = QListWidgetItem(tc.name, self.media_list)
+                    item.setData(ICON_ROLE, "folder")
                     item.setData(KEY_ROLE, tc.name)
                     item.setData(COUNT_ROLE, tc.count)
                 target = 0
@@ -387,6 +403,7 @@ class SidebarPanel(QFrame):
             self.tag_list.clear()
             for tc in tag_counts:
                 item = QListWidgetItem(tc.name, self.tag_list)
+                item.setData(ICON_ROLE, "tag")
                 item.setData(KEY_ROLE, tc.name)
                 item.setData(COUNT_ROLE, tc.count)
                 if tc.name.casefold() in previously:

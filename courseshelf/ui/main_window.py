@@ -317,8 +317,7 @@ class MainWindow(QMainWindow):
         self._handle_version_transition_safety_backup()
 
         self.setWindowTitle(S.app_title)
-        self.setMinimumSize(920, 600)
-        self.resize(1180, min(760, self.screen().availableGeometry().height() - 64))
+        self._fit_screen(self.screen().availableGeometry(), 1180, 760)
         self._apply_window_icon()
 
         # 非同步縮圖載入器與課程資料模型
@@ -535,11 +534,13 @@ class MainWindow(QMainWindow):
         tb_layout = toolbar.leading
 
         self.search_edit = QLineEdit(toolbar)
-        self.search_edit.setPlaceholderText(S.search_placeholder)
+        self.search_edit.setPlaceholderText(S.search_short_hint)
+        self._search_icon = self.search_edit.addAction(QIcon(), QLineEdit.ActionPosition.LeadingPosition)
+        self._search_icon.setEnabled(False)
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.setMinimumWidth(200)
         self.search_edit.setToolTip(S.search_placeholder)
-        self.search_edit.setAccessibleName(S.search_placeholder)
+        self.search_edit.setAccessibleName(S.search_short_hint)
         self.search_edit.installEventFilter(self)
         self.search_edit.textChanged.connect(self._on_search_text_changed)
         self.search_edit.returnPressed.connect(self.flush_search)
@@ -619,6 +620,8 @@ class MainWindow(QMainWindow):
         self.btn_settings = QPushButton(S.btn_settings, toolbar)
         self.btn_settings.clicked.connect(self.action_open_settings)
         tb_layout.addWidget(self.btn_settings)
+        for command in (self.btn_batch_check, self.btn_copy_list, self.btn_backup, self.btn_settings):
+            command.setProperty("command", True)
 
         # 右側詳細面板開關
         self.btn_toggle_drawer = QPushButton(toolbar)
@@ -643,6 +646,7 @@ class MainWindow(QMainWindow):
         # 1b. 快速狀態與屬性篩選列（下載狀態／觀看進度／字幕與素材）
         filter_bar = CommandBar(central)
         filter_bar.setObjectName("TopToolbar")
+        filter_bar.setProperty("filters", True)
         fb_layout = filter_bar.leading
 
         self.download_filter_combo = FilterCombo(filter_bar)
@@ -665,7 +669,7 @@ class MainWindow(QMainWindow):
         self.attr_filter_combo.addItem(S.filter_attr_has_assets, "has_assets")
         self.attr_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
         fb_layout.addWidget(self.attr_filter_combo)
-        fb_layout.addStretch(1)
+        fb_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
 
         fb_layout = filter_bar.trailing
         self.integrity_filter_combo = FilterCombo(filter_bar)
@@ -807,20 +811,24 @@ class MainWindow(QMainWindow):
         card.setObjectName("CardPanel")
         card.setMaximumWidth(540)
         card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(32, 28, 32, 28)
+        card_layout.setContentsMargins(24, 24, 24, 24)
         card_layout.setSpacing(14)
 
+        self.welcome_icon = QLabel(card)
+        card_layout.addWidget(self.welcome_icon, alignment=Qt.AlignmentFlag.AlignCenter)
         title = QLabel(S.empty_welcome_title, card)
         t_font = QFont(title.font())
         t_font.setPointSize(15)
         t_font.setBold(True)
         title.setFont(t_font)
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title.setWordWrap(True)
         card_layout.addWidget(title)
 
         body = QLabel(S.empty_welcome_body, card)
         body.setObjectName("SecondaryLabel")
         body.setWordWrap(True)
+        body.setAlignment(Qt.AlignmentFlag.AlignCenter)
         card_layout.addWidget(body)
 
         btn_row = QHBoxLayout()
@@ -860,6 +868,7 @@ class MainWindow(QMainWindow):
 
         body = QLabel(S.no_match_body, page)
         body.setObjectName("SecondaryLabel")
+        body.setWordWrap(True)
         body.setAlignment(Qt.AlignmentFlag.AlignCenter)
         outer.addWidget(body)
 
@@ -1173,7 +1182,16 @@ class MainWindow(QMainWindow):
             self.edit_course(course)
 
     def _apply_toolbar_icons(self, colors: ThemeColors) -> None:
+        self.welcome_icon.setPixmap(make_icon("library", colors.accent, 40).pixmap(40, 40))
+        self._search_icon.setIcon(make_icon("scan", colors.text_secondary))
+        self.btn_view_grid.setIcon(make_icon("grid", colors.text_secondary))
+        self.btn_view_list.setIcon(make_icon("list", colors.text_secondary))
+        self.btn_batch_check.setIcon(make_icon("checklist", colors.text_secondary))
+        self.btn_copy_list.setIcon(make_icon("copy", colors.text_secondary))
+        self.btn_backup.setIcon(make_icon("extract", colors.text_secondary))
+        self.btn_settings.setIcon(make_icon("settings", colors.text_secondary))
         self.btn_toggle_drawer.setIcon(make_icon("panel", colors.text_secondary, 18))
+        self.btn_add.setIcon(make_icon("add", colors.accent_fg))
 
     def set_view_mode(self, mode: ViewMode) -> None:
         self._settings.view_mode = mode.value
@@ -1195,7 +1213,7 @@ class MainWindow(QMainWindow):
             view.setResizeMode(QListView.ResizeMode.Adjust)
             view.setMovement(QListView.Movement.Static)
             view.setUniformItemSizes(True)
-            view.setSpacing(4)
+            view.setSpacing(0)
         else:
             view.setViewMode(QListView.ViewMode.ListMode)
             view.setFlow(QListView.Flow.TopToBottom)
@@ -2460,22 +2478,26 @@ class MainWindow(QMainWindow):
         if self._settings.window_maximized:
             self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
 
+    def _fit_screen(self, avail, width: int, height: int) -> None:
+        # 以邏輯像素預留原生標題列、邊框，縮放較高時放寬最小高度。
+        usable_height = max(420, avail.height() - 64)
+        self.setMinimumSize(920, min(600, usable_height))
+        self.resize(min(width, avail.width() - 16), min(height, usable_height))
+
     def _ensure_on_visible_screen(self) -> None:
+        if self.isMaximized():
+            return
         frame = self.frameGeometry()
-        for screen in QGuiApplication.screens():
-            avail = screen.availableGeometry()
-            if avail.intersects(frame):
-                if self.height() > avail.height() - 48 and not self.isMaximized():
-                    self.resize(self.width(), avail.height() - 48)
-                    self.move(self.x(), avail.top())
-                return
-        primary = QGuiApplication.primaryScreen()
-        if primary is not None:
-            avail = primary.availableGeometry()
-            self.resize(min(1180, avail.width() - 60), min(760, avail.height() - 60))
+        screen = QGuiApplication.screenAt(frame.center()) or self.screen()
+        avail = screen.availableGeometry()
+        if not avail.intersects(frame):
+            self._fit_screen(avail, 1180, 760)
+            self.move(avail.center() - self.rect().center())
+        else:
+            self._fit_screen(avail, self.width(), self.height())
             self.move(
-                avail.center().x() - self.width() // 2,
-                avail.center().y() - self.height() // 2,
+                max(avail.left(), min(self.x(), avail.right() + 1 - self.width() - 16)),
+                max(avail.top(), min(self.y(), avail.bottom() + 1 - self.height() - 48)),
             )
 
     def _save_current_state(self) -> None:

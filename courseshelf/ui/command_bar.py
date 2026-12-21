@@ -1,7 +1,9 @@
 """依控制項實際寬度在一列、兩列之間切換，保留焦點及 Tab 順序。"""
 
 from PySide6.QtCore import QEvent, QSize
-from PySide6.QtWidgets import QBoxLayout, QComboBox, QFrame, QHBoxLayout, QSizePolicy, QWidget
+from PySide6.QtWidgets import (
+    QBoxLayout, QComboBox, QFrame, QHBoxLayout, QSizePolicy, QStyle, QStyleOptionComboBox, QWidget,
+)
 
 
 class FilterCombo(QComboBox):
@@ -14,8 +16,15 @@ class FilterCombo(QComboBox):
 
     def sizeHint(self) -> QSize:
         hint = super().sizeHint()
-        # 保留輸入框內距與下拉箭頭的寬度。
-        hint.setWidth(self.fontMetrics().horizontalAdvance(self.currentText()) + 48)
+        # Qt 樣式會分別保留內距及箭頭，從實際文字區反推所需寬度。
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        opt.rect.setSize(hint)
+        field = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox, opt, QStyle.SubControl.SC_ComboBoxEditField, self
+        )
+        text_width = self.fontMetrics().horizontalAdvance(self.currentText())
+        hint.setWidth(text_width + hint.width() - field.width() + 8)
         return hint
 
     def minimumSizeHint(self) -> QSize:

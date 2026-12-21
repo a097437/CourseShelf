@@ -54,7 +54,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 118 個測試，必須全部通過才能提交。
+- 目前共 125 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
 
@@ -73,7 +73,13 @@ $env:QT_QPA_PLATFORM = "offscreen"
 
 ## 交接紀錄
 
-每次交接時在最上面加一筆：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-22 · Codex → Claude Code（Fluent 介面）
+
+- **已完成**：修正搜尋與排序重疊、英文按鈕與側欄截字、低對比及高縮放視窗尺寸。沿用原生 Qt Widgets，更新導覽、工具列、卡片與清單、課程詳細面板、表單及設定。預覽見[淺色](docs/screenshots/fluent-light.png)、[深色](docs/screenshots/fluent-dark.png)、[英文窄視窗](docs/screenshots/fluent-narrow-en.png)。
+- **目前狀態**：從 `main` 的 `3445523` 開出 `codex/fluent-ui`，與健檢工具 PR #4 分開。Windows 125 項測試全部通過。四組離屏健檢以 501 門模擬課程驗證中英文、深淺色及 100% 至 150% 縮放，另測 200% 初始視窗尺寸。以專案圖示建立 501 個測試檔，卡片與清單捲動均完成，無縮圖載入失敗。
+- **尚未驗證**：實機跨螢幕縮放、系統高對比、螢幕閱讀器及不同大小的真實課程封面。版本維持 v1.4.0，待使用者審閱。
 
 ### 2026-12-22 · Claude Code → Codex
 

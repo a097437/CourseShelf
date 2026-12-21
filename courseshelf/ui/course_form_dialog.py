@@ -225,8 +225,9 @@ class CourseFormDialog(QDialog):
         self._auto_fetch_timer.timeout.connect(self._trigger_auto_fetch_for_current_url)
 
         self.setWindowTitle(S.form_edit_title if course is not None else S.form_add_title)
-        self.setMinimumSize(580, 520)
-        self.resize(700, min(760, self.screen().availableGeometry().height() - 64))
+        usable_height = max(400, self.screen().availableGeometry().height() - 64)
+        self.setMinimumSize(580, min(520, usable_height))
+        self.resize(700, min(760, usable_height))
         self.setAcceptDrops(True)
 
         self._build_ui()
