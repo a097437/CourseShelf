@@ -1,0 +1,91 @@
+# AGENTS.md — 給 AI 程式助理（Codex、Claude Code 等）的專案說明與交接紀錄
+
+這份文件讓不同的 AI 助理輪流接手這個專案時，不必重新摸索。**接手時先讀完本檔，收尾時更新最下方的「交接紀錄」。**
+
+## 與使用者溝通
+
+- **一律用繁體中文（台灣用語）**，包括工作途中的進度說明。使用者看不懂英文。
+- 程式碼、指令、檔名維持原樣；技術名詞可以附原文，但要有中文說明。
+- 推送、合併 PR、推送版本標籤（會觸發正式發布）之前，先取得使用者同意。
+
+## 專案概要
+
+課程收藏簿（CourseShelf）：管理線上課程收藏的 Windows 10/11 原生桌面程式。
+
+- Python 3.11+（本機開發用 3.15，GitHub Actions 打包用 3.12），PySide6（Qt Widgets），SQLite，Pillow。
+- 進入點：`python -m courseshelf`（`courseshelf/__main__.py`）。
+- 目前版本：見 `courseshelf/__init__.py` 的 `__version__`。版本號同時寫在 `pyproject.toml` 與 `installer/CourseShelf.iss`，三處要一起改。
+
+### 主要模組
+
+| 位置 | 內容 |
+| :--- | :--- |
+| `courseshelf/i18n.py` | **所有介面文字**。`Strings` 的預設值是繁體中文，`ENGLISH` 字典是英文；`set_language()` 在啟動時切換 |
+| `courseshelf/db.py` | SQLite 存取與遷移（`MIGRATIONS` 清單） |
+| `courseshelf/models.py` | 資料類別與列舉（下載狀態、擁有狀態、字幕類型…） |
+| `courseshelf/backup.py` | `.zip` 備份匯出／匯入（格式 v3，需能讀 v1、v2） |
+| `courseshelf/dup_checker.py` | 買前批次查重 |
+| `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
+| `courseshelf/rclone.py` | Rclone 上傳 |
+| `courseshelf/url_parser.py`、`web_fetcher.py`、`image_ocr.py` | 網址辨識、網頁擷取、Windows 離線 OCR |
+| `courseshelf/updater.py` | 檢查 GitHub 新版與下載安裝檔 |
+| `courseshelf/settings_store.py` | `settings.json`（`AppSettings`） |
+| `courseshelf/ui/` | 介面：`main_window.py`、`detail_drawer.py`、`sidebar.py`、`course_form_dialog.py` 等 |
+
+## 必須遵守的規則
+
+1. **禁止 WebView**：不可引入 QtWebEngine、QtWebView 或任何網頁元件，只用原生 Qt Widgets。
+2. **介面文字一律放進 `courseshelf/i18n.py`**，中文與英文都要有：
+   - 在 `Strings` 加欄位（中文預設值），並在 `ENGLISH` 加同名的英文。
+   - 中英文的 `{參數}` 必須一致。`tests/test_v14_ui.py::test_every_string_has_english` 會檢查。
+   - 全形標點也算介面文字：用 `S.fmt_paren`、`S.fmt_label_value`、`S.fmt_status_separator` 等格式字串。
+   - 英文介面不可殘留中文，由 `tests/test_v14_language.py` 檢查。
+3. **耗時工作放背景執行緒**（QThread 或 worker），不可卡住畫面；500 門以上課程要流暢。
+4. **資料庫遷移要無損、可重複執行**：在 `MIGRATIONS` 尾端加新版本，不修改舊的遷移。
+5. **備份完全向下相容**：舊版備份要能合併與還原。
+6. **不可碰使用者的真實資料夾** `%APPDATA%\CourseShelf`。手動啟動程式測試時，用環境變數 `COURSESHELF_DATA_DIR` 指到暫存資料夾。
+7. **不可覆寫使用者的系統剪貼簿**。測試若一定要用，先存起來、結束後還原；截圖腳本不可呼叫會寫入剪貼簿的功能。
+8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。
+
+## 測試
+
+```powershell
+$env:QT_QPA_PLATFORM = "offscreen"
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
+```
+
+- 目前共 118 個測試，必須全部通過才能提交。
+- GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。
+- 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
+
+## 打包與發布
+
+- 本機打包：`.\.venv\Scripts\python.exe -m PyInstaller CourseShelf.spec --noconfirm --clean`（輸出在 `dist/`，已被 `.gitignore` 排除）。
+- 正式發布：推送 `v*` 標籤（例如 `v1.4.1`）會觸發 `.github/workflows/release.yml`：跑測試 → 打包 → Inno Setup 安裝檔 → 建立 GitHub Release。**已安裝的使用者會收到更新通知，推送標籤前一定要先問使用者。**
+- 發布前：更新版本號（三處）與 `CHANGELOG.md`。
+
+## Git 慣例
+
+- 不直接在 `main` 上開發：開分支 → PR → 合併。
+- 提交訊息用繁體中文，格式 `類型(範圍): 摘要`，例如 `feat(i18n): ...`、`fix(db): ...`。
+- 不提交 `.venv/`、`build/`、`dist/`、資料庫或任何密碼與金鑰。
+- Windows 上 `core.autocrlf=true`，工作目錄的檔案是 CRLF，屬於正常狀況。
+
+## 交接紀錄
+
+每次交接時在最上面加一筆：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-22 · Claude Code → Codex
+
+- **已完成**：v1.4.0 全部六個階段，已合併到 `main`（PR #1、#2），並已正式發布 [v1.4.0](https://github.com/a097437/CourseShelf/releases/tag/v1.4.0)。
+  1. 資料層：結構第 3 版、處理管線狀態、多組雲端資源、目錄樹快照、備份 v3。
+  2. 介面骨架：右側詳細面板、左側三區段導覽、批次操作列、卡片重排。
+  3. 本機資料夾工具：背景掃描、目錄樹、外接硬碟換代號自動找回、範本改名、一鍵解壓。
+  4. Rclone 雲端上傳：指令產生、背景佇列、進度與日誌。
+  5. 買前批次查重、願望清單轉為已購買、完整性與購買管道篩選。
+  6. 英文介面與語言設定（重新啟動後套用）、介面文字全部集中到 `i18n.py`。
+- **目前狀態**：`main` 乾淨，118 個測試全部通過；雲端打包與本機 PyInstaller 打包都成功，打包出的程式中英文都能啟動。
+- **尚未驗證**：
+  - 實際執行安裝檔、從 v1.3 自動更新到 v1.4 的流程。
+  - 真正的 rclone 上傳（開發機沒裝 rclone，只用假的 rclone 測過）。
+- **下一步**：沒有進行中的工作，等使用者提出新需求。
