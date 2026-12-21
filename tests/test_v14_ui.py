@@ -107,11 +107,10 @@ def _select(win: MainWindow, qapp: QApplication, course_id: int) -> None:
 # ----------------------------------------------------------------------
 
 
-def test_every_v14_string_has_english() -> None:
+def test_every_string_has_english() -> None:
     names = [f.name for f in dataclasses.fields(Strings)]
-    v14 = names[names.index(V14_KEYS_START):]
-    assert len(v14) > 100
-    assert [n for n in v14 if not ENGLISH.get(n, "").strip()] == []
+    assert names.index(V14_KEYS_START) > 100  # v1.4 之前的舊字串也必須有英文
+    assert [n for n in names if not ENGLISH.get(n, "").strip()] == []
     assert [k for k in ENGLISH if k not in names] == []
     # 帶參數的字串，中英文的 {欄位} 必須一致
     import string
@@ -119,7 +118,8 @@ def test_every_v14_string_has_english() -> None:
     def fields(text: str) -> set[str]:
         return {f for _, f, _, _ in string.Formatter().parse(text) if f}
 
-    assert [n for n in v14 if fields(getattr(S, n)) != fields(ENGLISH[n])] == []
+    zh = Strings()
+    assert [n for n in names if fields(getattr(zh, n)) != fields(ENGLISH[n])] == []
 
 
 def test_format_size_bytes() -> None:

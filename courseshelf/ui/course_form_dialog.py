@@ -6,7 +6,7 @@ import os
 from typing import Callable
 
 from PySide6.QtCore import QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QDoubleValidator, QDragEnterEvent, QDropEvent, QKeySequence, QShortcut
+from PySide6.QtGui import QDoubleValidator, QDragEnterEvent, QDropEvent, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -236,6 +236,15 @@ class CourseFormDialog(QDialog):
             initial_cloud_text=initial_cloud_text,
             initial_image_bytes=initial_image_bytes,
         )
+
+    def _fit_width_to_form(self, form_host: QWidget, scroll: QScrollArea) -> None:
+        """表單最窄寬度超過預設寬度時（例如英文介面）把視窗加寬，避免出現橫向捲軸；不超過螢幕可用寬度。"""
+        needed = form_host.minimumSizeHint().width() + scroll.verticalScrollBar().sizeHint().width() + 48
+        if needed <= self.width():
+            return
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        limit = screen.availableGeometry().width() - 40 if screen is not None else needed
+        self.resize(min(needed, limit), self.height())
 
     @property
     def result_input(self) -> CourseInput | None:
@@ -538,8 +547,13 @@ class CourseFormDialog(QDialog):
         self.image_picker.user_image_loaded.connect(self._on_user_image_loaded)
         form.addRow(S.form_image_label, self.image_picker)
 
+        # 下拉選單不要被最長的選項撐寬（英文選項較長），寬度交給版面分配
+        for combo in form_host.findChildren(QComboBox):
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(8)
 
         scroll.setWidget(form_host)
+        self._fit_width_to_form(form_host, scroll)
         root.addWidget(scroll, stretch=1)
 
         # 底部固定按鈕列
@@ -708,10 +722,10 @@ class CourseFormDialog(QDialog):
             if changed_parts or parsed.provider_label:
                 if changed_parts:
                     self._cloud_hint_text = S.cloud_share_parsed_hint.format(
-                        provider=parsed.provider_label or "雲端"
+                        provider=parsed.provider_label or S.cloud_provider_generic
                     )
                 else:
-                    self._cloud_hint_text = f"雲端來源：{parsed.provider_label}"
+                    self._cloud_hint_text = S.cloud_share_source.format(provider=parsed.provider_label)
 
         if self._cloud_hint_text:
             self.cloud_info_label.setText(self._cloud_hint_text)

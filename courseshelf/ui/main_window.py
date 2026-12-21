@@ -52,7 +52,7 @@ from courseshelf.db import (
     parse_tags_string,
     summarize_courses,
 )
-from courseshelf.i18n import S
+from courseshelf.i18n import S, language_display_name
 from courseshelf.image_store import ImageStore
 from courseshelf.clipboard_export import build_clipboard_payload
 from courseshelf.models import (
@@ -131,7 +131,13 @@ from courseshelf.updater import (
     download_update_installer,
     launch_installer_executable,
 )
-from courseshelf.url_parser import is_safe_https_url, looks_like_url, parse_cloud_share_text
+from courseshelf.url_parser import (
+    DOWNLOAD_CLOUD_PROVIDERS,
+    detect_cloud_provider,
+    is_safe_https_url,
+    looks_like_url,
+    parse_cloud_share_text,
+)
 
 
 class _UpdateCheckThread(QThread):
@@ -1020,7 +1026,7 @@ class MainWindow(QMainWindow):
         spending_str = format_spending_summary(summary["spending_by_currency"])  # type: ignore[arg-type]
         if spending_str:
             status_parts.append(S.status_spending_part.format(spending=spending_str))
-        self.status_count_label.setText(" ｜ ".join(status_parts))
+        self.status_count_label.setText(S.fmt_status_separator.join(status_parts))
 
         if total_count == 0:
             self.content_stack.setCurrentWidget(self.empty_page)
@@ -1331,7 +1337,7 @@ class MainWindow(QMainWindow):
 
             if looks_like_url(candidate_text):
                 parsed_cloud = parse_cloud_share_text(candidate_text)
-                if parsed_cloud.provider_label in ("百度網盤", "Google 雲端", "MEGA", "夸克網盤", "阿里雲盤"):
+                if detect_cloud_provider(parsed_cloud.cloud_url) in DOWNLOAD_CLOUD_PROVIDERS:
                     return self.action_add_course(initial_cloud_text=candidate_text)
                 return self.action_add_course(initial_url=candidate_text)
 
@@ -2107,6 +2113,7 @@ class MainWindow(QMainWindow):
             rclone_path=self._settings.rclone_path,
             rclone_remote=self._settings.rclone_remote,
             rclone_extra_args=self._settings.rclone_extra_args,
+            language=self._settings.language,
             parent=self,
         )
         dlg.exec()
@@ -2117,6 +2124,11 @@ class MainWindow(QMainWindow):
         self._settings.rclone_path = dlg.rclone_path
         self._settings.rclone_remote = dlg.rclone_remote
         self._settings.rclone_extra_args = dlg.rclone_extra_args
+        if dlg.language_changed:
+            self._settings.language = dlg.language
+            self.statusBar().showMessage(
+                S.settings_language_changed.format(language=language_display_name(dlg.language)), 8000
+            )
         self._save_current_state()
 
     def start_update_check(self, *, manual: bool = True) -> None:

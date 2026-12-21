@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 from typing import Callable, Iterable
 
+from courseshelf.i18n import S
 from courseshelf.models import (
     CLOUD_ARCHIVED_STATUSES,
     CURRENCY_PREFIXES,
@@ -449,7 +450,7 @@ class CourseDatabase:
         """整理要寫入 courses 的欄位；v1.4 欄位為 None 時沿用 existing（或預設值）。"""
         title = data.title.strip()
         if not title:
-            raise ValueError("課程名稱為必填欄位。")
+            raise ValueError(S.err_title_required)
 
         def keep(value: str | None, current: str, normalize=lambda v: v.strip()) -> str:
             return normalize(value) if value is not None else current
@@ -528,10 +529,10 @@ class CourseDatabase:
 
     def update_course(self, course_id: int, data: CourseInput) -> Course:
         if not data.title.strip():
-            raise ValueError("課程名稱為必填欄位。")
+            raise ValueError(S.err_title_required)
         existing = self.get_course(course_id)
         if existing is None:
-            raise KeyError(f"找不到 ID 為 {course_id} 的課程。")
+            raise KeyError(S.err_course_not_found.format(course_id=course_id))
 
         fields = self._prepare_fields(data, existing)
         tags = normalize_tag_list(data.tags)

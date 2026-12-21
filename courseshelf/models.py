@@ -7,6 +7,8 @@ from datetime import date
 from enum import Enum
 import re
 
+from courseshelf.i18n import S
+
 
 class SortOrder(str, Enum):
     RECENT = "recent"
@@ -238,7 +240,7 @@ def format_price(amount: float | None, currency: str = CurrencyCode.TWD.value) -
     if amount is None:
         return ""
     if amount <= 0:
-        return "免費"
+        return S.price_free
     code = normalize_currency(currency)
     prefix = CURRENCY_PREFIXES.get(code, code)
     rounded = round(float(amount), 2)

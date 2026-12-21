@@ -18,6 +18,7 @@ import zipfile
 
 from courseshelf import __version__
 from courseshelf.db import CourseDatabase, normalize_tag_list, utc_now_iso
+from courseshelf.i18n import S
 from courseshelf.image_store import ImageStore, UnsupportedImageError
 from courseshelf.models import (
     CourseInput,
@@ -210,11 +211,11 @@ def import_backup_zip(
       - "replace": 清空現有課程與圖片，完整還原備份內容
     """
     if mode not in ("merge", "replace"):
-        raise ValueError(f"不支援的匯入模式：{mode}")
+        raise ValueError(S.err_import_mode.format(mode=mode))
 
     zip_path = Path(src_zip_path)
     if not zip_path.is_file() or not zipfile.is_zipfile(zip_path):
-        raise BackupError("選擇的檔案不是有效的 ZIP 備份壓縮檔。")
+        raise BackupError(S.err_backup_not_zip)
 
     # 第一階段：完整驗證 data.json 並預先載入圖片位元組（避免半途失敗破壞現有資料）
     parsed_items: list[dict[str, object]] = []
@@ -224,12 +225,12 @@ def import_backup_zip(
         with zipfile.ZipFile(zip_path, mode="r") as zf:
             namelist = set(zf.namelist())
             if "data.json" not in namelist:
-                raise BackupError("備份檔中找不到 data.json。")
+                raise BackupError(S.err_backup_no_data)
 
             raw_json = zf.read("data.json").decode("utf-8")
             payload = json.loads(raw_json)
             if not isinstance(payload, dict) or not isinstance(payload.get("courses"), list):
-                raise BackupError("data.json 格式不正確：缺少 courses 清單。")
+                raise BackupError(S.err_backup_bad_data)
 
             # 建立壓縮檔內的圖片索引（防範路徑穿越，僅比對 images/ 下的純檔名）
             zip_image_entries: dict[str, str] = {}
@@ -242,10 +243,10 @@ def import_backup_zip(
 
             for idx, entry in enumerate(payload["courses"]):
                 if not isinstance(entry, dict):
-                    raise BackupError(f"data.json 第 {idx + 1} 筆課程格式錯誤。")
+                    raise BackupError(S.err_backup_bad_entry.format(index=idx + 1))
                 title = str(entry.get("title", "")).strip()
                 if not title:
-                    raise BackupError(f"data.json 第 {idx + 1} 筆課程缺少必填的課程名稱。")
+                    raise BackupError(S.err_backup_entry_no_title.format(index=idx + 1))
 
                 raw_tags = entry.get("tags", [])
                 if isinstance(raw_tags, list):
@@ -322,7 +323,7 @@ def import_backup_zip(
     except BackupError:
         raise
     except (json.JSONDecodeError, UnicodeDecodeError, zipfile.BadZipFile, OSError) as exc:
-        raise BackupError(f"無法讀取備份檔內容：{exc}") from exc
+        raise BackupError(S.err_backup_read.format(error=exc)) from exc
 
     # 第二階段：寫入資料庫與圖片儲存區
     if mode == "replace":

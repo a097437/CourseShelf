@@ -17,6 +17,8 @@ from typing import Any
 
 from PIL import Image, UnidentifiedImageError
 
+from courseshelf.i18n import S
+
 from courseshelf.models import ImageOcrResult
 from courseshelf.web_fetcher import (
     _ASSETS_HINT_RE,
@@ -360,11 +362,11 @@ def recognize_course_info_from_image_bytes(
 ) -> ImageOcrResult:
     """使用 Windows 10/11 內建離線 OCR 引擎辨識圖片中的課程標題、繪師、分類標籤等資訊。"""
     if not image_bytes:
-        return ImageOcrResult(error_message="空白圖片資料")
+        return ImageOcrResult(error_message=S.err_ocr_empty)
 
     powershell_exe = shutil.which("powershell.exe") or shutil.which("powershell")
     if not powershell_exe:
-        return ImageOcrResult(error_message="找不到系統 PowerShell 以呼叫 Windows 離線 OCR")
+        return ImageOcrResult(error_message=S.err_ocr_no_powershell)
 
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
@@ -402,7 +404,7 @@ def recognize_course_info_from_image_bytes(
                     err = (
                         proc.stderr.decode("utf-8", errors="replace").strip()
                         if proc.stderr
-                        else "Windows OCR 執行失敗"
+                        else S.err_ocr_failed
                     )
                     return ImageOcrResult(error_message=err[:200])
 

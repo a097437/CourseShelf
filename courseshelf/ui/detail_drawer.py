@@ -582,7 +582,7 @@ class DetailDrawer(QFrame):
             self.body_layout.addWidget(self._value_label(S.detail_no_url, muted=True))
         if course.cloud_url.strip():
             provider = detect_cloud_provider_label(course.cloud_url)
-            self._link_row(f"{S.drawer_cloud_link}（{provider}）", course.cloud_url.strip(), open_attr="btn_open_cloud")
+            self._link_row(S.fmt_paren.format(text=S.drawer_cloud_link, note=provider), course.cloud_url.strip(), open_attr="btn_open_cloud")
         self._secret_row(course.cloud_passcode.strip(), course.archive_password.strip(), primary=True)
         if course.archive_url.strip():
             self._link_row(S.drawer_archive_link, course.archive_url.strip(), open_attr="btn_open_archive")
@@ -649,23 +649,23 @@ class DetailDrawer(QFrame):
             self.body_layout.addWidget(box)
         facts: list[str] = []
         if course.archive_media_label.strip():
-            facts.append(f"{S.drawer_media_label}：{course.archive_media_label.strip()}")
+            facts.append(S.fmt_label_value.format(label=S.drawer_media_label, value=course.archive_media_label.strip()))
         volume_bits = [b for b in (course.local_volume_label.strip(), course.local_volume_serial.strip()) if b]
         if volume_bits:
             text = course.local_volume_label.strip()
             if course.local_volume_serial.strip():
                 serial = S.drawer_volume_serial.format(serial=course.local_volume_serial.strip())
-                text = f"{text}（{serial}）" if text else serial
-            facts.append(f"{S.drawer_volume}：{text}")
+                text = S.fmt_paren.format(text=text, note=serial) if text else serial
+            facts.append(S.fmt_label_value.format(label=S.drawer_volume, value=text))
         if facts:
             self.body_layout.addWidget(self._value_label("    ".join(facts)))
 
     def _build_purchase(self, course: Course) -> None:
         facts: list[str] = []
         if course.purchase_channel.strip():
-            facts.append(f"{S.drawer_channel}：{course.purchase_channel.strip()}")
+            facts.append(S.fmt_label_value.format(label=S.drawer_channel, value=course.purchase_channel.strip()))
         if course.purchase_date:
-            facts.append(f"{S.drawer_date}：{course.purchase_date}")
+            facts.append(S.fmt_label_value.format(label=S.drawer_date, value=course.purchase_date))
         if not facts:
             return
         self._section_title(S.drawer_section_purchase)

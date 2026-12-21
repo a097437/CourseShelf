@@ -59,7 +59,7 @@ def match_reason(match: CheckMatch) -> str:
 
 def match_label(match: CheckMatch) -> str:
     c = match.course
-    text = f"{c.instructor.strip()}｜{c.title}" if c.instructor.strip() else c.title
+    text = f"{c.instructor.strip()}{S.fmt_name_separator}{c.title}" if c.instructor.strip() else c.title
     if c.is_wishlist:
         text += S.batch_check_wishlist_suffix
     return text

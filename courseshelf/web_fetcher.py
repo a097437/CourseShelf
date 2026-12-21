@@ -21,6 +21,8 @@ from urllib.request import Request, urlopen
 
 from PIL import Image, UnidentifiedImageError
 
+from courseshelf.i18n import S
+
 from courseshelf.models import CURRENCY_PREFIXES, CurrencyCode, SubtitleType, WebPageMetadata
 from courseshelf.url_parser import parse_course_url
 
@@ -1386,7 +1388,7 @@ def fetch_course_web_info(
     """深度擷取課程網頁標題、繪師、主分類標籤、價格、字幕、素材與無頂欄主視覺截圖／官方封面。"""
     cleaned_url = url.strip()
     if not _is_http_url(cleaned_url):
-        return WebPageMetadata(url=cleaned_url, error_message="無效的網址")
+        return WebPageMetadata(url=cleaned_url, error_message=S.err_invalid_url)
 
     parsed_url = parse_course_url(cleaned_url)
     title = ""

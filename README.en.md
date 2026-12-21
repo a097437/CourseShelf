@@ -21,11 +21,19 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
   - One-click **Open Cloud Link**, **Copy Passcode**, **Copy Archive Password**, and **Open Local Folder** in Windows Explorer.
   - Upgraded duplicate guard checks both normalized official course URLs and normalized Baidu Netdisk / Google Drive links.
 - **Download Status, Watch Progress & Course Attributes**:
-  - Filter and quickly mark download status (`Not Downloaded`, `Downloading`, `Downloaded`, `Archived`) and watch progress (`Unwatched`, `Watching`, `Completed`).
+  - Download status is a processing pipeline: `Not downloaded` → `Downloading` → `To unpack` → `To upload` → `In my cloud` / `On archive drive` / `Cloud + drive backup`. Watch progress (`Not started`, `Watching`, `Finished`) and file integrity are tracked too.
   - Tag subtitle availability (Traditional Chinese, Simplified Chinese, AI/Machine Chinese, Foreign, None) and bundled assets (brushes/project files).
 - **Card Grid & List Views, Multi-Tag Filtering & Full `.zip` Backups**:
   - Smooth scrolling with 480px asynchronous thumbnail caching and debounced search.
   - Export/import `.zip` backups (`data.json` + `images/`) with Merge (deduplicates by course URL and cloud URL) and Replace All modes, fully backward-compatible with v1 backups.
+
+- **v1.4 workflow**:
+  - **Detail panel and sidebar**: click a course to see its cover, every link and password (one-click copy), local folder and purchase details on the right. The sidebar has quick views (wishlist, links expiring, to organize, needs files…), archive drives and tags. Check several courses to change their status, add tags or delete them at once.
+  - **Several cloud resources and your own archive**: besides the seller's link, keep your own archive link, link expiry dates and extra resources (brush packs, subtitle patches, a second share link).
+  - **Local folder tools**: scan folder size, video count and file tree in the background (browse it even when the drive is unplugged); follow external drives when their letter changes; rename folders from a template; unpack with 7-Zip or Bandizip in one click, with the archive password filled in.
+  - **Upload with Rclone**: copy a ready `rclone copy` command, or upload in the background with progress and a log; finished courses get their status and archive path updated.
+  - **Batch duplicate check and wishlist**: paste a seller's list to see what you already own, likely duplicates (matching across Traditional/Simplified Chinese, full/half width and URL variants), wishlist items and what you don't own yet. Mark a wishlist course as purchased in one step.
+- **English or Traditional Chinese UI**: switch the language in Settings → Appearance; it applies after a restart.
 
 ### Keyboard Shortcuts
 
@@ -35,6 +43,8 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 | `Ctrl+V` | Quick-add from a copied course URL, Baidu/Google Drive share text, or clipboard image |
 | `Ctrl+F` | Focus the search bar |
 | `Ctrl+E` | Edit the selected course |
+| `Ctrl+I` | Show or hide the detail panel |
+| `Ctrl+Shift+D` | Open the batch duplicate check |
 | `Delete` | Delete the selected course (with confirmation dialog) |
 
 ---

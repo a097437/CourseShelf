@@ -344,7 +344,7 @@ class RenameDialog(QDialog):
             if plan.status == RenameStatus.READY:
                 new_text = Path(plan.target).name
             elif plan.status == RenameStatus.CONFLICT:
-                new_text = f"{Path(plan.target).name}（{S.rename_status_conflict}）"
+                new_text = S.fmt_paren.format(text=Path(plan.target).name, note=S.rename_status_conflict)
             else:
                 new_text = _RENAME_STATUS_TEXT[plan.status]()
             item = QTableWidgetItem(new_text)

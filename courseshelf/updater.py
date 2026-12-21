@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from courseshelf import __version__
+from courseshelf.i18n import S
 from courseshelf.models import UpdateCheckResult
 
 GITHUB_REPO = "a097437/CourseShelf"
@@ -128,7 +129,7 @@ def _check_via_redirect_fallback(current_ver: str, timeout: float) -> UpdateChec
     if not latest_ver:
         return UpdateCheckResult(
             current_version=current_ver,
-            error_message="無法從 GitHub 轉址解析最新版本號。",
+            error_message=S.err_update_redirect_version,
         )
 
     installer_name = f"CourseShelf-Setup-{latest_ver}.exe"
@@ -169,7 +170,7 @@ def check_latest_release(
             except Exception as fallback_exc:
                 return UpdateCheckResult(
                     current_version=curr_clean,
-                    error_message=f"GitHub API 速率限制，備援查詢亦失敗：{fallback_exc}",
+                    error_message=S.err_update_rate_limited.format(error=fallback_exc),
                 )
         if exc.code == 404:
             return UpdateCheckResult(
@@ -180,7 +181,7 @@ def check_latest_release(
             )
         return UpdateCheckResult(
             current_version=curr_clean,
-            error_message=f"GitHub 伺服器回應錯誤（HTTP {exc.code}）",
+            error_message=S.err_update_http.format(code=exc.code),
         )
     except (URLError, TimeoutError, OSError, ValueError) as exc:
         return UpdateCheckResult(
@@ -191,7 +192,7 @@ def check_latest_release(
     if not isinstance(payload, dict):
         return UpdateCheckResult(
             current_version=curr_clean,
-            error_message="GitHub 回傳的資料格式不正確。",
+            error_message=S.err_update_bad_payload,
         )
 
     raw_tag = str(payload.get("tag_name") or payload.get("name") or "").strip()
@@ -199,7 +200,7 @@ def check_latest_release(
     if not latest_ver:
         return UpdateCheckResult(
             current_version=curr_clean,
-            error_message="GitHub Release 未包含有效的版本標籤。",
+            error_message=S.err_update_no_tag,
         )
 
     html_url = str(payload.get("html_url") or "").strip()
@@ -234,7 +235,7 @@ def download_update_installer(
 ) -> Path:
     """下載新版 Windows 安裝程式 (.exe)，並驗證 PE 標頭、檔案大小與 SHA-256 雜湊值。"""
     if not is_trusted_update_url(update_info.installer_url):
-        raise ValueError("不安全的安裝檔下載網址，已中止下載。")
+        raise ValueError(S.err_update_unsafe_url)
 
     if dest_dir is None:
         target_dir = Path(tempfile.gettempdir()) / "CourseShelf_Updates"
@@ -278,17 +279,17 @@ def download_update_installer(
                         progress_callback(downloaded, total_bytes)
 
         if downloaded < 1024 or not first_chunk.startswith(b"MZ"):
-            raise ValueError("下載的檔案不是有效的 Windows 執行檔（可能被網路防火牆攔截或檔案損毀）。")
+            raise ValueError(S.err_update_not_exe)
 
         if update_info.installer_size > 0 and downloaded != update_info.installer_size:
             raise ValueError(
-                f"安裝檔大小不符（預期 {update_info.installer_size} bytes，實際下載 {downloaded} bytes）。"
+                S.err_update_size.format(expected=update_info.installer_size, actual=downloaded)
             )
 
         if update_info.installer_sha256:
             actual_sha256 = hasher.hexdigest().lower()
             if actual_sha256 != update_info.installer_sha256.lower():
-                raise ValueError("安裝檔 SHA-256 安全雜湊校驗失敗，已拒絕執行。")
+                raise ValueError(S.err_update_sha256)
 
         part_path.replace(final_path)
         return final_path
@@ -305,7 +306,7 @@ def launch_installer_executable(installer_path: Path | str) -> None:
     """以獨立子行程啟動下載完成的 Inno Setup 安裝精靈。"""
     exe_path = Path(installer_path).resolve()
     if not exe_path.is_file() or exe_path.suffix.lower() != ".exe":
-        raise ValueError(f"找不到有效的安裝程式：{exe_path}")
+        raise ValueError(S.err_update_no_installer.format(path=exe_path))
 
     subprocess.Popen(
         [str(exe_path), "/CLOSEAPPLICATIONS"],

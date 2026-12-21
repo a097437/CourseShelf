@@ -37,7 +37,7 @@ from courseshelf.ui.course_model import (
 from courseshelf.ui.icons import draw_icon
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
-from courseshelf.url_parser import detect_cloud_provider_label, is_safe_https_url
+from courseshelf.url_parser import CLOUD_BAIDU, CLOUD_GDRIVE, detect_cloud_provider, is_safe_https_url
 
 # 快捷按鈕
 ACTION_OPEN_URL = "open_url"
@@ -153,21 +153,21 @@ def attr_badges_for(course: Course) -> list[tuple[str, str]]:
     elif course.integrity_status == IntegrityStatus.DEFECTIVE.value:
         badges.append((S.integrity_defective, DANGER_HUE))
     sub_short = {
-        SubtitleType.ZH_TW.value: "繁中",
-        SubtitleType.ZH_CN.value: "簡中",
-        SubtitleType.MACHINE_ZH.value: "機翻中字",
-        SubtitleType.FOREIGN.value: "原文字幕",
-        SubtitleType.NONE.value: "無字幕",
+        SubtitleType.ZH_TW.value: S.badge_sub_zh_tw,
+        SubtitleType.ZH_CN.value: S.badge_sub_zh_cn,
+        SubtitleType.MACHINE_ZH.value: S.badge_sub_machine_zh,
+        SubtitleType.FOREIGN.value: S.badge_sub_foreign,
+        SubtitleType.NONE.value: S.badge_sub_none,
     }
     if course.subtitle_type in sub_short:
         badges.append((sub_short[course.subtitle_type], ""))
     if course.has_assets:
         badges.append((S.attr_has_assets, ""))
     if course.cloud_url.strip():
-        provider = detect_cloud_provider_label(course.cloud_url)
-        if provider == "百度網盤":
-            badges.append(("百度", ""))
-        elif provider == "Google 雲端":
+        provider = detect_cloud_provider(course.cloud_url)
+        if provider == CLOUD_BAIDU:
+            badges.append((S.badge_baidu, ""))
+        elif provider == CLOUD_GDRIVE:
             badges.append(("GDrive", ""))
     if course.archive_media_label.strip():
         badges.append((course.archive_media_label.strip(), ""))

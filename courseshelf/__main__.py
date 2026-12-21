@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from courseshelf import __app_name__, __version__
 from courseshelf.db import CourseDatabase
-from courseshelf.i18n import S
+from courseshelf.i18n import S, set_language
 from courseshelf.image_store import ImageStore
 from courseshelf.logging_setup import get_logger, install_global_excepthook, setup_logging
 from courseshelf.paths import DataPaths
@@ -29,6 +29,11 @@ def main(argv: list[str] | None = None) -> int:
 
     paths = DataPaths.create()
     logger = setup_logging(paths.log_path)
+
+    # 介面語言必須在建立任何視窗（含應用程式顯示名稱）之前套用
+    settings_store = SettingsStore(paths.settings_path)
+    initial_settings = settings_store.load()
+    set_language(initial_settings.language)
 
     app = QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName(__app_name__)
@@ -51,8 +56,6 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     try:
-        settings_store = SettingsStore(paths.settings_path)
-        initial_settings = settings_store.load()
         theme_manager = ThemeManager(app, initial_mode=initial_settings.get_theme_mode())
 
         # 舊資料庫升級結構前，先在 backups 內留一份原檔

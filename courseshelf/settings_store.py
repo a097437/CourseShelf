@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 
+from courseshelf.i18n import DEFAULT_LANGUAGE, normalize_language
 from courseshelf.models import (
     CopyImageMode,
     SortOrder,
@@ -39,6 +40,8 @@ class AppSettings:
     rclone_remote: str = ""  # 預設遠端目標，例如 gdrive:Courses/
     rclone_extra_args: str = ""
     rclone_backfill_archive: bool = True
+    # v1.4 階段 6：介面語言（zh_TW／en），變更後重新啟動才套用
+    language: str = DEFAULT_LANGUAGE
 
     def get_theme_mode(self) -> ThemeMode:
         try:
@@ -103,6 +106,7 @@ class SettingsStore:
                 rclone_remote=str(raw.get("rclone_remote", "")),
                 rclone_extra_args=str(raw.get("rclone_extra_args", "")),
                 rclone_backfill_archive=bool(raw.get("rclone_backfill_archive", True)),
+                language=normalize_language(raw.get("language", DEFAULT_LANGUAGE)),
             )
         except (OSError, ValueError, TypeError):
             return AppSettings()

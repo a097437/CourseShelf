@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 
 from courseshelf import __version__
 from courseshelf.extractors import detect_extractors
-from courseshelf.i18n import S
+from courseshelf.i18n import DEFAULT_LANGUAGE, LANGUAGE_CHOICES, S, normalize_language
 from courseshelf.naming import DEFAULT_FOLDER_TEMPLATE
 from courseshelf import rclone as rclone_mod
 from courseshelf.rclone import detect_rclone, is_valid_remote, parse_listremotes, remote_name
@@ -112,6 +112,7 @@ class SettingsDialog(QDialog):
         rclone_path: str = "",
         rclone_remote: str = "",
         rclone_extra_args: str = "",
+        language: str = DEFAULT_LANGUAGE,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -179,6 +180,18 @@ class SettingsDialog(QDialog):
 
         self.theme_combo.currentIndexChanged.connect(self._on_theme_changed)
         app_form.addRow(S.settings_theme_label, self.theme_combo)
+
+        self.language_combo = QComboBox(appearance_group)
+        for code, name in LANGUAGE_CHOICES:
+            self.language_combo.addItem(name, code)
+        lang_idx = self.language_combo.findData(normalize_language(language))
+        self.language_combo.setCurrentIndex(max(lang_idx, 0))
+        self._initial_language = self.language
+        self.lbl_language_note = QLabel(S.settings_language_restart, appearance_group)
+        self.lbl_language_note.setObjectName("SecondaryLabel")
+        self.lbl_language_note.setWordWrap(True)
+        app_form.addRow(S.settings_language_label, self.language_combo)
+        app_form.addRow("", self.lbl_language_note)
 
         root.addWidget(appearance_group)
 
@@ -298,6 +311,14 @@ class SettingsDialog(QDialog):
     @property
     def extractor_path(self) -> str:
         return self.extractor_edit.text().strip()
+
+    @property
+    def language(self) -> str:
+        return normalize_language(self.language_combo.currentData())
+
+    @property
+    def language_changed(self) -> bool:
+        return self.language != self._initial_language
 
     @property
     def rclone_path(self) -> str:

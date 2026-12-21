@@ -1,9 +1,11 @@
-"""所有使用者介面文字集中管理模組（繁體中文・台灣用語）。
+"""所有使用者介面文字集中管理模組。
 
-未來若要新增其他語言翻譯，只需建立對應語系的字典或覆寫 Strings 欄位即可。
+- Strings 的預設值是繁體中文（台灣用語），ENGLISH 是英文。
+- 介面一律透過全域 S 取字串；啟動時呼叫 set_language() 切換，S 的欄位會就地換成該語言。
+  已經建立的視窗不會自動更新，所以切換語言需要重新啟動程式。
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 
 @dataclass(frozen=True)
@@ -738,6 +740,56 @@ class Strings:
     filter_integrity_all: str = "全部完整性"
     filter_channel_all: str = "全部購買管道"
     filter_channel_none: str = "（未填購買管道）"
+    settings_language_label: str = "語言／Language："
+    settings_language_restart: str = "重新啟動 CourseShelf 後才會套用新語言。"
+    settings_language_changed: str = "介面語言已改為 {language}，重新啟動 CourseShelf 後套用"
+    price_free: str = "免費"
+    badge_sub_zh_tw: str = "繁中"
+    badge_sub_zh_cn: str = "簡中"
+    badge_sub_machine_zh: str = "機翻中字"
+    badge_sub_foreign: str = "原文字幕"
+    badge_sub_none: str = "無字幕"
+    badge_baidu: str = "百度"
+    cloud_provider_baidu: str = "百度網盤"
+    cloud_provider_gdrive: str = "Google 雲端"
+    cloud_provider_quark: str = "夸克網盤"
+    cloud_provider_aliyun: str = "阿里雲盤"
+    cloud_provider_other: str = "雲端連結"
+    cloud_provider_generic: str = "雲端"
+    cloud_share_source: str = "雲端來源：{provider}"
+    fmt_label_value: str = "{label}：{value}"
+    fmt_paren: str = "{text}（{note}）"
+    fmt_status_separator: str = " ｜ "
+    fmt_name_separator: str = "｜"
+    placeholder_course_label: str = "課程"
+    err_import_mode: str = "不支援的匯入模式：{mode}"
+    err_backup_not_zip: str = "選擇的檔案不是有效的 ZIP 備份壓縮檔。"
+    err_backup_no_data: str = "備份檔中找不到 data.json。"
+    err_backup_bad_data: str = "data.json 格式不正確：缺少 courses 清單。"
+    err_backup_bad_entry: str = "data.json 第 {index} 筆課程格式錯誤。"
+    err_backup_entry_no_title: str = "data.json 第 {index} 筆課程缺少必填的課程名稱。"
+    err_backup_read: str = "無法讀取備份檔內容：{error}"
+    err_title_required: str = "課程名稱為必填欄位。"
+    err_course_not_found: str = "找不到 ID 為 {course_id} 的課程。"
+    err_image_not_found: str = "找不到圖片檔案：{path}"
+    err_image_empty: str = "圖片資料為空。"
+    err_image_format: str = "不支援的圖片格式：{format}"
+    err_image_format_unknown: str = "未知"
+    err_image_unreadable: str = "無法解析圖片內容，請確認檔案未損毀且為支援格式。"
+    err_ocr_empty: str = "空白圖片資料"
+    err_ocr_no_powershell: str = "找不到系統 PowerShell 以呼叫 Windows 離線 OCR"
+    err_ocr_failed: str = "Windows OCR 執行失敗"
+    err_invalid_url: str = "無效的網址"
+    err_update_redirect_version: str = "無法從 GitHub 轉址解析最新版本號。"
+    err_update_rate_limited: str = "GitHub API 速率限制，備援查詢亦失敗：{error}"
+    err_update_http: str = "GitHub 伺服器回應錯誤（HTTP {code}）"
+    err_update_bad_payload: str = "GitHub 回傳的資料格式不正確。"
+    err_update_no_tag: str = "GitHub Release 未包含有效的版本標籤。"
+    err_update_unsafe_url: str = "不安全的安裝檔下載網址，已中止下載。"
+    err_update_not_exe: str = "下載的檔案不是有效的 Windows 執行檔（可能被網路防火牆攔截或檔案損毀）。"
+    err_update_size: str = "安裝檔大小不符（預期 {expected} bytes，實際下載 {actual} bytes）。"
+    err_update_sha256: str = "安裝檔 SHA-256 安全雜湊校驗失敗，已拒絕執行。"
+    err_update_no_installer: str = "找不到有效的安裝程式：{path}"
 
 
 S = Strings()
@@ -745,6 +797,320 @@ S = Strings()
 # 英文介面文字（以欄位名稱對應）。v1.4 新增的字串都必須在這裡有英文；
 # 其餘舊字串會在語言設定上線時一併補齊。
 ENGLISH: dict[str, str] = {
+    # ---- v1.0～v1.3 介面 ----
+    "app_title": "CourseShelf",
+    "app_subtitle": "Keep track of the online courses you've bought",
+    "about_title": "About CourseShelf",
+    "about_body": "<h3>CourseShelf v{version}</h3><p>A free, open-source desktop app for organizing the online courses you've bought on different platforms.</p><p>License: MIT License<br>Built with Python + PySide6 (Qt 6)</p>",
+    "menu_file": "&File",
+    "menu_edit": "&Edit",
+    "menu_view": "&View",
+    "menu_help": "&Help",
+    "action_add_course": "+ Add course",
+    "action_add_course_menu": "&New course...",
+    "action_edit_course": "&Edit selected course...",
+    "action_delete_course": "&Delete selected course",
+    "action_quick_paste": "Quick add from clip&board",
+    "action_copy_url_list": "Copy URLs and titles",
+    "action_copy_cloud_list": "Copy Baidu links and titles",
+    "action_copy_url_list_menu": "&Copy list: URLs and titles",
+    "action_copy_cloud_list_menu": "Copy list: &Baidu links and titles",
+    "action_copy_all_url": "Copy current list: URLs and titles",
+    "action_copy_all_cloud": "Copy current list: Baidu links and titles",
+    "action_copy_selected_url": "Copy checked ({count}): URLs and titles",
+    "action_copy_selected_cloud": "Copy checked ({count}): Baidu links and titles",
+    "action_open_copy_picker": "Choose courses to copy...",
+    "action_open_copy_picker_menu": "Choose courses to co&py...",
+    "btn_check_all_visible": "Check all on page",
+    "btn_clear_checked": "Clear checks",
+    "status_checked_count": "{count} checked",
+    "context_check_course": "Check this course (for copying lists)",
+    "context_uncheck_course": "Uncheck this course",
+    "tooltip_check_all_visible": "Check every course shown right now",
+    "picker_title": "Choose courses to copy",
+    "picker_hint": "Check the courses to copy, then pick a format. Checked courses hidden by the search are still copied.",
+    "picker_search_placeholder": "Search titles, artists, tags or notes...",
+    "picker_check_visible": "Check all shown",
+    "picker_check_cloud": "Check only those with Baidu or cloud links",
+    "picker_clear": "Clear all checks",
+    "picker_count": "{checked} of {total} checked",
+    "picker_copy_url": "Copy \"URLs and titles\"",
+    "picker_copy_cloud": "Copy \"Baidu links and titles\"",
+    "picker_tag_baidu": "[Baidu]",
+    "picker_tag_cloud": "[Cloud]",
+    "picker_tag_none": "[No cloud]",
+    "picker_nothing_checked": "Check at least one course first",
+    "picker_check_images": "Check only those with covers",
+    "picker_image_label": "Images:",
+    "picker_image_info": "{with_image} of the checked courses have a cover image",
+    "copy_image_mode_menu": "Include cover images when copying",
+    "copy_image_mode_none": "No images (text only)",
+    "copy_image_mode_embed": "Text with images (for Word, OneNote, Gmail, Notion)",
+    "copy_image_mode_files": "Attach image files (for folders, LINE, Discord)",
+    "copy_image_mode_none_tip": "Same as before: copies only the text list.",
+    "copy_image_mode_embed_tip": "Each course's cover goes under its title and link. Apps that accept formatted text show the images; plain-text apps like Notepad get only the text.",
+    "copy_image_mode_files_tip": "Adds the cover image files (named \"artist | title\") along with the text. Pasting into a folder gives image files, and chat apps get attachments; a single image is pasted as a picture.",
+    "copy_with_images_suffix": " + images",
+    "status_copied_images_part": ", with {count} cover images",
+    "status_copied_images_missing_part": " ({count} without a cover)",
+    "action_export_backup": "&Export backup...",
+    "action_import_backup": "&Import backup...",
+    "action_settings": "&Settings...",
+    "action_quit": "&Quit",
+    "action_view_grid": "Card view",
+    "action_view_list": "List view",
+    "action_focus_search": "&Find courses",
+    "action_check_update": "Check for &updates...",
+    "action_about": "&About CourseShelf",
+    "search_placeholder": "Search titles, artists, tags, notes or paths (Ctrl+F)...",
+    "sort_label": "Sort:",
+    "sort_recent": "Recently added",
+    "sort_instructor_az": "Artist A→Z",
+    "sort_title": "Title",
+    "sort_price_desc": "Price: high → low",
+    "sort_price_asc": "Price: low → high",
+    "filter_download_all": "Any download status",
+    "filter_watch_all": "Any watch progress",
+    "filter_attr_all": "Any subtitles or assets",
+    "filter_attr_any_zh": "Chinese subtitles",
+    "filter_attr_has_assets": "Includes brushes or project files",
+    "btn_settings": "Settings",
+    "tooltip_view_grid": "Show courses as cards",
+    "tooltip_view_list": "Show courses as a list",
+    "tooltip_copy_list": "Copy a list of \"URLs and titles\" or \"Baidu links and titles\" in one click",
+    "tooltip_add_course": "Add a course (Ctrl+N), or press Ctrl+V to add one from a copied URL or image",
+    "sidebar_tags_title": "Tags",
+    "sidebar_clear_tags": "Clear filters",
+    "sidebar_all_courses": "All courses ({count})",
+    "sidebar_no_tags": "No tags yet",
+    "sidebar_tag_item": "{name} ({count})",
+    "sidebar_multi_hint": "Click tags to filter (you can pick several)",
+    "empty_welcome_title": "Welcome to CourseShelf",
+    "empty_welcome_body": "Keep track of the courses you've bought on online learning platforms.\n\nTo start your list:\n• Click \"+ Add course\" at the top right (Ctrl+N)\n• Copy a course URL or cover image, then press Ctrl+V in the main window\n• Load an existing .zip backup with \"Backup ▾ → Import backup\"",
+    "empty_btn_add_first": "+ Add your first course",
+    "empty_btn_import": "Import a backup...",
+    "no_match_title": "No courses match",
+    "no_match_body": "Try other search words, or clear the tag filters on the left.",
+    "no_match_clear_btn": "Clear search and tag filters",
+    "card_no_instructor": "No artist",
+    "card_no_site": "No URL",
+    "card_no_notes": "(No notes)",
+    "context_open_detail": "Show details",
+    "context_open_url": "Open course page in browser",
+    "context_open_cloud": "Open cloud download link",
+    "context_open_local_folder": "Open local course folder",
+    "context_copy_passcode": "Copy passcode ({code})",
+    "context_copy_archive_pwd": "Copy archive password",
+    "context_copy_single_url_title": "Copy this course's URL and title",
+    "context_copy_single_cloud_title": "Copy this course's Baidu link and title",
+    "context_mark_watch": "Set watch progress",
+    "context_mark_download": "Set download status",
+    "context_edit": "Edit course (Ctrl+E)",
+    "context_delete": "Delete course (Delete)",
+    "dl_not_downloaded": "Not downloaded",
+    "dl_downloading": "Downloading",
+    "dl_pending_extract": "To extract and sort",
+    "dl_pending_upload": "To upload to cloud",
+    "dl_uploaded_cloud": "In my cloud",
+    "dl_archived_hdd": "Archived to drive",
+    "dl_dual_backup": "Cloud + drive backup",
+    "dl_short_pending_extract": "To extract",
+    "dl_short_pending_upload": "To upload",
+    "dl_short_uploaded_cloud": "In cloud",
+    "dl_short_archived_hdd": "Archived",
+    "dl_short_dual_backup": "2 backups",
+    "watch_unwatched": "Not started",
+    "watch_watching": "Watching",
+    "watch_completed": "Finished",
+    "sub_unset": "Not set",
+    "sub_zh_tw": "Trad. Chinese subs",
+    "sub_zh_cn": "Simp. Chinese subs",
+    "sub_machine_zh": "AI-translated Chinese subs",
+    "sub_foreign": "Original-language subs",
+    "sub_none": "No subtitles",
+    "attr_has_assets": "Assets",
+    "attr_has_assets_full": "Includes brushes, project files or assets",
+    "detail_window_title": "Course details",
+    "detail_instructor_label": "Artist:",
+    "detail_site_label": "Site:",
+    "detail_price_label": "Price:",
+    "detail_price_unset": "Not set",
+    "detail_download_label": "Download status:",
+    "detail_watch_label": "Watch progress:",
+    "detail_subtitle_label": "Subtitles and assets:",
+    "detail_cloud_section": "Cloud downloads and local files",
+    "detail_cloud_url_label": "Cloud link:",
+    "detail_cloud_passcode_label": "Passcode:",
+    "detail_archive_pwd_label": "Archive password:",
+    "detail_local_folder_label": "Local folder:",
+    "detail_btn_open_cloud": "Open cloud link",
+    "detail_btn_copy_passcode": "Copy passcode",
+    "detail_btn_copy_archive_pwd": "Copy archive password",
+    "detail_btn_open_folder": "Open local folder",
+    "detail_copied_temp": "Copied!",
+    "detail_folder_missing_title": "Local folder not found",
+    "detail_folder_missing_msg": "This folder can't be found. Check the path, or connect the external drive:\n\n{path}",
+    "detail_added_date_label": "Added:",
+    "detail_updated_date_label": "Last updated:",
+    "detail_url_label": "Course URL:",
+    "detail_tags_label": "Tags:",
+    "detail_notes_label": "Notes",
+    "detail_no_tags": "No tags",
+    "detail_no_url": "No URL",
+    "detail_btn_open_url": "Open course page",
+    "detail_btn_open_url_disabled_tip": "Only secure https:// URLs can be opened",
+    "detail_btn_edit": "Edit",
+    "detail_btn_delete": "Delete",
+    "detail_btn_close": "Close",
+    "form_add_title": "Add course",
+    "form_edit_title": "Edit course",
+    "form_url_label": "Course URL:",
+    "form_url_placeholder": "Paste the course page URL to fill in the title, artist and cover automatically...",
+    "form_btn_fetch_web": "Auto-fill",
+    "form_btn_fetch_web_busy": "Reading...",
+    "form_instructor_label": "Artist:",
+    "form_instructor_placeholder": "Artist, instructor or creator name",
+    "form_price_label": "Price:",
+    "form_price_placeholder": "Optional, e.g. 2980 or 39.99",
+    "form_title_label": "Title (required):",
+    "form_title_placeholder": "Full course title",
+    "form_tags_label": "Tags:",
+    "form_tags_placeholder": "Separate tags with commas, e.g. illustration, character design, lighting",
+    "form_cloud_url_label": "Cloud link:",
+    "form_cloud_url_placeholder": "Paste a Baidu or Google Drive link (or the whole share text with its passcode)",
+    "form_cloud_passcode_label": "Passcode:",
+    "form_cloud_passcode_placeholder": "E.g. Baidu's 4-character code",
+    "form_archive_pwd_label": "Archive password:",
+    "form_archive_pwd_placeholder": "Password for the archive files",
+    "form_status_row_label": "Download and progress:",
+    "form_attr_row_label": "Subtitles and assets:",
+    "form_local_folder_label": "Local folder:",
+    "form_local_folder_placeholder": "Optional: where the downloaded course is on this PC or an external drive",
+    "form_btn_browse_folder": "Choose folder...",
+    "form_notes_label": "Notes:",
+    "form_notes_placeholder": "Progress, key points, the account you bought it with, or other notes...",
+    "form_image_label": "Cover:",
+    "form_btn_save": "Save",
+    "form_btn_cancel": "Cancel",
+    "form_btn_delete": "Delete course",
+    "url_recognized_coloso_with_instructor": "Recognized: {site} (artist looks like {instructor})",
+    "url_recognized_site_only": "Site: {site}",
+    "url_non_https_hint": "Note: \"Open course page\" only accepts https:// URLs.",
+    "web_fetch_loading": "Reading the page title, artist, category and cover in the background...",
+    "web_fetch_screenshot_loading": "Taking a clean banner screenshot with the local browser...",
+    "web_fetch_done_og": "✓ Filled in from the web page, with its official cover",
+    "web_fetch_done_screenshot": "✓ Filled in from the web page, with a banner screenshot",
+    "web_fetch_done_text_only": "✓ Filled in the title and artist (no cover found; try \"Take page screenshot\")",
+    "web_fetch_failed": "Couldn't read the page (it may need a login or block bots). Fill it in yourself or click \"Take page screenshot\"",
+    "web_screenshot_failed": "Couldn't take a screenshot of the page (check the URL, and that Edge or Chrome is installed).",
+    "img_ocr_loading": "Reading the title, artist and category from the image offline...",
+    "img_ocr_done": "✓ Read text from the image and filled in the empty fields",
+    "img_ocr_empty": "No course text found in the image.",
+    "img_ocr_failed": "Couldn't read text from the image (make sure Windows OCR is installed for that language).",
+    "cloud_share_parsed_hint": "✓ Split the {provider} link and passwords out of the text",
+    "duplicate_url_warning_header": "This course is already in your list (same course URL):",
+    "duplicate_cloud_warning_header": "This cloud link is already in your list (avoid buying or downloading twice):",
+    "duplicate_url_item": "• {instructor} | {title}",
+    "duplicate_url_item_no_instructor": "• {title}",
+    "img_drop_hint": "Drop an image here, or use the buttons below\n(JPG, PNG, WebP or GIF)",
+    "img_btn_choose": "Choose image...",
+    "img_btn_paste": "Paste from clipboard",
+    "img_btn_web_screenshot": "Take page screenshot",
+    "img_btn_ocr": "Read text from image",
+    "img_btn_ocr_busy": "Reading image...",
+    "img_btn_remove": "Remove image",
+    "img_dialog_title": "Choose a cover image",
+    "img_dialog_filter": "Images (*.jpg *.jpeg *.png *.webp *.gif)",
+    "img_unsupported_msg": "That image format isn't supported. Choose a JPG, PNG, WebP or GIF image.",
+    "img_clipboard_empty_msg": "There's no image on the clipboard.",
+    "url_invalid_scheme_title": "Can't open this URL",
+    "url_invalid_scheme_msg": "To keep your PC safe, \"Open course page\" only opens URLs that start with https://.",
+    "validation_title_required_title": "Enter a course title",
+    "validation_title_required_msg": "The course title is required. Enter one before saving.",
+    "confirm_delete_title": "Delete course?",
+    "confirm_delete_msg": "Delete \"{title}\"?\nIts cover image is deleted too. This can't be undone.",
+    "site_coloso_kr": "Korea",
+    "site_coloso_global": "Global",
+    "site_coloso_jp": "Japan",
+    "copy_no_url": "(no URL)",
+    "copy_no_cloud_url": "(no cloud link)",
+    "copy_passcode_part": "Passcode: {code}",
+    "copy_archive_pwd_part": "Archive password: {pwd}",
+    "status_course_count": "Showing {shown} of {total} courses",
+    "status_downloaded_part": "{downloaded} downloaded",
+    "status_spending_part": "Spent: {spending}",
+    "status_copied_url_list": "Copied {count} courses (URLs and titles) to the clipboard",
+    "status_copied_cloud_list": "Copied {count} courses (Baidu links and titles) to the clipboard",
+    "status_copied_text": "Copied to the clipboard",
+    "status_copy_empty": "No courses to copy in the current results",
+    "status_quick_paste_nothing": "The clipboard has no URL, cloud share text or image to add",
+    "status_added": "Added: {title}",
+    "status_updated": "Updated: {title}",
+    "status_deleted": "Deleted: {title}",
+    "export_dialog_title": "Export CourseShelf backup",
+    "export_dialog_filter": "ZIP backup (*.zip)",
+    "export_default_filename": "courseshelf-backup-{date}.zip",
+    "export_success_title": "Backup exported",
+    "export_success_msg": "Exported {count} courses and their images to:\n{path}",
+    "import_dialog_title": "Choose a backup to import",
+    "import_dialog_filter": "ZIP backup (*.zip)",
+    "import_mode_title": "How to import",
+    "import_mode_prompt": "How should \"{filename}\" be imported?",
+    "import_mode_merge_label": "Merge into my list (recommended)",
+    "import_mode_merge_desc": "Keeps your current courses and adds the new ones from the backup; courses with the same URL are skipped.",
+    "import_mode_replace_label": "Replace my whole list",
+    "import_mode_replace_desc": "Removes all current courses and covers and uses only what's in the backup.",
+    "import_btn_confirm": "Import",
+    "import_btn_cancel": "Cancel",
+    "import_replace_confirm_title": "Replace all your data?",
+    "import_replace_confirm_msg": "You chose \"Replace my whole list\".\n\nAll {current_count} courses in your list and their covers will be permanently deleted and replaced with the backup's data.\n(A safety backup is saved in the backups folder first.)\n\nReplace everything?",
+    "import_success_title": "Backup imported",
+    "import_merge_success_msg": "Merged: added {imported} courses, skipped {skipped} with URLs already in your list.",
+    "import_replace_success_msg": "Replaced: loaded {imported} courses.",
+    "settings_title": "Settings",
+    "settings_data_group": "Data folder and update safety",
+    "settings_data_desc": "The course database (courses.db), covers (images/) and automatic backups (backups/) are kept in this folder. Installing a new version keeps all of it:",
+    "settings_btn_open_folder": "Open folder",
+    "settings_btn_open_backups": "Open backups",
+    "settings_appearance_group": "Appearance",
+    "settings_theme_label": "Theme:",
+    "settings_theme_system": "Match system",
+    "settings_theme_light": "Light",
+    "settings_theme_dark": "Dark",
+    "settings_update_group": "Version and updates",
+    "settings_current_version_label": "Current version: v{version}",
+    "settings_auto_check_checkbox": "Check for new versions in the background at startup",
+    "settings_btn_check_now": "Check for updates now",
+    "settings_btn_close": "Done",
+    "update_banner_text": "Version v{latest} is available (you have v{current}). Your courses and covers are kept when you update",
+    "update_banner_btn_view": "View update / install...",
+    "update_banner_btn_skip": "Skip this version",
+    "update_banner_btn_dismiss": "Close",
+    "update_checking_status": "Checking GitHub for the latest version...",
+    "update_up_to_date_title": "You're up to date",
+    "update_up_to_date_msg": "You already have the latest version (v{version}).",
+    "update_check_failed_title": "Couldn't check for updates",
+    "update_check_failed_msg": "Couldn't reach GitHub to check for the latest version:\n{error}\n\nOpen the GitHub Releases page in your browser instead?",
+    "update_dialog_title": "Version v{latest} is available",
+    "update_dialog_header": "A new version of CourseShelf is available",
+    "update_dialog_versions": "Current: v{current}   →   Latest: v{latest}",
+    "update_dialog_safety_note": "Your data is safe: before updating, a full backup ZIP (courses and covers) is saved in your data folder, and all your data is kept after installing.",
+    "update_dialog_notes_label": "What's new:",
+    "update_dialog_notes_empty": "(This version has no release notes. Use the button below to see it on GitHub.)",
+    "update_btn_install_now": "Download and install",
+    "update_btn_open_release": "Open GitHub download page",
+    "update_btn_later": "Later",
+    "update_progress_backup": "Saving a safety backup before updating...",
+    "update_progress_downloading": "Downloading the installer... {percent}% ({downloaded_mb:.1f} / {total_mb:.1f} MB)",
+    "update_progress_downloading_unknown": "Downloading the installer... ({downloaded_mb:.1f} MB so far)",
+    "update_progress_launching": "Downloaded and verified, and your data is backed up. Starting the installer...",
+    "update_download_failed_title": "Update download failed",
+    "update_download_failed_msg": "Something went wrong downloading the installer:\n{error}\n\nYour data wasn't affected. Open the GitHub download page to download it yourself?",
+    "error_dialog_title": "Something went wrong",
+    "error_generic_header": "Something unexpected went wrong. CourseShelf caught the error safely.",
+    "error_log_hint": "Details were written to the log file:\n{log_path}",
+    "error_detail_label": "Error: ",
+    # ---- v1.4 ----
     "action_copy_list_btn": "Copy list",
     "action_copy_selected_btn": "Copy selected ({count})",
     "btn_backup_menu": "Backup",
@@ -1066,7 +1432,107 @@ ENGLISH: dict[str, str] = {
     "filter_integrity_all": "Any file integrity",
     "filter_channel_all": "Any purchase channel",
     "filter_channel_none": "(No channel)",
+    "settings_language_label": "Language / 語言:",
+    "settings_language_restart": "The new language applies after you restart CourseShelf.",
+    "settings_language_changed": "Language changed to {language}. Restart CourseShelf to apply it",
+    "price_free": "Free",
+    "badge_sub_zh_tw": "Trad. CN subs",
+    "badge_sub_zh_cn": "Simp. CN subs",
+    "badge_sub_machine_zh": "AI subs",
+    "badge_sub_foreign": "Orig. subs",
+    "badge_sub_none": "No subs",
+    "badge_baidu": "Baidu",
+    "cloud_provider_baidu": "Baidu Netdisk",
+    "cloud_provider_gdrive": "Google Drive",
+    "cloud_provider_quark": "Quark Drive",
+    "cloud_provider_aliyun": "Aliyun Drive",
+    "cloud_provider_other": "Cloud link",
+    "cloud_provider_generic": "cloud",
+    "cloud_share_source": "Cloud source: {provider}",
+    "fmt_label_value": "{label}: {value}",
+    "fmt_paren": "{text} ({note})",
+    "fmt_status_separator": " | ",
+    "fmt_name_separator": " | ",
+    "placeholder_course_label": "Course",
+    "err_import_mode": "Unsupported import mode: {mode}",
+    "err_backup_not_zip": "That file isn't a valid ZIP backup.",
+    "err_backup_no_data": "The backup has no data.json.",
+    "err_backup_bad_data": "data.json is invalid: the courses list is missing.",
+    "err_backup_bad_entry": "Course {index} in data.json is invalid.",
+    "err_backup_entry_no_title": "Course {index} in data.json has no title.",
+    "err_backup_read": "Couldn't read the backup: {error}",
+    "err_title_required": "A course title is required.",
+    "err_course_not_found": "No course with ID {course_id}.",
+    "err_image_not_found": "Image file not found: {path}",
+    "err_image_empty": "The image is empty.",
+    "err_image_format": "Unsupported image format: {format}",
+    "err_image_format_unknown": "unknown",
+    "err_image_unreadable": "Couldn't read the image. Make sure the file isn't damaged and is a supported format.",
+    "err_ocr_empty": "The image is empty",
+    "err_ocr_no_powershell": "PowerShell wasn't found, so Windows offline OCR can't run",
+    "err_ocr_failed": "Windows OCR failed",
+    "err_invalid_url": "Invalid URL",
+    "err_update_redirect_version": "Couldn't read the latest version number from GitHub's redirect.",
+    "err_update_rate_limited": "GitHub's API rate limit was hit and the fallback check also failed: {error}",
+    "err_update_http": "GitHub returned an error (HTTP {code})",
+    "err_update_bad_payload": "GitHub returned data in an unexpected format.",
+    "err_update_no_tag": "The GitHub release has no valid version tag.",
+    "err_update_unsafe_url": "The installer URL isn't safe, so the download was stopped.",
+    "err_update_not_exe": "The downloaded file isn't a valid Windows program (a firewall may have blocked it, or it's damaged).",
+    "err_update_size": "The installer size doesn't match (expected {expected} bytes, got {actual} bytes).",
+    "err_update_sha256": "The installer failed its SHA-256 check, so it wasn't run.",
+    "err_update_no_installer": "No valid installer found: {path}",
 }
 
-# 必須有英文的欄位：v1.4 新增區段（測試會檢查）
+# v1.4 起新增的區段起點（保留給舊測試使用；現在所有欄位都必須有英文）
 V14_KEYS_START = "seg_view_grid"
+
+LANG_ZH_TW = "zh_TW"
+LANG_EN = "en"
+DEFAULT_LANGUAGE = LANG_ZH_TW
+# 語言選單用該語言自己的名稱顯示，不跟著介面語言翻譯
+LANGUAGE_CHOICES: tuple[tuple[str, str], ...] = ((LANG_ZH_TW, "繁體中文"), (LANG_EN, "English"))
+
+_ZH_TW_VALUES: dict[str, str] = {f.name: f.default for f in fields(Strings)}
+_current_language = LANG_ZH_TW
+
+
+def normalize_language(code: object) -> str:
+    """把設定檔裡的語言代碼整理成支援的值；不認得的一律回到繁體中文。"""
+    raw = str(code or "").strip().replace("-", "_").lower()
+    if raw.startswith("en"):
+        return LANG_EN
+    return LANG_ZH_TW
+
+
+def set_language(code: object) -> str:
+    """把全域 S 換成指定語言（英文缺漏的欄位退回中文），回傳實際套用的語言代碼。"""
+    global _current_language
+    lang = normalize_language(code)
+    table = ENGLISH if lang == LANG_EN else {}
+    for name, zh in _ZH_TW_VALUES.items():
+        object.__setattr__(S, name, table.get(name, zh))
+    _current_language = lang
+    _apply_qt_locale(lang)
+    return lang
+
+
+def _apply_qt_locale(lang: str) -> None:
+    """日期欄位的月份、星期名稱跟著介面語言（只影響之後才建立的元件）。"""
+    try:
+        from PySide6.QtCore import QLocale
+    except ImportError:  # pragma: no cover - 純資料層測試不一定載入 Qt
+        return
+    if lang == LANG_EN:
+        QLocale.setDefault(QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
+    else:
+        QLocale.setDefault(QLocale.system())
+
+
+def current_language() -> str:
+    return _current_language
+
+
+def language_display_name(code: object) -> str:
+    lang = normalize_language(code)
+    return next(name for key, name in LANGUAGE_CHOICES if key == lang)

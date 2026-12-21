@@ -11,7 +11,7 @@ def format_single_course_header(course: Course) -> str:
     instructor = course.instructor.strip()
     title = course.title.strip()
     if instructor:
-        return f"{instructor}｜{title}"
+        return f"{instructor}{S.fmt_name_separator}{title}"
     return title
 
 
