@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton
+from PySide6.QtWidgets import QLabel, QMenu, QPushButton
 
 from courseshelf.i18n import S
 from courseshelf.models import Ownership
+from courseshelf.ui.command_bar import CommandBar
 
 
-class BatchBar(QFrame):
+class BatchBar(CommandBar):
     select_all_requested = Signal()
     clear_requested = Signal()
     status_requested = Signal(str)
@@ -24,9 +25,7 @@ class BatchBar(QFrame):
     def __init__(self, status_options: list[tuple[str, str]], parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("BatchBar")
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 6, 14, 6)
-        lay.setSpacing(8)
+        lay = self.leading
 
         self.lbl_count = QLabel("", self)
         self.lbl_count.setObjectName("BatchBarCount")
@@ -40,10 +39,8 @@ class BatchBar(QFrame):
         self.btn_clear.clicked.connect(self.clear_requested.emit)
         lay.addWidget(self.btn_clear)
 
-        sep = QFrame(self)
-        sep.setFrameShape(QFrame.Shape.VLine)
-        sep.setObjectName("MutedLabel")
-        lay.addWidget(sep)
+        lay.addStretch(1)
+        lay = self.trailing
 
         self.btn_status = QPushButton(S.batch_set_status, self)
         self.btn_status.setProperty("hasMenu", True)

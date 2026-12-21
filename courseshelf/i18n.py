@@ -27,7 +27,7 @@ class Strings:
     menu_view: str = "檢視(&V)"
     menu_help: str = "說明(&H)"
 
-    action_add_course: str = "＋ 新增課程"
+    action_add_course: str = "新增課程"
     action_add_course_menu: str = "新增課程(&N)..."
     action_edit_course: str = "編輯選取課程(&E)..."
     action_delete_course: str = "刪除選取課程(&D)"
@@ -96,6 +96,7 @@ class Strings:
 
     # 主視窗上方工具列
     search_placeholder: str = "搜尋課程名稱、繪師／講師、標籤、筆記或路徑（Ctrl+F）..."
+    search_short_hint: str = "搜尋課程（Ctrl+F）"
     sort_label: str = "排序："
     sort_recent: str = "最近加入"
     sort_instructor_az: str = "繪師／講師 A→Z"
@@ -125,11 +126,9 @@ class Strings:
     # 空狀態（第一次開啟／尚無任何課程）
     empty_welcome_title: str = "歡迎使用「課程收藏簿」"
     empty_welcome_body: str = (
-        "這裡可以用來整理你在各個線上學習平台購買過的課程。\n\n"
-        "你可以透過以下方式開始建立清單：\n"
-        "• 點選右上角「＋ 新增課程」（快捷鍵 Ctrl+N）手動建立\n"
-        "• 複製課程網址或封面圖片後，在主視窗直接按 Ctrl+V 快速新增\n"
-        "• 點選上方「備份 ▾ → 匯入備份」載入既有的 .zip 備份檔"
+        "把不同平台的課程、連結與學習進度整理在一起。\n\n"
+        "按 Ctrl+N 新增課程，或用 Ctrl+V 貼上課程網址或封面。"
+        "已有收藏簿的話，可以匯入 .zip 備份檔。"
     )
     empty_btn_add_first: str = "＋ 新增第一門課程"
     empty_btn_import: str = "匯入備份檔..."
@@ -806,7 +805,7 @@ ENGLISH: dict[str, str] = {
     "menu_edit": "&Edit",
     "menu_view": "&View",
     "menu_help": "&Help",
-    "action_add_course": "+ Add course",
+    "action_add_course": "Add course",
     "action_add_course_menu": "&New course...",
     "action_edit_course": "&Edit selected course...",
     "action_delete_course": "&Delete selected course",
@@ -863,15 +862,16 @@ ENGLISH: dict[str, str] = {
     "action_check_update": "Check for &updates...",
     "action_about": "&About CourseShelf",
     "search_placeholder": "Search titles, artists, tags, notes or paths (Ctrl+F)...",
+    "search_short_hint": "Search courses (Ctrl+F)",
     "sort_label": "Sort:",
     "sort_recent": "Recently added",
     "sort_instructor_az": "Artist A→Z",
     "sort_title": "Title",
     "sort_price_desc": "Price: high → low",
     "sort_price_asc": "Price: low → high",
-    "filter_download_all": "Any download status",
-    "filter_watch_all": "Any watch progress",
-    "filter_attr_all": "Any subtitles or assets",
+    "filter_download_all": "All downloads",
+    "filter_watch_all": "All progress",
+    "filter_attr_all": "Subtitles & assets",
     "filter_attr_any_zh": "Chinese subtitles",
     "filter_attr_has_assets": "Includes brushes or project files",
     "btn_settings": "Settings",
@@ -886,7 +886,7 @@ ENGLISH: dict[str, str] = {
     "sidebar_tag_item": "{name} ({count})",
     "sidebar_multi_hint": "Click tags to filter (you can pick several)",
     "empty_welcome_title": "Welcome to CourseShelf",
-    "empty_welcome_body": "Keep track of the courses you've bought on online learning platforms.\n\nTo start your list:\n• Click \"+ Add course\" at the top right (Ctrl+N)\n• Copy a course URL or cover image, then press Ctrl+V in the main window\n• Load an existing .zip backup with \"Backup ▾ → Import backup\"",
+    "empty_welcome_body": "Organize your courses, links and progress in one place.\n\nPress Ctrl+N to add a course or Ctrl+V to paste a course URL or cover image. You can also import a .zip backup.",
     "empty_btn_add_first": "+ Add your first course",
     "empty_btn_import": "Import a backup...",
     "no_match_title": "No courses match",
@@ -1429,8 +1429,8 @@ ENGLISH: dict[str, str] = {
     "purchase_dialog_confirm": "Mark as purchased",
     "purchase_cloud_parsed": "Passcode or archive password taken from the shared text",
     "purchase_done": "Moved \"{title}\" to purchased",
-    "filter_integrity_all": "Any file integrity",
-    "filter_channel_all": "Any purchase channel",
+    "filter_integrity_all": "File integrity",
+    "filter_channel_all": "All channels",
     "filter_channel_none": "(No channel)",
     "settings_language_label": "Language / 語言:",
     "settings_language_restart": "The new language applies after you restart CourseShelf.",

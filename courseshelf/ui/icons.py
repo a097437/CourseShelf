@@ -8,7 +8,11 @@ import tempfile
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 
-ICON_NAMES = ("open", "folder", "copy", "edit", "chevron", "close", "panel", "trash", "scan", "extract", "tree", "upload", "terminal")
+ICON_NAMES = (
+    "open", "folder", "copy", "edit", "chevron", "close", "panel", "trash",
+    "scan", "extract", "tree", "upload", "terminal", "grid", "list", "library",
+    "heart", "clock", "alert", "cloud", "tag", "checklist", "settings", "add", "check",
+)
 
 
 def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None:
@@ -22,13 +26,56 @@ def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None
 
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    pen = QPen(color, max(1.2, s * 0.11))
+    pen = QPen(color, max(1.2, s * 0.085))
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     painter.setPen(pen)
     painter.setBrush(Qt.BrushStyle.NoBrush)
 
-    if name == "open":  # 方框＋右上箭頭
+    if name == "add":
+        painter.drawLine(p(0.15, 0.5), p(0.85, 0.5))
+        painter.drawLine(p(0.5, 0.15), p(0.5, 0.85))
+    elif name == "grid":
+        for x in (0.12, 0.57):
+            for y in (0.12, 0.57):
+                painter.drawRoundedRect(QRectF(p(x, y), p(x + 0.31, y + 0.31)), s * 0.05, s * 0.05)
+    elif name == "list":
+        for y in (0.2, 0.5, 0.8):
+            painter.drawPoint(p(0.14, y))
+            painter.drawLine(p(0.35, y), p(0.88, y))
+    elif name == "library":
+        for x in (0.13, 0.38):
+            painter.drawRoundedRect(QRectF(p(x, 0.16), p(x + 0.18, 0.84)), s * 0.03, s * 0.03)
+        painter.drawLine(p(0.67, 0.19), p(0.87, 0.81))
+    elif name == "heart":
+        path = QPainterPath(p(0.5, 0.85))
+        path.cubicTo(p(-0.3, 0.28), p(0.28, -0.08), p(0.5, 0.26))
+        path.cubicTo(p(0.72, -0.08), p(1.3, 0.28), p(0.5, 0.85))
+        painter.drawPath(path)
+    elif name in ("clock", "alert"):
+        painter.drawEllipse(QRectF(p(0.1, 0.1), p(0.9, 0.9)))
+        painter.drawLine(p(0.5, 0.28), p(0.5, 0.52))
+        if name == "clock":
+            painter.drawLine(p(0.5, 0.52), p(0.67, 0.62))
+        else:
+            painter.drawPoint(p(0.5, 0.7))
+    elif name == "check":
+        painter.drawPolyline([p(0.12, 0.5), p(0.38, 0.76), p(0.88, 0.24)])
+    elif name == "checklist":
+        for y in (0.3, 0.7):
+            painter.drawPolyline([p(0.1, y), p(0.2, y + 0.08), p(0.35, y - 0.1)])
+            painter.drawLine(p(0.5, y), p(0.9, y))
+    elif name == "settings":
+        painter.drawEllipse(QRectF(p(0.21, 0.21), p(0.79, 0.79)))
+        painter.drawEllipse(QRectF(p(0.41, 0.41), p(0.59, 0.59)))
+        painter.translate(p(0.5, 0.5))
+        for _ in range(8):
+            painter.drawLine(QPointF(0, s * 0.29), QPointF(0, s * 0.4))
+            painter.rotate(45)
+    elif name == "tag":
+        painter.drawPolygon([p(0.14, 0.14), p(0.5, 0.14), p(0.9, 0.54), p(0.54, 0.9), p(0.14, 0.5)])
+        painter.drawPoint(p(0.34, 0.34))
+    elif name == "open":  # 方框＋右上箭頭
         path = QPainterPath(p(0.45, 0.2))
         path.lineTo(p(0.2, 0.2))
         path.lineTo(p(0.2, 0.8))
@@ -104,17 +151,17 @@ def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None
         painter.drawLine(p(0.12, 0.18), p(0.6, 0.18))
         painter.drawLine(p(0.56, 0.46), p(0.88, 0.46))
         painter.drawLine(p(0.56, 0.74), p(0.88, 0.74))
-    elif name == "upload":  # 雲朵＋向上箭頭
+    elif name in ("upload", "cloud"):
         cloud = QPainterPath(p(0.3, 0.74))
         cloud.cubicTo(p(0.08, 0.74), p(0.08, 0.44), p(0.28, 0.44))
         cloud.cubicTo(p(0.3, 0.2), p(0.62, 0.16), p(0.68, 0.38))
         cloud.cubicTo(p(0.92, 0.38), p(0.94, 0.74), p(0.7, 0.74))
+        if name == "cloud":
+            cloud.closeSubpath()
+        else:
+            painter.drawLine(p(0.5, 0.86), p(0.5, 0.5))
+            painter.drawPolyline([p(0.38, 0.62), p(0.5, 0.5), p(0.62, 0.62)])
         painter.drawPath(cloud)
-        painter.drawLine(p(0.5, 0.86), p(0.5, 0.5))
-        head = QPainterPath(p(0.38, 0.62))
-        head.lineTo(p(0.5, 0.5))
-        head.lineTo(p(0.62, 0.62))
-        painter.drawPath(head)
     elif name == "terminal":  # 終端機提示字元
         painter.drawRoundedRect(QRectF(p(0.1, 0.18), p(0.9, 0.82)), s * 0.07, s * 0.07)
         prompt = QPainterPath(p(0.26, 0.38))

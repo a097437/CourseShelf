@@ -44,60 +44,60 @@ class ThemeColors:
 
 LIGHT_COLORS = ThemeColors(
     is_dark=False,
-    bg_window="#F4F6F9",
+    bg_window="#F1F4F8",
     bg_surface="#FFFFFF",
-    bg_elevated="#FAFBFD",
+    bg_elevated="#F7F9FC",
     bg_card="#FFFFFF",
-    bg_card_hover="#F8FAFF",
-    bg_card_selected="#EEF4FF",
+    bg_card_hover="#F7FBFF",
+    bg_card_selected="#E8F3FF",
     bg_input="#FFFFFF",
-    border="#DCE1EB",
-    border_strong="#C3CBD9",
-    border_selected="#2E6BE6",
-    text_primary="#1B2230",
-    text_secondary="#4B5568",
-    text_muted="#7A8599",
-    accent="#2E6BE6",
-    accent_hover="#2357C4",
+    border="#DCE2E9",
+    border_strong="#BBC4CF",
+    border_selected="#005FB8",
+    text_primary="#192330",
+    text_secondary="#414E5D",
+    text_muted="#596575",
+    accent="#005FB8",
+    accent_hover="#004E99",
     accent_fg="#FFFFFF",
-    tag_bg="#EAF0FC",
-    tag_fg="#2554B8",
-    site_bg="#EEF1F6",
-    site_fg="#445066",
+    tag_bg="#DFEEFF",
+    tag_fg="#004C94",
+    site_bg="#EDF1F5",
+    site_fg="#425264",
     warn_bg="#FFF7E6",
     warn_border="#F0B849",
     warn_fg="#8A5300",
-    danger="#D63B3B",
-    danger_hover="#B82E2E",
+    danger="#B4232D",
+    danger_hover="#9F1F28",
 )
 
 DARK_COLORS = ThemeColors(
     is_dark=True,
-    bg_window="#161920",
-    bg_surface="#1E222B",
-    bg_elevated="#252A35",
-    bg_card="#202530",
-    bg_card_hover="#272D3B",
-    bg_card_selected="#24334F",
-    bg_input="#181C24",
-    border="#313847",
-    border_strong="#414A5E",
-    border_selected="#5B93FF",
-    text_primary="#ECEFF5",
-    text_secondary="#B2BAC9",
-    text_muted="#7F8A9E",
-    accent="#4C86F9",
-    accent_hover="#6698FF",
-    accent_fg="#FFFFFF",
-    tag_bg="#293856",
-    tag_fg="#99BEFF",
-    site_bg="#2B3140",
-    site_fg="#C2C9D6",
+    bg_window="#191B1F",
+    bg_surface="#22252A",
+    bg_elevated="#282C32",
+    bg_card="#272B31",
+    bg_card_hover="#303740",
+    bg_card_selected="#193956",
+    bg_input="#2C3037",
+    border="#383E46",
+    border_strong="#505863",
+    border_selected="#72C4FF",
+    text_primary="#F6F8FC",
+    text_secondary="#C8D0DB",
+    text_muted="#ACB9CA",
+    accent="#72C4FF",
+    accent_hover="#91D0FF",
+    accent_fg="#082034",
+    tag_bg="#213E59",
+    tag_fg="#A9D8FF",
+    site_bg="#343B45",
+    site_fg="#D0D8E4",
     warn_bg="#3A2E1A",
     warn_border="#C78F2C",
     warn_fg="#FFD584",
-    danger="#E55353",
-    danger_hover="#F06A6A",
+    danger="#FF9CA2",
+    danger_hover="#FFB5BB",
 )
 
 
@@ -229,7 +229,7 @@ class ThemeManager(QObject):
             padding: 2px 6px;
         }}
         QMenuBar::item {{
-            padding: 5px 10px;
+            padding: 5px 9px;
             border-radius: 5px;
         }}
         QMenuBar::item:selected {{
@@ -242,20 +242,48 @@ class ThemeManager(QObject):
             padding: 4px;
         }}
         QMenu::item {{
-            padding: 6px 24px 6px 14px;
+            padding: 7px 26px 7px 16px;
             border-radius: 4px;
         }}
         QMenu::item:selected {{
-            background-color: {c.accent};
-            color: {c.accent_fg};
+            background-color: {c.tag_bg};
+            color: {c.tag_fg};
+        }}
+        QMenu::separator {{
+            height: 1px;
+            background-color: {c.border};
+            margin: 4px 8px;
+        }}
+        QToolTip {{
+            color: {c.text_primary};
+            background-color: {c.bg_elevated};
+            border: 1px solid {c.border_strong};
+            padding: 5px;
         }}
         QFrame#TopToolbar {{
             background-color: {c.bg_surface};
             border-bottom: 1px solid {c.border};
         }}
-        QFrame#SidebarPanel {{
-            background-color: {c.bg_surface};
-            border-right: 1px solid {c.border};
+        QFrame#SidebarPanel, QScrollArea#NavigationScroll {{
+            background-color: {c.bg_window};
+            border: none;
+        }}
+        QFrame#TopToolbar[filters="true"] {{
+            background-color: {c.bg_elevated};
+        }}
+        QFrame#TopToolbar QPushButton[command="true"] {{
+            background-color: transparent;
+            border-color: transparent;
+            padding: 6px 8px;
+        }}
+        QFrame#TopToolbar QPushButton[command="true"][hasMenu="true"] {{
+            padding-right: 20px;
+        }}
+        QFrame#TopToolbar QPushButton[command="true"]:hover {{
+            background-color: {c.site_bg};
+        }}
+        QFrame#TopToolbar QPushButton[command="true"]:pressed {{
+            background-color: {c.tag_bg};
         }}
         QFrame#CardPanel, QFrame#DetailHeaderCard {{
             background-color: {c.bg_surface};
@@ -290,30 +318,38 @@ class ThemeManager(QObject):
         QLabel#SecondaryLabel {{
             color: {c.text_secondary};
         }}
-        QLineEdit, QPlainTextEdit, QComboBox {{
+        QLineEdit, QPlainTextEdit, QComboBox, QDateEdit, QTextEdit {{
             background-color: {c.bg_input};
             color: {c.text_primary};
             border: 1px solid {c.border_strong};
-            border-radius: 7px;
+            border-radius: 5px;
             padding: 6px 10px;
             selection-background-color: {c.accent};
             selection-color: {c.accent_fg};
         }}
-        QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus {{
-            border: 1.5px solid {c.accent};
+        QLineEdit, QPlainTextEdit, QDateEdit, QTextEdit {{
+            border-bottom: 2px solid {c.border_strong};
         }}
-        QDateEdit {{
-            background-color: {c.bg_input};
-            color: {c.text_primary};
-            border: 1px solid {c.border_strong};
-            border-radius: 7px;
-            padding: 5px 8px;
+        QLineEdit:read-only, QPlainTextEdit:read-only {{
+            background-color: {c.bg_elevated};
         }}
-        QDateEdit:focus {{
-            border: 1.5px solid {c.accent};
+        QLineEdit:hover, QPlainTextEdit:hover, QComboBox:hover, QDateEdit:hover {{
+            border-color: {c.text_muted};
+        }}
+        QLineEdit:focus, QPlainTextEdit:focus, QDateEdit:focus, QTextEdit:focus {{
+            border-color: {c.border_strong};
+            border-bottom-color: {c.accent};
         }}
         QComboBox {{
-            padding-right: 26px;
+            padding-right: 6px;
+        }}
+        QComboBox:focus {{
+            border-color: {c.accent};
+        }}
+        QLineEdit:disabled, QComboBox:disabled, QDateEdit:disabled, QPlainTextEdit:disabled {{
+            color: {c.text_muted};
+            background-color: {c.bg_window};
+            border-color: {c.border};
         }}
         QComboBox::drop-down, QDateEdit::drop-down {{
             subcontrol-origin: padding;
@@ -335,14 +371,14 @@ class ThemeManager(QObject):
         QFrame#Segmented {{
             background-color: {c.bg_window};
             border: 1px solid {c.border_strong};
-            border-radius: 8px;
+            border-radius: 6px;
         }}
         QFrame#Segmented QPushButton {{
             background-color: transparent;
-            border: none;
-            border-radius: 6px;
-            margin: 2px;
-            padding: 4px 12px;
+            border: 1px solid transparent;
+            border-radius: 4px;
+            margin: 1px;
+            padding: 4px 8px;
             color: {c.text_secondary};
         }}
         QFrame#Segmented QPushButton:hover {{
@@ -353,7 +389,7 @@ class ThemeManager(QObject):
             background-color: {c.bg_surface};
             color: {c.accent};
             font-weight: 600;
-            border: 1px solid {c.border};
+            border-bottom: 2px solid {c.accent};
         }}
         QPushButton#IconButton {{
             padding: 6px 8px;
@@ -368,19 +404,31 @@ class ThemeManager(QObject):
         }}
         QFrame#DetailDrawer {{
             background-color: {c.bg_surface};
-            border-left: 1px solid {c.border};
+            border: none;
         }}
         QScrollArea#DrawerScroll, QWidget#DrawerBody {{
             background-color: {c.bg_surface};
             border: none;
         }}
+        QFrame#DrawerFooter {{
+            background-color: {c.bg_elevated};
+            border-top: 1px solid {c.border};
+        }}
+        QLabel#DrawerHeading {{
+            font-weight: 600;
+            font-size: 11pt;
+            color: {c.text_primary};
+        }}
         QLabel#DrawerTitle {{
             color: {c.text_primary};
         }}
         QLabel#DrawerSectionTitle {{
-            color: {c.text_muted};
+            color: {c.text_primary};
+            font-size: 10pt;
             font-weight: 600;
-            padding-top: 6px;
+            border-top: 1px solid {c.border};
+            margin-top: 6px;
+            padding-top: 10px;
         }}
         QLabel#DrawerValue {{
             color: {c.text_primary};
@@ -406,19 +454,26 @@ class ThemeManager(QObject):
             padding: 2px 7px;
         }}
         QPushButton#DrawerLinkButton {{
-            padding: 3px 8px;
-            border-radius: 6px;
+            padding: 4px 8px;
+            border-radius: 4px;
         }}
         QToolButton#SectionHeader {{
             background-color: transparent;
-            border: none;
-            color: {c.text_muted};
+            border: 1px solid transparent;
+            border-radius: 4px;
+            color: {c.text_secondary};
             font-weight: 600;
-            padding: 6px 2px 4px 2px;
+            padding: 6px 3px;
             text-align: left;
         }}
-        QToolButton#SectionHeader:hover {{
+        QToolButton#SectionHeader:hover, QToolButton#DrawerCollapse:hover {{
             color: {c.text_primary};
+            background-color: {c.site_bg};
+        }}
+        QToolButton#DrawerCollapse {{
+            border: 1px solid transparent;
+            border-radius: 4px;
+            padding: 5px;
         }}
         QListView#NavList {{
             background-color: transparent;
@@ -434,9 +489,10 @@ class ThemeManager(QObject):
         QPushButton {{
             background-color: {c.bg_surface};
             color: {c.text_primary};
-            border: 1px solid {c.border_strong};
-            border-radius: 7px;
-            padding: 6px 13px;
+            border: 1px solid {c.border};
+            border-bottom-color: {c.border_strong};
+            border-radius: 5px;
+            padding: 6px 12px;
         }}
         QPushButton:hover {{
             background-color: {c.bg_card_hover};
@@ -472,7 +528,28 @@ class ThemeManager(QObject):
         }}
         QPushButton#DangerButton:hover {{
             background-color: {c.danger};
-            color: #FFFFFF;
+            color: {c.accent_fg};
+        }}
+        QPushButton#PrimaryButton:pressed {{
+            background-color: {c.accent};
+            border-color: {c.text_primary};
+        }}
+        QPushButton#DangerButton:pressed {{
+            background-color: {c.danger_hover};
+            color: {c.accent_fg};
+        }}
+        QPushButton#PrimaryButton:disabled, QPushButton#DangerButton:disabled {{
+            color: {c.text_muted};
+            background-color: {c.site_bg};
+            border-color: {c.border};
+        }}
+        QPushButton:focus, QToolButton#SectionHeader:focus, QToolButton#DrawerCollapse:focus,
+        QPushButton#IconButton:focus, QPushButton#DrawerLinkButton:focus,
+        QFrame#TopToolbar QPushButton[command="true"]:focus, QFrame#Segmented QPushButton:focus {{
+            border-color: {c.accent};
+        }}
+        QPushButton#PrimaryButton:focus, QPushButton#DangerButton:focus {{
+            border-color: {c.text_primary};
         }}
         QListWidget#TagListWidget {{
             background-color: transparent;
@@ -482,7 +559,7 @@ class ThemeManager(QObject):
         QListWidget#TagListWidget::item {{
             padding: 7px 10px;
             margin: 2px 4px;
-            border-radius: 7px;
+            border-radius: 5px;
             color: {c.text_primary};
         }}
         QListWidget#TagListWidget::item:hover {{
@@ -499,16 +576,51 @@ class ThemeManager(QObject):
             outline: none;
         }}
         QGroupBox {{
+            background-color: {c.bg_surface};
             border: 1px solid {c.border};
             border-radius: 8px;
-            margin-top: 12px;
-            padding-top: 10px;
+            padding-top: 24px;
             font-weight: 600;
         }}
         QGroupBox::title {{
-            subcontrol-origin: margin;
-            left: 12px;
-            padding: 0 6px;
+            subcontrol-origin: padding;
+            subcontrol-position: top left;
+            left: 14px;
+            top: 10px;
+            color: {c.text_primary};
+        }}
+        QTableWidget, QTreeWidget {{
+            background-color: {c.bg_surface};
+            border: 1px solid {c.border};
+            gridline-color: {c.border};
+            selection-background-color: {c.tag_bg};
+            selection-color: {c.tag_fg};
+        }}
+        QHeaderView::section {{
+            background-color: {c.bg_elevated};
+            color: {c.text_secondary};
+            padding: 5px;
+            border: none;
+            border-bottom: 1px solid {c.border};
+        }}
+        QScrollBar:vertical {{
+            background: transparent;
+            width: 12px;
+            margin: 2px;
+        }}
+        QScrollBar::handle:vertical {{
+            background: {c.border_strong};
+            border-radius: 4px;
+            min-height: 32px;
+        }}
+        QScrollBar::handle:vertical:hover {{
+            background: {c.text_muted};
+        }}
+        QScrollBar::sub-line:vertical, QScrollBar::add-line:vertical {{
+            height: 0;
+        }}
+        QScrollBar::sub-page:vertical, QScrollBar::add-page:vertical {{
+            background: transparent;
         }}
         QStatusBar {{
             background-color: {c.bg_surface};
