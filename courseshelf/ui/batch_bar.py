@@ -18,6 +18,8 @@ class BatchBar(QFrame):
     delete_requested = Signal()
     folder_scan_requested = Signal()
     folder_rename_requested = Signal()
+    folder_upload_requested = Signal()
+    folder_rclone_cmd_requested = Signal()
 
     def __init__(self, status_options: list[tuple[str, str]], parent=None) -> None:
         super().__init__(parent)
@@ -75,6 +77,11 @@ class BatchBar(QFrame):
         self.act_folder_scan.triggered.connect(self.folder_scan_requested.emit)
         self.act_folder_rename = folder_menu.addAction(S.action_rename_folders)
         self.act_folder_rename.triggered.connect(self.folder_rename_requested.emit)
+        folder_menu.addSeparator()
+        self.act_folder_upload = folder_menu.addAction(S.action_upload_rclone)
+        self.act_folder_upload.triggered.connect(self.folder_upload_requested.emit)
+        self.act_folder_rclone_cmd = folder_menu.addAction(S.action_copy_rclone_command)
+        self.act_folder_rclone_cmd.triggered.connect(self.folder_rclone_cmd_requested.emit)
         self.btn_folder.setMenu(folder_menu)
         lay.addWidget(self.btn_folder)
 

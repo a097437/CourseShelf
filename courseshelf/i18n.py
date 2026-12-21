@@ -609,6 +609,92 @@ class Strings:
     settings_extractor_found: str = "已找到：{name}（{path}）"
     settings_extractor_missing: str = "沒有找到 7-Zip 或 Bandizip"
     settings_extractor_filter: str = "解壓程式 (7z.exe bz.exe 7za.exe)"
+    action_upload_rclone: str = "以 Rclone 上傳到個人雲端…"
+    action_copy_rclone_command: str = "複製 rclone 上傳指令"
+    action_show_upload_log: str = "上傳進度與日誌"
+    drawer_btn_upload: str = "上傳雲端"
+    drawer_btn_rclone_cmd: str = "複製上傳指令"
+    upload_title: str = "以 Rclone 上傳到個人雲端"
+    upload_exe_label: str = "rclone："
+    upload_remote_label: str = "遠端目標："
+    upload_extra_label: str = "額外參數："
+    upload_remote_invalid: str = "請填入 rclone 遠端目標，格式為「遠端名稱:路徑」，例如 gdrive:Courses/"
+    upload_col_course: str = "課程"
+    upload_col_folder: str = "本機資料夾"
+    upload_col_dest: str = "上傳到"
+    upload_col_state: str = "狀態"
+    upload_dry_run: str = "先試跑（--dry-run，只列出會傳哪些檔案，不實際上傳）"
+    upload_update_status: str = "完成後把下載狀態改成「已上傳個人雲端」（已歸檔硬碟的改成「雲端＋硬碟雙備份」）"
+    upload_backfill: str = "完成後把遠端路徑填入「個人雲端歸檔連結」"
+    upload_backfill_tip: str = "已經填了 https 分享連結的課程不會被覆蓋"
+    upload_command_label: str = "對應的 rclone 指令（可複製到終端機自己執行）："
+    upload_btn_copy_command: str = "複製指令"
+    upload_btn_cancel: str = "取消"
+    upload_btn_start: str = "開始上傳"
+    upload_btn_dry_run: str = "開始試跑"
+    upload_btn_log: str = "日誌"
+    upload_btn_stop: str = "停止"
+    upload_btn_stop_all: str = "停止全部"
+    upload_btn_clear_finished: str = "清除已完成"
+    upload_btn_copy_log: str = "複製日誌"
+    upload_btn_close: str = "關閉"
+    upload_log_title: str = "Rclone 上傳進度與日誌"
+    upload_idle: str = "目前沒有進行中的上傳"
+    upload_state_queued: str = "等待中"
+    upload_state_running: str = "上傳中 {percent}%"
+    upload_state_ok: str = "完成"
+    upload_state_dry_ok: str = "試跑完成"
+    upload_state_cancelled: str = "已取消"
+    upload_state_failed: str = "失敗"
+    upload_eta: str = "剩 {eta}"
+    upload_status_running: str = "上傳 {index}/{total}：{title}"
+    upload_log_start: str = "▶ 開始上傳「{title}」→ {dest}"
+    upload_log_dry_suffix: str = "（試跑）"
+    upload_log_ok: str = "✔ 「{title}」完成"
+    upload_log_cancelled: str = "■ 「{title}」已取消"
+    upload_log_failed: str = "✖ 「{title}」失敗：{message}"
+    upload_failed_start: str = "無法啟動 rclone，請確認設定裡的路徑"
+    upload_failed_crash: str = "rclone 意外結束"
+    upload_queued: str = "已加入上傳佇列：{count} 門課程"
+    upload_already_queued: str = "這些課程已經在上傳佇列裡"
+    upload_all_done: str = "上傳結束：完成 {ok}，失敗 {failed}，取消 {cancelled}"
+    upload_quit_title: str = "上傳仍在進行"
+    upload_quit_msg: str = "還有 {count} 門課程正在上傳或等待上傳。\n\n現在結束會中斷上傳；下次再上傳時，rclone 會略過已經傳完的檔案。\n\n確定要結束嗎？"
+    rclone_command_copied: str = "已複製 {count} 行 rclone 指令"
+    rclone_remote_missing_title: str = "尚未設定遠端目標"
+    rclone_remote_missing_msg: str = "請先在「設定」填入 Rclone 的預設遠端目標，例如 gdrive:Courses/。"
+    rclone_missing_title: str = "找不到 rclone"
+    rclone_missing_msg: str = "上傳到個人雲端需要 rclone，這台電腦上沒有找到。\n\n可以從 rclone 官網下載，或在終端機執行：\nwinget install Rclone.Rclone\n\n安裝後先執行 rclone config 設定雲端帳號；若 rclone 不在 PATH 裡，請在「設定」指定 rclone.exe 的位置。\n\n其他功能不受影響。"
+    rclone_missing_open_settings: str = "開啟設定"
+    rclone_missing_open_download: str = "前往下載頁"
+    rclone_exit_1: str = "指令或參數錯誤（代碼 {code}）"
+    rclone_exit_2: str = "發生錯誤（代碼 {code}），詳情請看日誌"
+    rclone_exit_3: str = "找不到資料夾（代碼 {code}）"
+    rclone_exit_4: str = "找不到檔案（代碼 {code}）"
+    rclone_exit_5: str = "暫時性錯誤，可以稍後再試（代碼 {code}）"
+    rclone_exit_6: str = "部分檔案沒有傳成功（代碼 {code}）"
+    rclone_exit_7: str = "嚴重錯誤，例如帳號或設定有問題（代碼 {code}）"
+    rclone_exit_8: str = "超過傳輸量上限（代碼 {code}）"
+    rclone_exit_9: str = "沒有任何檔案被傳輸（代碼 {code}）"
+    rclone_exit_other: str = "rclone 結束代碼 {code}"
+    settings_rclone_group: str = "Rclone 雲端上傳"
+    settings_rclone_path_label: str = "rclone 程式："
+    settings_rclone_auto: str = "自動尋找"
+    settings_rclone_filter: str = "rclone (rclone.exe)"
+    settings_rclone_found: str = "已找到：{path}"
+    settings_rclone_missing: str = "沒有找到 rclone（不影響其他功能）"
+    settings_rclone_remote_label: str = "預設遠端目標："
+    settings_rclone_remote_placeholder: str = "例如 gdrive:Courses/"
+    settings_rclone_args_label: str = "額外參數："
+    settings_rclone_args_placeholder: str = "例如 --transfers 4 --bwlimit 20M"
+    settings_rclone_hint: str = "每門課會上傳到「遠端目標／資料夾名稱」，使用 rclone copy，不會刪除雲端上既有的檔案。"
+    settings_rclone_test: str = "檢查遠端"
+    settings_rclone_testing: str = "正在讀取 rclone 的遠端設定…"
+    settings_rclone_remotes: str = "rclone 已設定的遠端：{names}"
+    settings_rclone_no_remotes: str = "rclone 還沒有設定任何遠端，請先在終端機執行 rclone config"
+    settings_rclone_remote_not_found: str = "注意：rclone 裡沒有名為「{name}」的遠端"
+    settings_rclone_remote_invalid: str = "遠端目標格式應為「遠端名稱:路徑」"
+    settings_rclone_test_failed: str = "無法執行 rclone：{error}"
 
 
 S = Strings()
@@ -808,6 +894,92 @@ ENGLISH: dict[str, str] = {
     "settings_extractor_found": "Found: {name} ({path})",
     "settings_extractor_missing": "Neither 7-Zip nor Bandizip was found",
     "settings_extractor_filter": "Extractor (7z.exe bz.exe 7za.exe)",
+    "action_upload_rclone": "Upload to cloud with Rclone…",
+    "action_copy_rclone_command": "Copy rclone upload command",
+    "action_show_upload_log": "Upload progress and log",
+    "drawer_btn_upload": "Upload",
+    "drawer_btn_rclone_cmd": "Copy command",
+    "upload_title": "Upload to your cloud with Rclone",
+    "upload_exe_label": "rclone:",
+    "upload_remote_label": "Remote destination:",
+    "upload_extra_label": "Extra flags:",
+    "upload_remote_invalid": "Enter an rclone remote as \"remote:path\", for example gdrive:Courses/",
+    "upload_col_course": "Course",
+    "upload_col_folder": "Local folder",
+    "upload_col_dest": "Destination",
+    "upload_col_state": "Status",
+    "upload_dry_run": "Dry run first (--dry-run: list what would be copied without uploading)",
+    "upload_update_status": "When done, set the status to \"Uploaded to cloud\" (\"Cloud + HDD\" if already archived to a drive)",
+    "upload_backfill": "When done, fill in the personal archive link with the remote path",
+    "upload_backfill_tip": "Courses that already have an https share link keep it",
+    "upload_command_label": "Matching rclone commands (you can run them in a terminal yourself):",
+    "upload_btn_copy_command": "Copy commands",
+    "upload_btn_cancel": "Cancel",
+    "upload_btn_start": "Start upload",
+    "upload_btn_dry_run": "Start dry run",
+    "upload_btn_log": "Log",
+    "upload_btn_stop": "Stop",
+    "upload_btn_stop_all": "Stop all",
+    "upload_btn_clear_finished": "Clear finished",
+    "upload_btn_copy_log": "Copy log",
+    "upload_btn_close": "Close",
+    "upload_log_title": "Rclone upload progress and log",
+    "upload_idle": "No upload in progress",
+    "upload_state_queued": "Queued",
+    "upload_state_running": "Uploading {percent}%",
+    "upload_state_ok": "Done",
+    "upload_state_dry_ok": "Dry run done",
+    "upload_state_cancelled": "Cancelled",
+    "upload_state_failed": "Failed",
+    "upload_eta": "ETA {eta}",
+    "upload_status_running": "Uploading {index}/{total}: {title}",
+    "upload_log_start": "▶ Uploading \"{title}\" → {dest}",
+    "upload_log_dry_suffix": " (dry run)",
+    "upload_log_ok": "✔ \"{title}\" done",
+    "upload_log_cancelled": "■ \"{title}\" cancelled",
+    "upload_log_failed": "✖ \"{title}\" failed: {message}",
+    "upload_failed_start": "Could not start rclone. Check its path in Settings",
+    "upload_failed_crash": "rclone exited unexpectedly",
+    "upload_queued": "Added {count} courses to the upload queue",
+    "upload_already_queued": "These courses are already in the upload queue",
+    "upload_all_done": "Uploads finished: {ok} done, {failed} failed, {cancelled} cancelled",
+    "upload_quit_title": "Upload in progress",
+    "upload_quit_msg": "{count} courses are still uploading or waiting.\n\nQuitting now stops the upload. Next time, rclone skips files that were already copied.\n\nQuit anyway?",
+    "rclone_command_copied": "Copied {count} rclone commands",
+    "rclone_remote_missing_title": "No remote destination set",
+    "rclone_remote_missing_msg": "Set a default Rclone remote in Settings first, for example gdrive:Courses/.",
+    "rclone_missing_title": "rclone not found",
+    "rclone_missing_msg": "Uploading to your cloud needs rclone, which wasn't found on this computer.\n\nDownload it from the rclone website, or run this in a terminal:\nwinget install Rclone.Rclone\n\nAfter installing, run rclone config to add your cloud account. If rclone isn't on PATH, set the path to rclone.exe in Settings.\n\nEverything else keeps working.",
+    "rclone_missing_open_settings": "Open Settings",
+    "rclone_missing_open_download": "Open download page",
+    "rclone_exit_1": "Syntax or usage error (code {code})",
+    "rclone_exit_2": "An error occurred (code {code}). See the log",
+    "rclone_exit_3": "Directory not found (code {code})",
+    "rclone_exit_4": "File not found (code {code})",
+    "rclone_exit_5": "Temporary error; try again later (code {code})",
+    "rclone_exit_6": "Some files failed to transfer (code {code})",
+    "rclone_exit_7": "Fatal error, such as an account or config problem (code {code})",
+    "rclone_exit_8": "Transfer limit exceeded (code {code})",
+    "rclone_exit_9": "No files were transferred (code {code})",
+    "rclone_exit_other": "rclone exited with code {code}",
+    "settings_rclone_group": "Rclone cloud upload",
+    "settings_rclone_path_label": "rclone program:",
+    "settings_rclone_auto": "Find automatically",
+    "settings_rclone_filter": "rclone (rclone.exe)",
+    "settings_rclone_found": "Found: {path}",
+    "settings_rclone_missing": "rclone not found (other features are unaffected)",
+    "settings_rclone_remote_label": "Default remote:",
+    "settings_rclone_remote_placeholder": "E.g. gdrive:Courses/",
+    "settings_rclone_args_label": "Extra flags:",
+    "settings_rclone_args_placeholder": "E.g. --transfers 4 --bwlimit 20M",
+    "settings_rclone_hint": "Each course goes to \"remote/folder name\" with rclone copy, which never deletes files already in the cloud.",
+    "settings_rclone_test": "Check remotes",
+    "settings_rclone_testing": "Reading rclone remotes…",
+    "settings_rclone_remotes": "Remotes configured in rclone: {names}",
+    "settings_rclone_no_remotes": "rclone has no remotes yet. Run rclone config in a terminal first",
+    "settings_rclone_remote_not_found": "Note: rclone has no remote named \"{name}\"",
+    "settings_rclone_remote_invalid": "The remote should look like \"remote:path\"",
+    "settings_rclone_test_failed": "Could not run rclone: {error}",
 }
 
 # 必須有英文的欄位：v1.4 新增區段（測試會檢查）

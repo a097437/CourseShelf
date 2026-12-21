@@ -34,6 +34,7 @@ from courseshelf.models import (
     normalize_ownership,
     normalize_subtitle_type,
     normalize_watch_status,
+    status_after_cloud_upload,
 )
 from courseshelf.url_parser import normalize_cloud_url_for_compare, normalize_url_for_compare
 
@@ -664,6 +665,33 @@ class CourseDatabase:
         params.append(course_id)
         with self._conn:
             self._conn.execute(f"UPDATE courses SET {', '.join(sets)} WHERE id = ?", params)
+
+    def mark_cloud_uploaded(
+        self,
+        course_id: int,
+        *,
+        archive_url: str | None = None,
+        update_status: bool = True,
+    ) -> Course | None:
+        """上傳個人雲端完成：狀態改成「已上傳個人雲端」（原本已歸檔硬碟則為雙備份），可同時回填個人歸檔路徑。
+
+        archive_url 為 None 代表不變。回傳更新後的課程；課程不存在回傳 None。
+        """
+        row = self._conn.execute("SELECT download_status FROM courses WHERE id = ?", (course_id,)).fetchone()
+        if row is None:
+            return None
+        sets = ["updated_at = ?"]
+        params: list = [utc_now_iso()]
+        if update_status:
+            sets.append("download_status = ?")
+            params.append(status_after_cloud_upload(str(row["download_status"] or "")))
+        if archive_url is not None:
+            sets.append("archive_url = ?")
+            params.append(archive_url.strip())
+        params.append(course_id)
+        with self._conn:
+            self._conn.execute(f"UPDATE courses SET {', '.join(sets)} WHERE id = ?", params)
+        return self.get_course(course_id)
 
     def get_folder_snapshot(self, course_id: int) -> str:
         row = self._conn.execute(

@@ -80,7 +80,9 @@ from courseshelf.ui.detail_drawer import (
     FOLDER_ACTION_OPEN,
     FOLDER_ACTION_RENAME,
     FOLDER_ACTION_SCAN,
+    FOLDER_ACTION_RCLONE_CMD,
     FOLDER_ACTION_TREE,
+    FOLDER_ACTION_UPLOAD,
     DetailDrawer,
     open_course_url_safely,
     open_local_folder_safely,
@@ -96,6 +98,16 @@ from courseshelf.ui.folder_tools import (
     drive_offline_message,
 )
 from courseshelf.volumes import LocateStatus, describe_folder_volume, locate_folder
+from courseshelf.rclone import UploadOutcome, copy_command_for, detect_rclone, is_valid_remote
+from courseshelf.ui.rclone_upload import (
+    RCLONE_MISSING_OPEN_SETTINGS,
+    UploadJob,
+    UploadLogDialog,
+    UploadManager,
+    UploadPlanDialog,
+    UploadStatusWidget,
+    show_rclone_missing,
+)
 from courseshelf.ui.course_form_dialog import (
     CourseFormDialog,
     download_status_options,
@@ -283,6 +295,10 @@ class MainWindow(QMainWindow):
         self._scan_worker: FolderScanWorker | None = None
         self._scan_stats = {"ok": 0, "relocated": 0, "failed": 0}
         self._scan_quiet = False
+        self.upload_manager = UploadManager(self)
+        self.upload_manager.job_finished.connect(self._on_upload_job_finished)
+        self.upload_manager.idle.connect(self._on_upload_idle)
+        self._upload_log_dialog: UploadLogDialog | None = None
         self._latest_update_result: UpdateCheckResult | None = None
         self._settings: AppSettings = self.settings_store.load()
 
@@ -469,6 +485,16 @@ class MainWindow(QMainWindow):
         self.act_extract_archives = QAction(S.action_extract_archives, self)
         self.act_extract_archives.triggered.connect(self._action_extract_selected)
         tools_menu.addAction(self.act_extract_archives)
+        tools_menu.addSeparator()
+        self.act_upload_rclone = QAction(S.action_upload_rclone, self)
+        self.act_upload_rclone.triggered.connect(lambda: self.action_upload_courses())
+        tools_menu.addAction(self.act_upload_rclone)
+        self.act_copy_rclone_command = QAction(S.action_copy_rclone_command, self)
+        self.act_copy_rclone_command.triggered.connect(lambda: self.action_copy_rclone_commands())
+        tools_menu.addAction(self.act_copy_rclone_command)
+        self.act_show_upload_log = QAction(S.action_show_upload_log, self)
+        self.act_show_upload_log.triggered.connect(self.action_show_upload_log)
+        tools_menu.addAction(self.act_show_upload_log)
 
         # 說明選單
         help_menu = menubar.addMenu(S.menu_help)
@@ -641,6 +667,8 @@ class MainWindow(QMainWindow):
         self.batch_bar.delete_requested.connect(lambda: self.action_batch_delete())
         self.batch_bar.folder_scan_requested.connect(self.action_scan_checked_folders)
         self.batch_bar.folder_rename_requested.connect(lambda: self.action_rename_folders())
+        self.batch_bar.folder_upload_requested.connect(lambda: self.action_upload_courses())
+        self.batch_bar.folder_rclone_cmd_requested.connect(lambda: self.action_copy_rclone_commands())
         self.lbl_checked_count = self.batch_bar.lbl_count
         self.btn_clear_checked = self.batch_bar.btn_clear
         root_layout.addWidget(self.batch_bar)
@@ -720,6 +748,9 @@ class MainWindow(QMainWindow):
         self.scan_progress = ScanProgressWidget(self)
         self.scan_progress.cancel_requested.connect(self.cancel_folder_scan)
         self.statusBar().addPermanentWidget(self.scan_progress)
+        self.upload_status = UploadStatusWidget(self.upload_manager, self)
+        self.upload_status.show_log_requested.connect(self.action_show_upload_log)
+        self.statusBar().addPermanentWidget(self.upload_status)
         self.status_count_label = QLabel("", self)
         self.statusBar().addPermanentWidget(self.status_count_label)
 
@@ -1415,6 +1446,10 @@ class MainWindow(QMainWindow):
             self.action_extract_course(course)
         elif action == FOLDER_ACTION_TREE:
             FolderTreeDialog(course, self.db.get_folder_snapshot(course_id), self).exec()
+        elif action == FOLDER_ACTION_UPLOAD:
+            self.action_upload_courses([course])
+        elif action == FOLDER_ACTION_RCLONE_CMD:
+            self.action_copy_rclone_commands([course])
 
     def _courses_with_folders(self, ids: list[int] | None = None) -> list[Course]:
         if ids is None:
@@ -1567,6 +1602,155 @@ class MainWindow(QMainWindow):
         fresh = self.db.get_course(int(course.id))
         if fresh is not None:
             self.start_folder_scan([fresh], quiet=True)
+
+    # ------------------------------------------------------------------
+    # Rclone 上傳
+    # ------------------------------------------------------------------
+    def _target_courses(self, courses: list[Course] | None) -> list[Course]:
+        """沒指定課程時：有勾選就用勾選的，否則用目前選取的那一門。只留下有本機資料夾的。"""
+        if courses is None:
+            ids = self._checked_id_list()
+            if not ids:
+                selected = self.get_selected_course()
+                ids = [int(selected.id)] if selected is not None else []
+            return self._courses_with_folders(ids)
+        return [c for c in courses if c.local_folder.strip()]
+
+    def _resolve_upload_targets(self, courses: list[Course]) -> list[tuple[Course, str]]:
+        """找回換了代號的資料夾；硬碟沒接上或資料夾不見的略過（只有一門課時才跳提醒）。"""
+        targets: list[tuple[Course, str]] = []
+        for c in courses:
+            path = self.resolve_course_folder(c, warn=len(courses) == 1)
+            if path:
+                targets.append((self.db.get_course(int(c.id)) or c, path))
+        return targets
+
+    def _find_rclone_or_explain(self) -> str:
+        exe = detect_rclone(self._settings.rclone_path)
+        if not exe:
+            if show_rclone_missing(self) == RCLONE_MISSING_OPEN_SETTINGS:
+                self.action_open_settings()
+            return ""
+        return exe
+
+    def action_upload_courses(self, courses: list[Course] | None = None, *, exec_dialog: bool = True):
+        """確認後把課程資料夾交給背景 rclone 佇列。回傳確認對話框（exec_dialog=False 時不顯示，測試用）。"""
+        courses = self._target_courses(courses)
+        if not courses:
+            self.statusBar().showMessage(S.scan_none, 4000)
+            return None
+        courses = [c for c in courses if not self.upload_manager.is_queued_or_running(int(c.id))]
+        if not courses:
+            self.statusBar().showMessage(S.upload_already_queued, 4000)
+            return None
+        exe = self._find_rclone_or_explain()
+        if not exe:
+            return None
+        targets = self._resolve_upload_targets(courses)
+        if not targets:
+            return None
+        dlg = UploadPlanDialog(
+            targets,
+            exe=exe,
+            remote=self._settings.rclone_remote,
+            extra_args=self._settings.rclone_extra_args,
+            backfill=self._settings.rclone_backfill_archive,
+            parent=self,
+        )
+        if exec_dialog:
+            if dlg.exec() == UploadPlanDialog.DialogCode.Accepted:
+                self.start_uploads_from_dialog(dlg)
+        return dlg
+
+    def start_uploads_from_dialog(self, dlg: UploadPlanDialog) -> int:
+        jobs = dlg.build_jobs()
+        if not jobs:
+            return 0
+        if is_valid_remote(dlg.remote):
+            self._settings.rclone_remote = dlg.remote
+        self._settings.rclone_backfill_archive = dlg.backfill
+        self._save_current_state()
+        return self.enqueue_uploads(jobs)
+
+    def enqueue_uploads(self, jobs: list[UploadJob]) -> int:
+        added = self.upload_manager.enqueue(jobs)
+        if added:
+            self.statusBar().showMessage(S.upload_queued.format(count=added), 4000)
+        else:
+            self.statusBar().showMessage(S.upload_already_queued, 4000)
+        return added
+
+    def action_copy_rclone_commands(self, courses: list[Course] | None = None) -> str:
+        """把 rclone copy 指令複製到剪貼簿（一門課一行），讓使用者自己在終端機執行。"""
+        courses = self._target_courses(courses)
+        if not courses:
+            self.statusBar().showMessage(S.scan_none, 4000)
+            return ""
+        remote = self._settings.rclone_remote.strip()
+        if not is_valid_remote(remote):
+            box = QMessageBox(QMessageBox.Icon.Information, S.rclone_remote_missing_title, S.rclone_remote_missing_msg, parent=self)
+            btn_settings = box.addButton(S.rclone_missing_open_settings, QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(QMessageBox.StandardButton.Close)
+            box.exec()
+            if box.clickedButton() is btn_settings:
+                self.action_open_settings()
+            return ""
+        exe = detect_rclone(self._settings.rclone_path)
+        lines = [
+            copy_command_for(exe, folder, remote, self._settings.rclone_extra_args)
+            for _course, folder in self._resolve_upload_targets(courses)
+        ]
+        if not lines:
+            return ""
+        text = "\n".join(lines)
+        cb = QGuiApplication.clipboard()
+        if cb is not None:
+            cb.setText(text)
+        self.statusBar().showMessage(S.rclone_command_copied.format(count=len(lines)), 4000)
+        return text
+
+    def action_show_upload_log(self) -> UploadLogDialog:
+        if self._upload_log_dialog is None:
+            self._upload_log_dialog = UploadLogDialog(self.upload_manager, self)
+        self._upload_log_dialog.show()
+        self._upload_log_dialog.raise_()
+        self._upload_log_dialog.activateWindow()
+        return self._upload_log_dialog
+
+    def _on_upload_job_finished(self, job: UploadJob) -> None:
+        if job.state != UploadOutcome.OK.value or job.dry_run:
+            return
+        if not job.update_status and not job.backfill:
+            return
+        updated = self.db.mark_cloud_uploaded(
+            job.course_id,
+            archive_url=job.dest if job.backfill else None,
+            update_status=job.update_status,
+        )
+        if updated is not None:
+            self.refresh_courses()
+            self.refresh_sidebar()
+
+    def _on_upload_idle(self) -> None:
+        batch = [j for j in self.upload_manager.batch_jobs if j.finished]
+        counts = {
+            "ok": sum(1 for j in batch if j.state == UploadOutcome.OK.value),
+            "failed": sum(1 for j in batch if j.state == UploadOutcome.FAILED.value),
+            "cancelled": sum(1 for j in batch if j.state == UploadOutcome.CANCELLED.value),
+        }
+        self.statusBar().showMessage(S.upload_all_done.format(**counts), 8000)
+        QApplication.alert(self)
+
+    def _confirm_quit_during_upload(self) -> bool:
+        pending = sum(1 for j in self.upload_manager.jobs if not j.finished)
+        answer = QMessageBox.question(
+            self,
+            S.upload_quit_title,
+            S.upload_quit_msg.format(count=pending),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def _checked_id_list(self) -> list[int]:
         return sorted(self.course_model.checked_ids)
@@ -1791,6 +1975,9 @@ class MainWindow(QMainWindow):
             on_check_update_callback=lambda: self.start_update_check(manual=True),
             folder_name_template=self._settings.folder_name_template,
             extractor_path=self._settings.extractor_path,
+            rclone_path=self._settings.rclone_path,
+            rclone_remote=self._settings.rclone_remote,
+            rclone_extra_args=self._settings.rclone_extra_args,
             parent=self,
         )
         dlg.exec()
@@ -1798,6 +1985,9 @@ class MainWindow(QMainWindow):
         self._settings.auto_check_updates = dlg.auto_check_updates
         self._settings.folder_name_template = dlg.folder_name_template
         self._settings.extractor_path = dlg.extractor_path
+        self._settings.rclone_path = dlg.rclone_path
+        self._settings.rclone_remote = dlg.rclone_remote
+        self._settings.rclone_extra_args = dlg.rclone_extra_args
         self._save_current_state()
 
     def start_update_check(self, *, manual: bool = True) -> None:
@@ -1958,10 +2148,18 @@ class MainWindow(QMainWindow):
                 (S.action_rename_folders, FOLDER_ACTION_RENAME),
                 (S.action_extract_archives, FOLDER_ACTION_EXTRACT),
                 (S.action_view_tree, FOLDER_ACTION_TREE),
+                ("", ""),
+                (S.action_upload_rclone, FOLDER_ACTION_UPLOAD),
+                (S.action_copy_rclone_command, FOLDER_ACTION_RCLONE_CMD),
             ):
+                if not key:
+                    folder_menu.addSeparator()
+                    continue
                 a = folder_menu.addAction(text)
                 if key == FOLDER_ACTION_TREE:
                     a.setEnabled(bool(course.folder_scanned_at))
+                elif key == FOLDER_ACTION_UPLOAD:
+                    a.setEnabled(not self.upload_manager.is_queued_or_running(int(course.id)))
                 folder_actions[a] = key
 
         act_copy_passcode = None
@@ -2145,6 +2343,11 @@ class MainWindow(QMainWindow):
             pass
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self.upload_manager.is_busy():
+            if not self._confirm_quit_during_upload():
+                event.ignore()
+                return
+            self.upload_manager.kill_now()
         if self._scan_worker is not None and self._scan_worker.isRunning():
             self._scan_worker.cancel()
             self._scan_worker.wait(3000)

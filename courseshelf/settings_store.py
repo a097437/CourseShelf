@@ -34,6 +34,11 @@ class AppSettings:
     folder_name_template: str = ""  # 空白＝預設範本
     extractor_path: str = ""  # 空白＝自動偵測 7-Zip／Bandizip
     extract_trash_archives: bool = False
+    # v1.4 階段 4：Rclone 上傳
+    rclone_path: str = ""  # 空白＝自動尋找
+    rclone_remote: str = ""  # 預設遠端目標，例如 gdrive:Courses/
+    rclone_extra_args: str = ""
+    rclone_backfill_archive: bool = True
 
     def get_theme_mode(self) -> ThemeMode:
         try:
@@ -94,6 +99,10 @@ class SettingsStore:
                 folder_name_template=str(raw.get("folder_name_template", "")),
                 extractor_path=str(raw.get("extractor_path", "")),
                 extract_trash_archives=bool(raw.get("extract_trash_archives", False)),
+                rclone_path=str(raw.get("rclone_path", "")),
+                rclone_remote=str(raw.get("rclone_remote", "")),
+                rclone_extra_args=str(raw.get("rclone_extra_args", "")),
+                rclone_backfill_archive=bool(raw.get("rclone_backfill_archive", True)),
             )
         except (OSError, ValueError, TypeError):
             return AppSettings()

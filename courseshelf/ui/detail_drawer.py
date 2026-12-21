@@ -120,6 +120,8 @@ FOLDER_ACTION_SCAN = "scan"
 FOLDER_ACTION_RENAME = "rename"
 FOLDER_ACTION_EXTRACT = "extract"
 FOLDER_ACTION_TREE = "tree"
+FOLDER_ACTION_UPLOAD = "upload"
+FOLDER_ACTION_RCLONE_CMD = "rclone_cmd"
 
 
 def open_local_folder_safely(parent: QWidget | None, folder_path: str) -> bool:
@@ -317,6 +319,8 @@ class DetailDrawer(QFrame):
             "btn_rename_folder",
             "btn_extract",
             "btn_view_tree",
+            "btn_upload",
+            "btn_rclone_cmd",
             "lbl_expiry",
         ):
             if hasattr(self, attr):
@@ -627,6 +631,8 @@ class DetailDrawer(QFrame):
             self.btn_extract = action_button(S.drawer_btn_extract, "extract", FOLDER_ACTION_EXTRACT)
             if course.folder_scanned_at:
                 self.btn_view_tree = action_button(S.drawer_btn_tree, "tree", FOLDER_ACTION_TREE)
+            self.btn_upload = action_button(S.drawer_btn_upload, "upload", FOLDER_ACTION_UPLOAD)
+            self.btn_rclone_cmd = action_button(S.drawer_btn_rclone_cmd, "terminal", FOLDER_ACTION_RCLONE_CMD)
             self.body_layout.addWidget(box)
         facts: list[str] = []
         if course.archive_media_label.strip():

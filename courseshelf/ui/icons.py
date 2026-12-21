@@ -8,7 +8,7 @@ import tempfile
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 
-ICON_NAMES = ("open", "folder", "copy", "edit", "chevron", "close", "panel", "trash")
+ICON_NAMES = ("open", "folder", "copy", "edit", "chevron", "close", "panel", "trash", "scan", "extract", "tree", "upload", "terminal")
 
 
 def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None:
@@ -104,6 +104,24 @@ def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None
         painter.drawLine(p(0.12, 0.18), p(0.6, 0.18))
         painter.drawLine(p(0.56, 0.46), p(0.88, 0.46))
         painter.drawLine(p(0.56, 0.74), p(0.88, 0.74))
+    elif name == "upload":  # 雲朵＋向上箭頭
+        cloud = QPainterPath(p(0.3, 0.74))
+        cloud.cubicTo(p(0.08, 0.74), p(0.08, 0.44), p(0.28, 0.44))
+        cloud.cubicTo(p(0.3, 0.2), p(0.62, 0.16), p(0.68, 0.38))
+        cloud.cubicTo(p(0.92, 0.38), p(0.94, 0.74), p(0.7, 0.74))
+        painter.drawPath(cloud)
+        painter.drawLine(p(0.5, 0.86), p(0.5, 0.5))
+        head = QPainterPath(p(0.38, 0.62))
+        head.lineTo(p(0.5, 0.5))
+        head.lineTo(p(0.62, 0.62))
+        painter.drawPath(head)
+    elif name == "terminal":  # 終端機提示字元
+        painter.drawRoundedRect(QRectF(p(0.1, 0.18), p(0.9, 0.82)), s * 0.07, s * 0.07)
+        prompt = QPainterPath(p(0.26, 0.38))
+        prompt.lineTo(p(0.4, 0.5))
+        prompt.lineTo(p(0.26, 0.62))
+        painter.drawPath(prompt)
+        painter.drawLine(p(0.48, 0.64), p(0.7, 0.64))
     painter.restore()
 
 
