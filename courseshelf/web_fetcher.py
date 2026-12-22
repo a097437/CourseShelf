@@ -21,9 +21,10 @@ from urllib.request import Request, urlopen
 
 from PIL import Image, UnidentifiedImageError
 
+from courseshelf.db import utc_now_iso
 from courseshelf.i18n import S
-
-from courseshelf.models import CURRENCY_PREFIXES, CurrencyCode, SubtitleType, WebPageMetadata
+from courseshelf.models import CURRENCY_PREFIXES, CourseSnapshot, CurrencyCode, SubtitleType, WebPageMetadata
+from courseshelf.syllabus import extract_course_outline
 from courseshelf.url_parser import parse_course_url
 
 _USER_AGENT = (
@@ -1427,6 +1428,27 @@ def _dump_dom(browser: Path, url: str, *, timeout: float) -> str:
     return ""
 
 
+def fetch_course_outline(url: str, *, timeout: float = 12.0) -> CourseSnapshot:
+    """只擷取課程介紹與大綱（供舊課程補抓）；抓不到時回傳空白快照。
+
+    靜態網頁找不到大綱時，再用無頭瀏覽器讀取一次渲染後的內容。
+    """
+    cleaned_url = url.strip()
+    description = syllabus = ""
+    if _is_http_url(cleaned_url):
+        try:
+            raw_html, charset = _fetch_url_bytes(cleaned_url, max_bytes=_MAX_HTML_BYTES, timeout=timeout)
+            description, syllabus = extract_course_outline(raw_html.decode(charset, errors="replace"))
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError, LookupError):
+            pass
+        if not syllabus:
+            rendered = extract_course_outline(dump_rendered_dom_via_browser(cleaned_url, timeout=timeout))
+            description, syllabus = description or rendered[0], rendered[1]
+    if not description and not syllabus:
+        return CourseSnapshot()
+    return CourseSnapshot(description, syllabus, cleaned_url, utc_now_iso())
+
+
 def fetch_course_web_info(
     url: str,
     *,
@@ -1447,6 +1469,8 @@ def fetch_course_web_info(
     tags: tuple[str, ...] = ()
     subtitle_type = ""
     has_assets: bool | None = None
+    html_text = ""
+    rendered_html = ""
 
     # 1. 擷取靜態 HTML 與內嵌 JSON-LD / Next.js 結構化資料
     try:
@@ -1486,6 +1510,8 @@ def fetch_course_web_info(
 
     if not instructor:
         instructor = parsed_url.guessed_instructor
+
+    description, syllabus = extract_course_outline(rendered_html or html_text)
 
     # 3. 決定封面圖片：
     # - Coloso 課程或強制截圖模式，或網頁沒有非 Logo 封面圖時：優先拍攝「去除頂部導覽列與遮罩」的主視覺橫幅截圖
@@ -1538,4 +1564,6 @@ def fetch_course_web_info(
         tags=tags,
         subtitle_type=subtitle_type,
         has_assets=has_assets,
+        description=description,
+        syllabus=syllabus,
     )
