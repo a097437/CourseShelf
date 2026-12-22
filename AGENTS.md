@@ -35,6 +35,7 @@
 | `courseshelf/ui/fluent.py` | **建立 FluentQt 元件的共用函式**：文字、按鈕、選單、膠囊、提示列；換主題時用 `tint_icons` 重新上色 |
 | `courseshelf/ui/work_dialog.py` | 各工作視窗的共用外框 `WorkDialog`：原生標題列、內容區 `body`、底部按鈕列 |
 | `courseshelf/ui/messages.py` | 確認、提示與輸入一行文字的小視窗：`confirm`、`inform`、`choose`、`ask_text` |
+| `courseshelf/ui/icons.py` | 圖示：`ICONS` 把用途對應到 FluentQt 內附的 Fluent UI System Icons |
 | `courseshelf/ui/steps.py` | 五段保存刻度（下載、解壓、上傳、歸檔、雙備份）的計算與繪製，卡片與詳細面板共用 |
 | `courseshelf/ui/` | 介面：`main_window.py`、`detail_drawer.py`、`sidebar.py`、`course_form_dialog.py` 等 |
 
@@ -74,6 +75,8 @@
 - **計時器一律指定綁定物件**：寫成 `QTimer.singleShot(毫秒, self, 函式)`。PySide6 6.9 不會在物件刪除後自動取消排程，觸發時會出現 `RuntimeError`。
 - **不要對 Qt 內部建立的選單呼叫 `QAction.menu()`**（例如選單列的「更多」按鈕）。PySide6 6.9 在暫時物件被回收時，會連帶刪掉真正的選單。
 - **離屏模式的中文會變方框**：FluentQt 自帶的字型不含中文，桌面版靠 Windows 補字。測試與健檢截圖用的離屏模式沒有補字，判斷畫面時要用真正的 Windows 視窗。
+- **圖示**：不要自己畫。在 `icons.py` 的 `ICONS` 加一筆「用途: Fluent 圖示名稱」，再用 `icon="用途"` 或 `make_icon` 取用。完整名稱在 FluentQt 內嵌的 `:/res/icons/FluentQtIcons.json`（約 2,860 種，只有線條款）。
+- **畫到一半不可拋出錯誤**：`QPainter` 還沒結束就中斷，Qt 會直接中止整個程式；先檢查參數再開始畫。
 - **無法改寫的英文**：`SelectorBar` 分頁的朗讀說明（Item 1 of 2）由 FluentQt 內部產生，沒有開放設定。`InfoBar` 的嚴重程度可以用 `setAccessibleDescription` 改寫。
 - **安裝檔**：`installer/CourseShelf.iss` 的 `[InstallDelete]` 會在升級時先清掉 `{app}\_internal`，避免不同版本的 Qt 檔案混在一起。只能清這個資料夾，不可動到使用者資料。
 - **打包**：`_fluentqt.pyd` 直接連結 Qt6Qml、Qt6Quick 等 DLL（FluentQt 選用的 QML 橋接功能，不是網頁元件，本程式不使用）。`CourseShelf.spec` 裡的執行期掛鉤 `packaging/pyi_rth_fluentqt_dlls.py` 和 `collect_data_files("fluentqt")` 缺一不可，少了任一項，打包後的程式都無法啟動。
@@ -85,7 +88,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 216 個測試，必須全部通過才能提交。
+- 目前共 250 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -114,10 +117,11 @@ $env:QT_QPA_PLATFORM = "offscreen"
   - 掃描主視窗與 15 種視窗的所有文字、提示與朗讀內容，修正提示列的英文朗讀；刪除 37 個沒用到的文字。
   - README 中英文版加上新介面截圖與功能說明。截圖用示範資料，不含使用者路徑。
   - 安裝檔升級時會先清掉舊的 `_internal`。
-- **目前狀態**：分支 `feat/fluentqt-migration` 已提交到本機，尚未推送，也還沒開 PR。216 個測試通過（單一行程），三組健檢都是 0；主視窗另以 100%、125%、150%、200% 縮放截圖檢查。打包後的 v1.6.0 中英文都能啟動、編輯並正常結束。用 v1.5.1 程式碼產生的課程、設定與視窗大小，新版開啟後完全沿用；把新版直接蓋在 v1.5.1 的檔案上也能啟動。
+  - 應使用者要求，把自製圖示全部換成 FluentQt 內附的 Fluent UI System Icons。
+- **目前狀態**：分支 `feat/fluentqt-migration` 已推送並開 PR，尚未合併，也沒有發布。250 個測試通過（單一行程），三組健檢都是 0；主視窗另以 100%、125%、150%、200% 縮放截圖檢查。打包後的 v1.6.0 中英文都能啟動、編輯並正常結束。用 v1.5.1 程式碼產生的課程、設定與視窗大小，新版開啟後完全沿用；把新版直接蓋在 v1.5.1 的檔案上也能啟動。
 - **已知問題（v1.4.0 就有，與本次改版無關）**：備份用「合併」匯入時，同一份備份裡共用雲端連結或額外資源連結的課程，只會匯入第一門，其餘被當成重複略過；「全部取代」不受影響。位置在 `backup.py` 的 `import_backup_zip`：每匯入一門就把連結加進比對清單。
 - **尚未驗證**：本機沒有 Inno Setup，`[InstallDelete]` 還沒實際編譯過；真正的安裝檔升級、rclone 上傳、跨螢幕縮放與螢幕閱讀器也還沒實測。
-- **下一步**：取得使用者同意後推送並開 PR，先在分支手動執行 Windows 工作流程，確認安裝檔能編譯，再合併。推送 `v1.6.0` 標籤（正式發布）前要另外詢問。
+- **下一步**：在分支手動執行 Windows 工作流程，確認安裝檔能編譯，再詢問使用者是否合併。推送 `v1.6.0` 標籤（正式發布）前要另外詢問。
 
 ### 2026-12-22 · Claude Code → Codex（FluentQt 遷移・階段 4）
 

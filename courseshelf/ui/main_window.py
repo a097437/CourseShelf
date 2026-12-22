@@ -828,7 +828,7 @@ class MainWindow(Window):
 
         backup_menu = menu(self)
         backup_menu.addActions([self.act_export, self.act_import])
-        self.btn_backup = menu_button(S.btn_backup_menu, bar, backup_menu, icon="extract", style=subtle)
+        self.btn_backup = menu_button(S.btn_backup_menu, bar, backup_menu, icon="backup", style=subtle)
         bar.add_command(self.btn_backup)
 
         self.btn_check_all_visible = button(
