@@ -178,6 +178,19 @@ def test_surfaces_let_the_backdrop_through(qapp) -> None:
     assert _alpha_of(nav) == pytest.approx(QColor(colors.glass_window).alpha(), abs=2)
 
 
+def test_title_bar_gets_the_window_tint_back(qapp, make_window, glass_available) -> None:
+    """FluentQt 的標題列會把自己擦成全透明；沒補底色時，頂部會變成另一條顏色。"""
+    win = make_window(initial_material=WindowMaterial.ACRYLIC, initial_transparency=60)
+    under = win.title_underlay
+    assert under.geometry() == win.titleBar().rect() and under.isVisible()
+    assert _alpha_of(under) == pytest.approx(QColor(win.theme_manager.colors.glass_window).alpha(), abs=2)
+    win.resize(win.width() + 60, win.height())
+    qapp.processEvents()
+    assert under.geometry() == win.titleBar().rect()
+    win.theme_manager.set_material(WindowMaterial.SOLID)
+    assert not under.isVisible()
+
+
 @pytest.mark.parametrize(("raw", "expected"), [(250, 100), (-5, 0), ("abc", 60), (None, 60), (35, 35)])
 def test_bad_transparency_in_settings_does_not_reset_everything(tmp_path, raw, expected) -> None:
     path = tmp_path / "settings.json"

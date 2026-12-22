@@ -109,6 +109,35 @@ class RoundCaptionButtons(QObject):
         return True
 
 
+class TitleBarUnderlay(QWidget):
+    """玻璃材質時，FluentQt 的標題列會把自己擦成全透明；把視窗底色補回去，頂部才會和下面連成一片。"""
+
+    def __init__(self, bar: QWidget) -> None:
+        super().__init__(bar)
+        self._tint: QColor | None = None
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        bar.installEventFilter(self)
+        self.setGeometry(bar.rect())
+        self.lower()
+
+    def set_tint(self, tint: QColor | None) -> None:
+        self._tint = tint
+        self.setVisible(tint is not None)
+        self.update()
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Resize:
+            self.setGeometry(watched.rect())
+        return False
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if self._tint is not None:
+            painter = QPainter(self)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOver)
+            painter.fillRect(event.rect(), self._tint)
+            painter.end()
+
+
 class TitleBarContent(QWidget):
     """左邊是程式圖示與名稱，搜尋框對齊整個視窗的正中央，右邊是圓形按鈕與分隔線。
 

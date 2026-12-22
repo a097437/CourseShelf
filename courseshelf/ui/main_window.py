@@ -159,7 +159,8 @@ from courseshelf.ui.library_actions import LibraryActions
 from courseshelf.ui.sidebar import SidebarPanel
 from courseshelf.ui.theme import ThemeColors, ThemeManager, set_caption_color, set_window_lit
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
-from courseshelf.ui.title_bar import RoundButton, RoundCaptionButtons, TitleBarContent
+from courseshelf.ui.title_bar import RoundButton, RoundCaptionButtons, TitleBarContent, TitleBarUnderlay
+from courseshelf.ui.window_corners import RoundCorners
 from courseshelf.updater import (
     GITHUB_RELEASES_PAGE_URL,
     check_latest_release,
@@ -244,6 +245,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         parent=None,
     ) -> None:
         super().__init__(parent)
+        self.corners = RoundCorners(self)
         self.paths = paths
         self.db = db
         self.image_store = image_store
@@ -622,6 +624,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self.drawer_view.setDrawerLength(self.DEFAULT_DRAWER_WIDTH + 16)
         self.drawer_view.setAvailableMargins(QMargins(0, self.TITLE_BAR_HEIGHT, 0, 0))
         self.drawer_view.setOwnedContentWidget(self._overlay_host)
+        self.corners.stay_above(self.drawer_view)
         # 等按兩下的時間過了才滑出，否則第二下會點到抽屜而不是課程卡片
         self._overlay_timer = QTimer(self)
         self._overlay_timer.setSingleShot(True)
@@ -676,6 +679,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         bar = self.titleBar()
         bar.setTitleBarHeight(self.TITLE_BAR_HEIGHT)
         bar.setContentWidget(TitleBarContent(self.windowIcon(), S.app_title, self.search_edit, self.title_buttons))
+        self.title_underlay = TitleBarUnderlay(bar)
         self.caption_buttons = RoundCaptionButtons(self)
         names = (S.btn_window_minimize, S.btn_window_maximize, S.btn_window_close, S.btn_window_restore)
         self.setCaptionButtonToolTips(*names)
@@ -1399,6 +1403,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         if hasattr(self, "drawer_view"):  # 建構途中也會收到
+            self.corners.sync()
             self._apply_breakpoints()
             self._apply_pane_widths()
 
@@ -2569,6 +2574,8 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
             self.setBackdropEffect(effect)
         self.sidebar.set_glass(colors)
         self.drawer.set_glass(colors)
+        self.title_underlay.set_tint(self._glass_tint)
+        self.corners.set_enabled(not colors.is_glass)
         self.update()
         self._sync_glass_chrome()
 
@@ -2579,6 +2586,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        self.corners.sync(reframe=True)
         self._sync_glass_chrome()
 
     def _sync_glass_lit(self, *_args) -> None:
@@ -2592,6 +2600,8 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
             QTimer.singleShot(0, self, self._sync_glass_lit)
             if self.isActiveWindow():
                 self.drive.refresh(force=False)  # 在網頁上改過的資料夾，切回來就會更新
+        elif event.type() == QEvent.Type.WindowStateChange:
+            self.corners.sync()
 
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)
@@ -2898,4 +2908,5 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self._save_current_state()
         self.thumb_loader.shutdown()
         self.db.close()
+        self.corners.release()
         super().closeEvent(event)
