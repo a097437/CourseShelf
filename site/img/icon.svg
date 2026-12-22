@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2855B8"/>
+      <stop offset="100%" stop-color="#1A3578"/>
+    </linearGradient>
+    <linearGradient id="shelfGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F3C178"/>
+      <stop offset="100%" stop-color="#D49546"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 圓角方塊背景 -->
+  <rect x="24" y="24" width="464" height="464" rx="104" ry="104" fill="url(#bgGrad)"/>
+
+  <!-- 左側直立書本（青綠色） -->
+  <rect x="108" y="132" width="72" height="236" rx="12" fill="#4ECDC4"/>
+  <rect x="122" y="158" width="44" height="12" rx="6" fill="#E8FFF9" opacity="0.85"/>
+  <rect x="122" y="180" width="44" height="8" rx="4" fill="#E8FFF9" opacity="0.55"/>
+
+  <!-- 中間直立厚書本（暖白＋金色書籤絲帶） -->
+  <rect x="194" y="108" width="88" height="260" rx="14" fill="#F8FAFC"/>
+  <rect x="210" y="140" width="56" height="14" rx="7" fill="#2855B8" opacity="0.22"/>
+  <rect x="210" y="164" width="40" height="10" rx="5" fill="#2855B8" opacity="0.16"/>
+  <polygon points="246,108 268,108 268,196 257,183 246,196" fill="#F59E0B"/>
+
+  <!-- 右側微傾書本（珊瑚橘） -->
+  <g transform="rotate(-9 348 250)">
+    <rect x="304" y="136" width="74" height="232" rx="12" fill="#FF7B6B"/>
+    <rect x="318" y="164" width="46" height="12" rx="6" fill="#FFF1EE" opacity="0.85"/>
+    <rect x="318" y="326" width="46" height="10" rx="5" fill="#FFF1EE" opacity="0.6"/>
+  </g>
+
+  <!-- 下方木質書架層板 -->
+  <rect x="84" y="368" width="344" height="30" rx="15" fill="url(#shelfGrad)"/>
+  <rect x="116" y="398" width="24" height="16" rx="6" fill="#B6782E"/>
+  <rect x="372" y="398" width="24" height="16" rx="6" fill="#B6782E"/>
+</svg>

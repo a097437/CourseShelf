@@ -359,6 +359,9 @@ class Strings:
     settings_update_group: str = "關於與更新"
     settings_current_version_label: str = "目前版本：v{version}"
     settings_auto_check_checkbox: str = "啟動程式時自動在背景檢查新版本"
+    settings_privacy_title: str = "隱私權政策"
+    settings_privacy_desc: str = "哪些資料存在你的電腦，登入 Google 後會用到哪些資料。"
+    settings_privacy_url: str = "https://a097437.github.io/CourseShelf/privacy.html"
     settings_btn_check_now: str = "立即檢查最新版本"
     settings_btn_close: str = "完成"
 
@@ -1430,6 +1433,9 @@ ENGLISH: dict[str, str] = {
     "settings_update_group": "About and updates",
     "settings_current_version_label": "Current version: v{version}",
     "settings_auto_check_checkbox": "Check for new versions in the background at startup",
+    "settings_privacy_title": "Privacy policy",
+    "settings_privacy_desc": "What stays on your computer, and what is used after you sign in to Google.",
+    "settings_privacy_url": "https://a097437.github.io/CourseShelf/en/privacy.html",
     "settings_btn_check_now": "Check for updates now",
     "settings_btn_close": "Done",
     "update_checking_status": "Checking GitHub for the latest version...",
@@ -2477,6 +2483,9 @@ SIMPLIFIED: dict[str, str] = {
     "settings_update_group": "关于与更新",
     "settings_current_version_label": "当前版本：v{version}",
     "settings_auto_check_checkbox": "启动程序时自动在后台检查新版本",
+    "settings_privacy_title": "隐私政策",
+    "settings_privacy_desc": "哪些数据保存在你的电脑，登录 Google 后会用到哪些数据。",
+    "settings_privacy_url": "https://a097437.github.io/CourseShelf/zh-cn/privacy.html",
     "settings_btn_check_now": "立即检查最新版本",
     "settings_btn_close": "完成",
     "update_checking_status": "正在连接并检查 GitHub 最新版本...",

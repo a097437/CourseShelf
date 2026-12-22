@@ -26,9 +26,14 @@
 4. **設定權限範圍**：打開 [資料存取](https://console.cloud.google.com/auth/scopes)，按「新增或移除範圍」，勾選結尾是 `/auth/drive.file` 的那一項，按「更新」，再按「儲存」。
    - 只選這一項。它屬於「非機密範圍」，不必送審。
    - 其他雲端硬碟的範圍會讓程式看到整個雲端硬碟，還要每年付費做安全性評估，不要勾選。
-5. **正式發布**：打開 [目標對象](https://console.cloud.google.com/auth/audience)，按「發布應用程式」，再按「確認」。
+5. **填寫首頁與隱私權政策**：回到 [品牌](https://console.cloud.google.com/auth/branding)，填好後按「儲存」。沒有這兩個網址，下一步的發布按鈕不能按。
+   - 應用程式首頁：`https://a097437.github.io/CourseShelf/`
+   - 應用程式隱私權政策連結：`https://a097437.github.io/CourseShelf/privacy.html`
+   - 已授權網域：`a097437.github.io`
+   - 兩個網頁放在 `site/`，合併到 `main` 後會由 `.github/workflows/pages.yml` 自動更新。程式存取或使用 Google 資料的方式有改變時，三種語言的隱私權政策都要一起改。
+6. **正式發布**：打開 [目標對象](https://console.cloud.google.com/auth/audience)，按「發布應用程式」，再按「確認」。
    - 沒有做這一步，登入每 7 天就會失效，而且只有列在測試名單上的人能用。
-6. **下載登入代碼**：打開 [用戶端](https://console.cloud.google.com/auth/clients)，按「建立用戶端」。
+7. **下載登入代碼**：打開 [用戶端](https://console.cloud.google.com/auth/clients)，按「建立用戶端」。
    - 應用程式類型選「電腦版應用程式」（一定要選這個）。
    - 名稱填 `CourseShelf`，按「建立」，然後**立刻按「下載 JSON」**。這個檔案只有建立當下能下載，關掉視窗就看不到了；錯過時刪掉重新建立即可。
    - 半年都沒有人登入過，Google 會自動刪除這組代碼。30 天內可以在同一頁復原。

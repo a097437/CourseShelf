@@ -267,6 +267,12 @@ class SettingsDialog(WorkDialog):
         self.switch_auto_update = fluent.ToggleSwitch(page)
         self.switch_auto_update.setIsOn(auto_check)
         self._card(page, fluent.Icons.Sync, S.settings_auto_check_checkbox, "", self.switch_auto_update)
+        self.btn_privacy = button(S.cloud_open_folder, page, on_click=self._open_privacy_policy)
+        self.btn_privacy.setAccessibleName(S.settings_privacy_title)
+        self._card(page, fluent.Icons.Shield, S.settings_privacy_title, S.settings_privacy_desc, self.btn_privacy)
+
+    def _open_privacy_policy(self) -> None:
+        QDesktopServices.openUrl(QUrl(S.settings_privacy_url))
 
     def _build_folder_page(self, template: str, extractor: str) -> None:
         page = self.pages.add_page(self.PAGE_FOLDER, S.settings_folder_group, "folder")

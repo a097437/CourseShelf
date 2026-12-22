@@ -137,6 +137,8 @@ CourseShelf stores user data in `%APPDATA%\CourseShelf` (`C:\Users\<Username>\Ap
 - `settings.json` — Theme, view mode, and window geometry preferences
 - `courseshelf.log` — Rotating application error log
 
+**Privacy**: the app has no server of its own and does not track usage. See the [privacy policy](https://a097437.github.io/CourseShelf/en/privacy.html) for what is used after you sign in to Google.
+
 ---
 
 ## Contributing & Testing

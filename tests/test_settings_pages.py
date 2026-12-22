@@ -45,7 +45,10 @@ def test_every_setting_is_in_its_category(dialog) -> None:
         [S.settings_theme_label, S.settings_family_label, S.settings_material_label, S.settings_transparency_label],
         [S.settings_template_label, S.settings_extractor_label],
         [S.settings_rclone_path_label, S.settings_rclone_remote_label, S.settings_rclone_args_label],
-        [S.settings_current_version_label.format(version=__version__), S.settings_auto_check_checkbox],
+        [
+            S.settings_current_version_label.format(version=__version__), S.settings_auto_check_checkbox,
+            S.settings_privacy_title,
+        ],
     ]
 
 
