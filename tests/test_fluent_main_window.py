@@ -5,7 +5,7 @@ import re
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
-from PySide6.QtGui import QAccessible
+from PySide6.QtGui import QAccessible, QEnterEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QAbstractButton, QWidget
 
@@ -17,7 +17,7 @@ from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.sidebar import QUICK_VIEW_EXPIRING, SidebarPanel
 from courseshelf.ui.steps import STEP_COUNT, step_names, step_state
 from courseshelf.ui.theme import ThemeManager, Tone
-from courseshelf.ui.title_bar import CIRCLE, EDGE, PITCH
+from courseshelf.ui.title_bar import CIRCLE, EDGE, SPACE
 from courseshelf.ui.window_corners import RADIUS
 
 
@@ -217,34 +217,58 @@ def test_title_bar_circles_keep_their_distance(qapp, make_window, width):
     last = circles[-1]
     assert last.top() == EDGE and win.width() - last.right() == EDGE
     assert win.contentWidget().mapTo(win, QPoint(0, 0)).y() - last.bottom() == EDGE
-    # 圓心和視窗大圓角的圓心重疊，離弧線才會到處一樣遠
-    assert last.center() == QPointF(win.width() - RADIUS, RADIUS)
-    if width == 1440:
-        assert win.drawer.mapTo(win, win.drawer.rect().topRight()).x() + 1 == last.right()
+    # 圓心比視窗圓角的圓心更裡面，離弧線才不會比離直線邊還近
+    assert EDGE + CIRCLE / 2 >= RADIUS
     gaps = [b.left() - a.right() for a, b in zip(circles, circles[1:])]
-    assert set(gaps[:-3] + gaps[-2:]) == {PITCH - CIRCLE}
-    assert gaps[-3] > 2 * (PITCH - CIRCLE)  # 中間是分隔線
+    assert set(gaps[:-3] + gaps[-2:]) == {SPACE}
+    assert gaps[-3] == 2 * SPACE + 1  # 中間是分隔線
     for btn in win.caption_buttons.buttons:  # 圓形沒有被按鈕的邊緣切掉
         assert CIRCLE / 2 <= win.caption_buttons.center(btn).x() <= btn.width() - CIRCLE / 2
 
 
+def test_content_lines_up_with_the_close_button(qapp, make_window):
+    """有詳細面板時對齊面板的右緣；面板收起來或視窗太窄時，對齊「新增課程」。"""
+    win = make_window(1440)
+
+    def off(widget) -> float:
+        _settle(qapp)
+        return widget.mapTo(win, QPoint(widget.width(), 0)).x() - _title_circles(win)[-1].right()
+
+    assert off(win.drawer) == 0
+    win.set_drawer_visible(False)
+    assert off(win.btn_add) == 0
+    win.set_drawer_visible(True)
+    assert off(win.drawer) == 0
+    win.resize(1000, 800)
+    assert off(win.btn_add) == 0
+
+
 def test_maximized_window_closes_from_the_screen_corner(qapp, make_window):
     win = make_window(1000)
-    normal = _title_circles(win)
+    corner, close = win.caption_buttons.corner, win.caption_buttons.buttons[-1]
+    assert corner.isHidden()  # 平常視窗邊緣是用來改變大小的，不可以變成關閉
     win.showMaximized()
     _settle(qapp)
-    close = win.caption_buttons.buttons[-1]
-    corner = close.mapTo(win, close.rect().topRight())
-    assert (corner.x(), corner.y()) == (win.width() - 1, 0)
-    circles = _title_circles(win)
-    assert circles[-1].top() == EDGE and win.width() - circles[-1].right() >= EDGE - 2
-    assert all(b.left() - a.right() >= PITCH - CIRCLE for a, b in zip(circles, circles[1:]))
-    for btn in win.caption_buttons.buttons:
-        assert win.caption_buttons.center(btn).x() >= CIRCLE / 2
+    assert win.width() - _title_circles(win)[-1].right() == EDGE
+    for y in (0, win.titleBar().height() - 1):
+        assert win.childAt(win.width() - 1, y) is corner
+    assert corner.accessibleName() == corner.toolTip() == S.btn_window_close
+
+    spot = close.mapTo(win, win.caption_buttons.center(close).toPoint()) - QPoint(11, 0)
+    calm = win.grab().toImage().pixelColor(spot * win.devicePixelRatio())
+    spot_in_corner = QPointF(corner.width() - 1, 0)
+    qapp.sendEvent(corner, QEnterEvent(spot_in_corner, spot_in_corner, spot_in_corner))
+    assert corner.underMouse()  # 滑鼠在角落時，關閉按鈕也要變色
+    alert = win.grab().toImage().pixelColor(spot * win.devicePixelRatio())
+    assert calm != alert and alert.name() == win.theme_manager.colors.solid_tone(Tone.CRITICAL)[0].lower()
+
     win.showNormal()
-    win.resize(1000, win.height())
     _settle(qapp)
-    assert _title_circles(win) == normal
+    assert corner.isHidden()
+    win.showMaximized()
+    _settle(qapp)
+    QTest.mouseClick(corner, Qt.MouseButton.LeftButton)
+    assert not win.isVisible()
 
 
 def test_title_bar_buttons_run_their_actions(qapp, make_window, monkeypatch):

@@ -14,8 +14,9 @@ from courseshelf.ui.icons import draw_icon
 from courseshelf.ui.theme import Tone, current_colors
 
 CIRCLE = 32  # 圓形按鈕的直徑
-PITCH = 44  # 相鄰兩個圓心的距離
-EDGE = 16  # 圓形按鈕離視窗上緣、右緣與下方面板都一樣遠；圓心剛好是視窗大圓角的圓心
+PITCH = 46  # 相鄰兩個圓心的距離；和 FluentQt 的視窗按鈕一樣寬，圓形就在按鈕正中央
+SPACE = PITCH - CIRCLE  # 圓形之間的空隙
+EDGE = 24  # 圓形離視窗上緣、右緣與下方內容都一樣遠
 _State = fluent.Button.InteractionState
 
 
@@ -65,63 +66,92 @@ class RoundButton(fluent.Button):
         painter.end()
 
 
+class _CloseCorner(QAbstractButton):
+    """最大化時，關閉按鈕右邊到螢幕邊緣的空隙也算關閉按鈕，滑鼠推到角落就能按。沒有自己的畫面。"""
+
+    def __init__(self, bar: QWidget, close: QAbstractButton) -> None:
+        super().__init__(bar)
+        self._close = close
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.clicked.connect(close.click)
+        self.pressed.connect(close.update)
+        self.released.connect(close.update)
+        self.hide()
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        super().enterEvent(event)
+        self._close.update()
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        super().leaveEvent(event)
+        self._close.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        pass
+
+
 class RoundCaptionButtons(QObject):
     """把縮小、放大、關閉畫成圓形，並往視窗裡面移。
 
-    按鈕的大小仍由 FluentQt 管理，只換掉畫面，Windows 的貼齊版面選單照常運作。
-    往內移的距離是標題列的右邊距；最大化時不留邊距，滑鼠推到螢幕角落就能關閉，改成只把圓形畫在裡面一點。
+    按鈕的大小仍由 FluentQt 管理，只換掉畫面，Windows 的貼齊版面選單照常運作；往內移是靠標題列的右邊距。
     """
 
-    WIDTH = 46  # FluentQt 固定的按鈕寬度
-    # 按鈕名稱: （圖示, 往中間靠多少，圓心距離才會和左邊的按鈕一樣）
-    _LOOK = {
-        "fluentWindowMinimizeButton": ("minimize", WIDTH - PITCH),
-        "fluentWindowMaximizeButton": ("maximize", 0),
-        "fluentWindowCloseButton": ("close", PITCH - WIDTH),
+    _ICONS = {
+        "fluentWindowMinimizeButton": "minimize",
+        "fluentWindowMaximizeButton": "maximize",
+        "fluentWindowCloseButton": "close",
     }
-    _MARGIN = EDGE + CIRCLE // 2 - WIDTH // 2 - (WIDTH - PITCH)
-    _PUSH = WIDTH // 2 - CIRCLE // 2 - (WIDTH - PITCH)  # 圓形在按鈕裡最多能往左移這麼多，再多就會被切掉
+    _MARGIN = EDGE - SPACE // 2
 
     def __init__(self, window: fluent.Window) -> None:
         super().__init__(window)
         self._window = window
-        self.buttons = [window.titleBar().findChild(QAbstractButton, name) for name in self._LOOK]
+        bar = window.titleBar()
+        self.buttons = [bar.findChild(QAbstractButton, name) for name in self._ICONS]
         for btn in self.buttons:
             btn.installEventFilter(self)
-        self._push = 0
-        window.titleBar().windowActiveChanged.connect(self.update)
-        self.sync()
+        self.corner = _CloseCorner(bar, self.buttons[-1])
+        bar.setContentsMargins(0, 0, self._MARGIN, 0)
+        bar.installEventFilter(self)
+        bar.windowActiveChanged.connect(self.update)
 
     def sync(self) -> None:
-        """最大化或還原時呼叫。"""
-        full = self._window.isMaximized() or self._window.isFullScreen()
-        self._push = self._PUSH if full else 0
-        bar = self._window.titleBar()
-        bar.setContentsMargins(0, 0, 0 if full else self._MARGIN, 0)
-        bar.contentWidget().set_trailing(self._push)
+        """最大化、還原或改變大小時呼叫。"""
+        bar, close = self._window.titleBar(), self.buttons[-1]
+        self.corner.setGeometry(bar.width() - self._MARGIN, 0, self._MARGIN, bar.height())
+        self.corner.setToolTip(close.toolTip())
+        self.corner.setAccessibleName(close.accessibleName())
+        self.corner.setVisible(self._window.isMaximized() or self._window.isFullScreen())
+        self.corner.raise_()
         self.update()
 
     def update(self) -> None:
         for btn in self.buttons:
             btn.update()
 
-    def center(self, btn: QAbstractButton) -> QPointF:
+    @staticmethod
+    def center(btn: QAbstractButton) -> QPointF:
         """圓心在按鈕裡的位置。"""
-        return QRectF(btn.rect()).center() + QPointF(self._LOOK[btn.objectName()][1] - self._push, 0)
+        return QRectF(btn.rect()).center()
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched not in self.buttons:
+            if event.type() == QEvent.Type.Resize:
+                self.sync()
+            return False
         if event.type() != QEvent.Type.Paint:
             return False
-        icon = self._LOOK[watched.objectName()][0]
+        icon = self._ICONS[watched.objectName()]
         if icon == "maximize" and self._window.isMaximized():
             icon = "unmaximize"
+        corner = self.corner if icon == "close" and self.corner.isVisible() else None
         # 滑鼠在放大按鈕上時由 Windows 處理，Qt 收不到，要看 FluentQt 記錄的狀態
         state = watched.interactionState()
         painter = QPainter(watched)
         _paint_round(
             painter, self.center(watched), icon,
-            hover=state == _State.Hover or watched.underMouse(),
-            pressed=state == _State.Pressed or watched.isDown(),
+            hover=state == _State.Hover or watched.underMouse() or bool(corner and corner.underMouse()),
+            pressed=state == _State.Pressed or watched.isDown() or bool(corner and corner.isDown()),
             focused=watched.hasFocus(), active=self._window.titleBar().isWindowActive(), critical=icon == "close",
         )
         painter.end()
@@ -174,16 +204,8 @@ class TitleBarContent(QWidget):
         self._title = label(title, self, Role.Caption)
         self._search = search
         self._buttons = buttons
-        self._trailing = 0
         for widget in (search, *buttons):
             widget.setParent(self)
-
-    def set_trailing(self, space: int) -> None:
-        """視窗按鈕往左畫時，這裡的按鈕與分隔線也讓出一樣的距離。"""
-        if space != self._trailing:
-            self._trailing = space
-            self._place()
-            self.update()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -193,6 +215,10 @@ class TitleBarContent(QWidget):
         super().showEvent(event)
         self._place()
 
+    def _line(self) -> int:
+        """分隔線的位置：離左右兩個圓形都是 `SPACE`，其中一半是右邊視窗按鈕自己的留白。"""
+        return self.width() - SPACE // 2 - 1
+
     def _place(self) -> None:
         h = self.height()
         self._icon.setGeometry(20, (h - 18) // 2, 18, 18)
@@ -200,8 +226,7 @@ class TitleBarContent(QWidget):
         self._title.setGeometry(48, (h - title.height()) // 2, title.width(), title.height())
         left = 48 + title.width() + self.GAP
 
-        # 分隔線畫在最右邊，按鈕從它的左邊往左排
-        edge = self.width() - self._trailing - self.GAP
+        edge = self._line() - SPACE
         room = (edge - self.GAP - self.SEARCH_MIN - left - CIRCLE) // PITCH + 1
         shown = self._buttons[-max(1, min(room, len(self._buttons))):]
         x = edge - CIRCLE - PITCH * (len(shown) - 1)
@@ -220,6 +245,5 @@ class TitleBarContent(QWidget):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
-        x = self.width() - self._trailing - 4
-        painter.fillRect(QRectF(x, self.height() / 2 - 8, 1, 16), QColor(current_colors().border_strong))
+        painter.fillRect(QRectF(self._line(), self.height() / 2 - 8, 1, 16), QColor(current_colors().border_strong))
         painter.end()

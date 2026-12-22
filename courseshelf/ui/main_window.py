@@ -227,7 +227,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
     _glass_tint: QColor | None = None  # 玻璃材質時，疊在整個視窗底層的半透明主題色
     MIN_WINDOW_WIDTH = 760
     SUBTLE_PADDING = 11  # 沒有外框的按鈕，文字前的留白；扣掉後文字才會和標題對齊
-    GAP = 12  # 導覽、課程與詳細面板之間；最外圍用 EDGE，面板才會和頂部的按鈕對齊
+    GAP = 8  # 導覽、課程與詳細面板之間
     TITLE_BAR_HEIGHT = CIRCLE + 2 * EDGE
 
     def __init__(
@@ -552,7 +552,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
 
         root = QWidget(self)
         root_layout = QVBoxLayout(root)
-        root_layout.setContentsMargins(0, 0, EDGE, EDGE)
+        root_layout.setContentsMargins(0, 0, EDGE, EDGE)  # 右邊會隨詳細面板調整，見 _apply_pane_widths
         root_layout.setSpacing(0)
 
         # 左側導覽 ＋ 課程內容 ＋ 右側詳細面板
@@ -1360,7 +1360,13 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         left = SidebarPanel.COMPACT_WIDTH if self.sidebar.is_compact() else self._sidebar_width
         right = max(self.MIN_DRAWER_WIDTH, self._drawer_width) if self._docked and not self.drawer.isHidden() else 0
         gaps = self.GAP * (2 if right else 1)
-        middle = max(self.shelf.minimumWidth(), self.width() - EDGE - left - right - gaps)
+        # 右緣對齊頂部最右邊的按鈕：有面板時是面板，沒有時是「新增課程」，課程區自己已經留了一半的 SHELF_PADDING
+        edge = EDGE if right else EDGE - self.SHELF_PADDING // 2
+        root_layout = self.contentWidget().layout()
+        if root_layout.contentsMargins().right() != edge:
+            root_layout.setContentsMargins(0, 0, edge, EDGE)
+            root_layout.activate()  # 分隔器要先變成新的寬度，下面分配的欄寬才會準
+        middle = max(self.shelf.minimumWidth(), self.width() - edge - left - right - gaps)
         self.splitter.setSizes([left, middle, right][: self.splitter.count()])
 
     def _apply_breakpoints(self) -> None:
