@@ -1,12 +1,9 @@
 """以實際 Qt 版面檢查介面健檢的回歸問題。"""
 
 from itertools import combinations
-import os
-from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
 
 from courseshelf.i18n import current_language, set_language
@@ -22,26 +19,6 @@ def _settle(app: QApplication) -> None:
     # 指令列切換方向後，外層版面會再收到 LayoutRequest。
     for _ in range(3):
         app.processEvents()
-
-
-@pytest.fixture
-def desktop_font(qapp):
-    # Windows 離屏模式可能以等寬方框代替所有字元。
-    original = qapp.font()
-    ids = []
-    try:
-        fonts = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
-        for filename in ("msjh.ttc", "msjhbd.ttc", "segoeui.ttf", "segoeuib.ttf"):
-            if (fonts / filename).is_file():
-                ids.append(QFontDatabase.addApplicationFont(str(fonts / filename)))
-        font = QFont("Microsoft JhengHei UI", 9) if (fonts / "msjh.ttc").is_file() else QFont(original)
-        font.setPointSize(9)
-        qapp.setFont(font)
-        yield
-    finally:
-        qapp.setFont(original)
-        for font_id in ids:
-            QFontDatabase.removeApplicationFont(font_id)
 
 
 @pytest.mark.parametrize("language", ["zh-TW", "en"])

@@ -22,6 +22,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
 
 from courseshelf.db import CourseDatabase
@@ -79,3 +80,23 @@ def _destroy_leftover_windows():
             widget.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     app.processEvents()
+
+
+@pytest.fixture
+def desktop_font(qapp):
+    # Windows 離屏模式可能以等寬方框代替所有字元。
+    original = qapp.font()
+    ids = []
+    try:
+        fonts = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+        for filename in ("msjh.ttc", "msjhbd.ttc", "segoeui.ttf", "segoeuib.ttf"):
+            if (fonts / filename).is_file():
+                ids.append(QFontDatabase.addApplicationFont(str(fonts / filename)))
+        font = QFont("Microsoft JhengHei UI", 9) if (fonts / "msjh.ttc").is_file() else QFont(original)
+        font.setPointSize(9)
+        qapp.setFont(font)
+        yield
+    finally:
+        qapp.setFont(original)
+        for font_id in ids:
+            QFontDatabase.removeApplicationFont(font_id)

@@ -624,8 +624,8 @@ class CourseItemDelegate(QStyledItemDelegate):
         left: int,
         top: int,
         max_width: int,
-    ) -> int:
-        """屬性徽章 │ #標籤，空間不夠時以 +N 收尾。回傳下一行的 y。"""
+    ) -> tuple[int, int]:
+        """屬性徽章 │ #標籤，空間不夠時以 +N 收尾。回傳（右緣, 下緣）；沒有徽章時就是（left, top）。"""
         c = self._colors
         tag_font = QFont(base_font)
         tag_font.setPointSize(8)
@@ -636,34 +636,30 @@ class CourseItemDelegate(QStyledItemDelegate):
         items: list[tuple[str, str, Tone]] = [(t, _K_ATTR, tone) for t, tone in attr_badges_for(course)]
         items += [(f"#{t}", _K_TAG, Tone.NEUTRAL) for t in course.tags]
         if not items:
-            return top
+            return left, top
         x = left
         right_edge = left + max_width
-        prev_kind = ""
         for idx, (text, kind, tone) in enumerate(items):
-            if prev_kind == _K_ATTR and kind == _K_TAG:
-                # 屬性與標籤之間的分隔線
-                if x + 9 >= right_edge:
-                    break
-                painter.setPen(QPen(QColor(c.border_strong), 1.0))
-                sx = x + 2
-                painter.drawLine(QPointF(sx, top + 3), QPointF(sx, top + pill_h - 3))
-                x += 9
-            prev_kind = kind
             remaining = len(items) - idx
-            pill_w = min(fm.horizontalAdvance(text) + 14, max_width)
-            reserve = 34 if remaining > 1 else 0
-            if x > left and x + pill_w + reserve > right_edge:
+            # 屬性與標籤之間有分隔線；後面還有東西時，先留好「+N」的位置
+            gap = 9 if idx and items[idx - 1][1] != kind else 0
+            reserve = 39 if remaining > 1 else 0
+            pill_w = fm.horizontalAdvance(text) + 14
+            if idx and x + gap + pill_w + reserve > right_edge:
                 more = f"+{remaining}"
                 more_w = fm.horizontalAdvance(more) + 12
-                if x + more_w <= right_edge:
-                    self._paint_pill(painter, QRectF(x, top, more_w, pill_h), more, Tone.NEUTRAL)
+                self._paint_pill(painter, QRectF(x, top, more_w, pill_h), more, Tone.NEUTRAL)
+                x += more_w + 5
                 break
-            draw_w = min(pill_w, right_edge - x)
-            shown = fm.elidedText(text, Qt.TextElideMode.ElideRight, max(10, int(draw_w - 10)))
+            if gap:
+                painter.setPen(QPen(QColor(c.border_strong), 1.0))
+                painter.drawLine(QPointF(x + 2, top + 3), QPointF(x + 2, top + pill_h - 3))
+                x += gap
+            draw_w = max(24, min(pill_w, right_edge - x - reserve))
+            shown = fm.elidedText(text, Qt.TextElideMode.ElideRight, draw_w - 10)
             self._paint_pill(painter, QRectF(x, top, draw_w, pill_h), shown, tone)
-            x += int(draw_w) + 5
-        return top + pill_h
+            x += draw_w + 5
+        return x, top + pill_h
 
     def _paint_info(
         self,
@@ -685,6 +681,8 @@ class CourseItemDelegate(QStyledItemDelegate):
         font.setPointSize(9)
         painter.setFont(font)
         fm = QFontMetrics(font)
+        if top + fm.height() > bottom_limit + 2:  # 放不下就整行不畫，圖示也不可以畫到卡片外面
+            return
         x = left
         avail = width
         if kind == INFO_FOLDER:
@@ -695,12 +693,11 @@ class CourseItemDelegate(QStyledItemDelegate):
             painter.setPen(QColor(c.warn_fg if warn else c.text_muted))
             text = lines[0]
             elide = Qt.TextElideMode.ElideMiddle if not warn and ("\\" in text or "/" in text) else Qt.TextElideMode.ElideRight
-            if top + fm.height() <= bottom_limit + 2:
-                painter.drawText(
-                    QRect(x, top, avail, fm.height() + 2),
-                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                    fm.elidedText(text, elide, avail),
-                )
+            painter.drawText(
+                QRect(x, top, avail, fm.height() + 2),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                fm.elidedText(text, elide, avail),
+            )
             return
         painter.setPen(QColor(c.text_secondary))
         if max_lines >= 2:
@@ -804,7 +801,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         self._paint_swatches(painter, left + width - colors_w, y + (self.STAR - self.SWATCH) / 2, colors)
         y += self.STAR + 7
 
-        # 價格（左）＋ 狀態膠囊（右）；放不下時先拿掉圖示，再縮短價格，狀態保持完整
+        # 價格（左）＋ 狀態膠囊（右）；放不下時先拿掉圖示，再不行就不顯示價格（切掉一半的數字會看錯）
         percent = self.upload_percent(course)
         text, tone, icon = card_pill_for(course, expiry, percent)
         pill_h = self._pill_height()
@@ -814,12 +811,10 @@ class CourseItemDelegate(QStyledItemDelegate):
             icon = ""
         pill_w = min(width, text_w + (34 if icon else 18))
         paint_chip(painter, QRectF(left + width - pill_w, y, pill_w, pill_h), text, c, tone, icon)
-        price_w = width - pill_w - 6
-        if price and price_w > 20:
+        price_w = cfm.horizontalAdvance(price)
+        if price and price_w <= width - pill_w - 6:
             painter.setPen(QColor(c.text_secondary if course.is_wishlist else c.text_primary))
-            painter.drawText(
-                QRect(left, y, price_w, pill_h), align_left, cfm.elidedText(price, Qt.TextElideMode.ElideRight, price_w)
-            )
+            painter.drawText(QRect(left, y, price_w + 1, pill_h), align_left, price)
         y += pill_h + 9
         paint_steps(painter, QRectF(left, y, width, 4), step_state(course, percent), c)
 
@@ -898,13 +893,30 @@ class CourseItemDelegate(QStyledItemDelegate):
         self._paint_swatches(painter, x + stars_w, middle - self.SWATCH / 2, colors)
         y += mfm.height() + 6
 
-        # 第三列：徽章；第四列：筆記或資料夾資訊（滑鼠移上時讓出右側快捷按鈕空間）
-        y = self._paint_badge_row(painter, base_font, course, left, y, width)
-        y += 6
+        # 第三列：徽章；第四列：筆記或資料夾資訊（滑鼠移上時讓出右側快捷按鈕的空間）
         is_hovered = state[1]
-        info_w = width
+        badge_w = info_w = width
+        actions_top = int(row.bottom())
         if is_hovered:
             rects = self.hover_action_rects(outer_rect, course)
             if rects:
                 info_w = max(40, rects[0][1].left() - 10 - left)
-        self._paint_info(painter, base_font, info, left, y, info_w, int(row.bottom()) - 6, max_lines=1)
+                actions_top = rects[0][1].top()
+        bottom = int(row.bottom()) - 6
+        # meta_font 和筆記、資料夾資訊同樣大小；徽章的高度見 _paint_badge_row
+        badge_font = QFont(base_font)
+        badge_font.setPointSize(8)
+        badge_h = QFontMetrics(badge_font).height() + 5
+        if y + badge_h > actions_top:  # 列高較小時，徽章也要讓開快捷按鈕
+            badge_w = info_w
+        if not info[1] or y + badge_h + 6 + mfm.height() <= bottom:
+            _x, y = self._paint_badge_row(painter, base_font, course, left, y, badge_w)
+            self._paint_info(painter, base_font, info, left, y + 6, info_w, bottom, max_lines=1)
+            return
+        # 列高縮小、放不下第四列時，把資訊接在徽章後面
+        x, _y = self._paint_badge_row(painter, base_font, course, left, y, round(info_w * 0.6))
+        x += 6 if x > left else 0
+        if left + info_w - x > 60:
+            self._paint_info(
+                painter, base_font, info, x, y + (badge_h - mfm.height()) // 2, left + info_w - x, bottom, max_lines=1
+            )
