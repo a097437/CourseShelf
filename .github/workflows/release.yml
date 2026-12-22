@@ -87,6 +87,13 @@ jobs:
     needs: [build-windows]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      # 程式的更新視窗會直接顯示發布說明，所以用更新紀錄，不用 GitHub 自動產生的英文清單
+      - name: Take release notes from CHANGELOG.md
+        run: python3 scripts/release_notes.py "$GITHUB_REF_NAME" > release_notes.md
+
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -97,6 +104,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: "CourseShelf ${{ github.ref_name }}（課程收藏簿・Windows 版）"
-          generate_release_notes: true
+          body_path: release_notes.md
           files: |
             release_assets/CourseShelf-Setup-*.exe
