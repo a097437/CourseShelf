@@ -220,6 +220,7 @@ class _ResponsiveCourseListView(QListView):
         super().__init__(parent)
         self.can_reorder: Callable[[], bool] = lambda: False
         self._drop_row = -1
+        self._own_press = False  # 按在勾選框或快捷按鈕上，不可當成拖曳卡片
 
     # ---- 拖曳 ----
     def startDrag(self, _actions) -> None:  # noqa: N802
@@ -328,15 +329,18 @@ class _ResponsiveCourseListView(QListView):
         self.checkbox_toggled.emit(int(course.id))
 
     def mousePressEvent(self, event) -> None:
+        self._own_press = False
         if event.button() == Qt.MouseButton.LeftButton:
             pos = event.position().toPoint()
             index = self._checkbox_index_at(pos)
             if index is not None:
+                self._own_press = True
                 self._toggle_index(index)
                 event.accept()
                 return
             hit = self._action_at(pos)
             if hit is not None:
+                self._own_press = True
                 # 先選取這門課，讓右側面板同步顯示
                 self.setCurrentIndex(self.indexAt(pos))
                 self.action_triggered.emit(*hit)
@@ -359,7 +363,10 @@ class _ResponsiveCourseListView(QListView):
         super().mouseDoubleClickEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
-        super().mouseMoveEvent(event)
+        if event.buttons() == Qt.MouseButton.NoButton:
+            self._own_press = False
+        if not self._own_press:  # 否則 Qt 會從上一次按下的卡片開始拖曳
+            super().mouseMoveEvent(event)
         delegate = self.itemDelegate()
         if hasattr(delegate, "set_hover_pos"):
             pos = event.position().toPoint()
@@ -1192,8 +1199,6 @@ class MainWindow(LibraryActions, CloudActions, Window):
         view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         view.setMouseTracking(True)
-        view.setDragEnabled(True)
-        view.setAcceptDrops(True)
         view.setDropIndicatorShown(False)
         view.can_reorder = self._can_reorder
         view.drag_started.connect(self._start_course_drag)
@@ -1660,6 +1665,9 @@ class MainWindow(LibraryActions, CloudActions, Window):
             view.setMovement(QListView.Movement.Static)
             view.setUniformItemSizes(True)
             view.setSpacing(2)
+        # setMovement(Static) 會連同拖曳與放下一起關掉，每次都要在它後面重新打開
+        view.setDragEnabled(True)
+        view.viewport().setAcceptDrops(True)
         view.scheduleDelayedItemsLayout()
         view.viewport().update()
 

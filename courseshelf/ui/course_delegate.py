@@ -270,6 +270,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         self._check_mode = False
         self._hover_pos: QPoint | None = None
         self._uploads: dict[int, int] = {}
+        self._dragged: frozenset[int] = frozenset()
         self._palettes: dict[str, str] = {}
         self._swatches: dict[str, list[QColor]] = {}
         self._card_size = CARD_SIZE_DEFAULT
@@ -282,6 +283,10 @@ class CourseItemDelegate(QStyledItemDelegate):
     def set_uploads(self, uploads: dict[int, int]) -> None:
         """正在上傳的課程與百分比。"""
         self._uploads = dict(uploads)
+
+    def set_dragged(self, ids: list[int]) -> None:
+        """正在拖曳的課程會畫淡一點。"""
+        self._dragged = frozenset(ids)
 
     def set_palettes(self, palettes: dict[str, str]) -> None:
         """每張封面的顏色；畫到那門課時才換算。"""
@@ -412,7 +417,10 @@ class CourseItemDelegate(QStyledItemDelegate):
             | QPainter.RenderHint.SmoothPixmapTransform
         )
         is_selected = bool(option.state & QStyle.StateFlag.State_Selected)
-        is_hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        is_dragged = course.id in self._dragged
+        is_hovered = bool(option.state & QStyle.StateFlag.State_MouseOver) and not is_dragged
+        if is_dragged:
+            painter.setOpacity(0.45)
         state = (is_selected, is_hovered, is_checked)
 
         if self._view_mode == ViewMode.GRID:
@@ -517,7 +525,7 @@ class CourseItemDelegate(QStyledItemDelegate):
             draw_icon(painter, _ACTION_ICONS[action], r.adjusted(5, 5, -5, -5), icon_color)
         painter.restore()
 
-    def _paint_thumbnail_or_placeholder(self, painter: QPainter, rect: QRectF, course: Course, *, font_pt: int) -> None:
+    def paint_cover(self, painter: QPainter, rect: QRectF, course: Course, *, font_pt: int) -> None:
         pixmap: QPixmap | None = None
         if course.image_filename:
             pixmap = self._thumb_loader.request_pixmap(course.image_filename)
@@ -726,7 +734,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         cover_path.addRoundedRect(thumb, 6.0, 6.0)
         painter.save()
         painter.setClipPath(cover_path)
-        self._paint_thumbnail_or_placeholder(painter, thumb, course, font_pt=20)
+        self.paint_cover(painter, thumb, course, font_pt=20)
         self._paint_corner_badge(painter, thumb, watch_badge_for(course))
         painter.restore()
 
@@ -792,7 +800,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         clip.addRoundedRect(thumb, 6.0, 6.0)
         painter.save()
         painter.setClipPath(clip)
-        self._paint_thumbnail_or_placeholder(painter, thumb, course, font_pt=16)
+        self.paint_cover(painter, thumb, course, font_pt=16)
         self._paint_corner_badge(painter, thumb, corner_badge_for(course, expiry))
         painter.restore()
         painter.setPen(QPen(border, border_w))

@@ -168,10 +168,19 @@ class LibraryActions(_Base):
         ids = self._acting_ids(course)
         text = course.title if len(ids) == 1 else S.drag_courses.format(count=len(ids))
         self.sidebar.set_dragging(True)
+        self._dim_dragged(ids)
         try:
-            start_course_drag(self.course_view, ids, text)
+            start_course_drag(
+                self.course_view, ids, text,
+                lambda painter, rect: self.course_delegate.paint_cover(painter, rect, course, font_pt=8),
+            )
         finally:
+            self._dim_dragged([])
             self.sidebar.set_dragging(False)
+
+    def _dim_dragged(self, ids: list[int]) -> None:
+        self.course_delegate.set_dragged(ids)
+        self.course_view.viewport().update()
 
     def reorder_courses(self, ids: list[int], row: int) -> None:
         """手動排序：把課程放到目前畫面第 row 個位置之前（等於總數時是最後面）。"""

@@ -33,7 +33,7 @@ from courseshelf.library_stats import collect_stats
 from courseshelf.models import CourseInput, FolderScanResult, SortOrder, ThemeMode, ViewMode
 from courseshelf.settings_store import AppSettings, SettingsStore
 from courseshelf.ui import library_actions
-from courseshelf.ui.course_drag import course_mime
+from courseshelf.ui.course_drag import course_mime, drag_card
 from courseshelf.ui.course_form_dialog import CourseFormDialog
 from courseshelf.ui.filter_picker import ColorDialog
 from courseshelf.ui.main_window import MainWindow
@@ -395,11 +395,51 @@ def test_drag_courses_onto_folder_and_trash(qapp, win, add, db) -> None:
     assert _titles(win) == ["B"]
 
 
+@pytest.mark.parametrize("mode", [ViewMode.GRID, ViewMode.LIST])
+def test_holding_a_card_and_moving_starts_a_drag(qapp, win, add, monkeypatch, mode) -> None:
+    """用真正的滑鼠事件：Qt 的 setMovement 會關掉拖曳，只呼叫程式自己的函式測不出來。"""
+    a, b = add("A"), add("B")
+    win.refresh_all()
+    win.set_view_mode(mode)
+    qapp.processEvents()
+    view, sent = win.course_view, []
+
+    def fake_drag(_view, ids, _text, _cover) -> None:
+        sent.append((ids, set(win.course_delegate._dragged)))
+
+    monkeypatch.setattr(library_actions, "start_course_drag", fake_drag)
+
+    def hold_and_move(start: QPoint) -> None:
+        left, none = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+        QTest.mousePress(view.viewport(), left, none, start)
+        for step in (2, 12, 24, 36):
+            QTest.mouseMove(view.viewport(), start + QPoint(step, step))
+        QTest.mouseRelease(view.viewport(), left, none, start + QPoint(36, 36))
+
+    top, second = (view.visualRect(win.course_model.index(row, 0)) for row in (0, 1))
+    hold_and_move(top.center())
+    assert sent == [([b], {b})] and not win.course_delegate._dragged  # 拖曳時變淡，結束後恢復
+    assert view.viewport().acceptDrops()
+    # 按勾選框時手滑了一下，不可以拖走上一次按的那張
+    hold_and_move(win.course_delegate.checkbox_rect(second).center())
+    assert len(sent) == 1 and win.course_model.checked_ids == {a}
+
+
+def test_drag_card_shows_cover_and_grows_when_stacked(qapp, win) -> None:
+    covers = []
+    one = drag_card(win, "水彩", lambda _painter, rect: covers.append(rect))
+    many = drag_card(win, "水彩", lambda _painter, rect: covers.append(rect), stacked=True)
+    long = drag_card(win, "很長的課程名稱" * 20, lambda _painter, rect: covers.append(rect))
+    assert len(covers) == 3 and covers[0].width() > 40
+    assert many.width() > one.width() and many.height() > one.height()
+    assert long.deviceIndependentSize().width() < 280
+
+
 def test_dragging_a_checked_course_takes_all_checked(win, add, monkeypatch) -> None:
     ids = {t: add(t) for t in "ABC"}
     win.refresh_all()
     sent = []
-    monkeypatch.setattr(library_actions, "start_course_drag", lambda _view, moving, text: sent.append((moving, text)))
+    monkeypatch.setattr(library_actions, "start_course_drag", lambda _view, moving, text, _cover: sent.append((moving, text)))
     courses = {c.title: c for c in win.course_model.courses}
     win._start_course_drag(courses["A"])
     win.course_model.set_checked_ids([ids["A"], ids["B"]])
