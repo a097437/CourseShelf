@@ -98,7 +98,7 @@ class Strings:
     action_about: str = "關於課程收藏簿(&A)"
 
     # 主視窗上方工具列
-    search_placeholder: str = "搜尋課程名稱、繪師／講師、標籤、筆記或路徑（Ctrl+F）..."
+    search_placeholder: str = "搜尋課程名稱、繪師／講師、標籤、筆記、路徑或課程大綱（Ctrl+F）..."
     search_short_hint: str = "搜尋課程（Ctrl+F）"
     sort_recent: str = "最近加入"
     sort_instructor_az: str = "繪師／講師 A→Z"
@@ -458,6 +458,16 @@ class Strings:
     drawer_expiry_set: str = "來源連結到期日：{date}"
     drawer_btn_edit: str = "編輯"
     drawer_no_notes: str = "沒有筆記"
+    drawer_section_outline: str = "課程介紹與大綱"
+    drawer_outline_show: str = "展開"
+    drawer_outline_hide: str = "收合"
+    drawer_outline_show_name: str = "展開課程介紹與大綱"
+    drawer_outline_hide_name: str = "收合課程介紹與大綱"
+    drawer_outline_none: str = "還沒有快照。編輯課程時可以從網址擷取，或自己貼上。"
+    drawer_outline_copy: str = "複製純文字"
+    drawer_outline_description: str = "課程介紹"
+    drawer_outline_syllabus: str = "章節大綱"
+    drawer_outline_match: str = "大綱中符合「{keyword}」的內容："
     drawer_open_url_disabled_tip: str = "只能開啟 https:// 開頭的網址"
 
     integrity_unknown: str = "未確認"
@@ -500,6 +510,26 @@ class Strings:
     form_section_files: str = "雲端與檔案"
     form_section_purchase: str = "購買與狀態"
     form_section_notes: str = "筆記與封面"
+    form_section_outline: str = "課程介紹與大綱"
+    form_description_label: str = "課程介紹："
+    form_description_placeholder: str = "自動辨識時會一併擷取，也可以自己貼上..."
+    form_syllabus_label: str = "章節大綱："
+    form_syllabus_placeholder: str = "章節目錄或課表，每行一項..."
+    form_btn_fetch_outline: str = "重新從網址擷取"
+    form_btn_fetch_outline_busy: str = "擷取中..."
+    form_btn_fetch_outline_tip: str = "從課程網址重新讀取課程介紹與章節大綱"
+    outline_hint: str = "存成純文字，網頁下架後仍能查閱與搜尋。"
+    outline_captured_at: str = "擷取於 {date}"
+    outline_need_url: str = "請先填寫課程網址。"
+    outline_loading: str = "正在背景讀取課程介紹與大綱..."
+    outline_done: str = "已擷取，按「儲存」後才會保留。"
+    outline_done_no_syllabus: str = "只找到課程介紹，沒有找到章節大綱。可以自己貼上。"
+    outline_not_found: str = "沒有找到課程介紹或大綱（網頁可能已下架或需要登入）。原本的內容沒有變動。"
+    outline_same: str = "內容和網頁上的相同。"
+    outline_kept: str = "已保留原本的內容。"
+    outline_overwrite_title: str = "用網頁內容覆蓋嗎？"
+    outline_overwrite_msg: str = "網頁上的內容和目前的不同。覆蓋後，原本的課程介紹與大綱會被取代。"
+    outline_overwrite_action: str = "覆蓋"
     form_archive_url_label: str = "個人歸檔："
     form_archive_url_placeholder: str = "自己備份的位置，例如 Google 雲端連結或 rclone 路徑 gdrive:課程/…"
     form_expires_label: str = "連結到期："
@@ -731,6 +761,8 @@ class Strings:
     filter_integrity_all: str = "全部完整性"
     filter_channel_all: str = "全部購買管道"
     filter_channel_none: str = "（未填購買管道）"
+    filter_search_outlines: str = "也搜尋介紹與大綱"
+    filter_search_outlines_tip: str = "搜尋時一併比對課程介紹與章節大綱"
     settings_language_label: str = "語言／Language"
     settings_language_restart: str = "重新啟動 CourseShelf 後才會套用新語言。"
     settings_language_changed: str = "介面語言已改為 {language}，重新啟動 CourseShelf 後套用"
@@ -794,6 +826,85 @@ class Strings:
     drawer_delete_course: str = "刪除這門課程…"
     fmt_status_separator: str = " ｜ "
     fmt_name_separator: str = "｜"
+    action_health_check: str = "資料庫健檢與清理…"
+    health_title: str = "資料庫健檢與清理"
+    health_tabs_name: str = "檢查項目"
+    health_tab_folders: str = "資料夾"
+    health_tab_duplicates: str = "重複課程"
+    health_tab_images: str = "孤兒圖片"
+    health_btn_rerun: str = "重新檢查"
+    health_btn_stop: str = "停止"
+    health_btn_close: str = "關閉"
+    health_checking: str = "正在檢查…"
+    health_running: str = "正在讀取課程…"
+    health_stage_folders: str = "正在檢查資料夾：{done} / {total}"
+    health_stage_duplicates: str = "正在比對重複課程：{done} / {total}"
+    health_not_checked: str = "尚未完成檢查"
+    health_stopped: str = "按「重新檢查」開始。檢查不會更動任何資料。"
+    health_summary: str = "發現 {count} 個問題，可釋放 {size}"
+    health_all_good: str = "沒有發現問題"
+    health_checked_at: str = "檢查時間 {time}"
+    health_offline_note: str = "另有 {count} 門課的硬碟未連接，暫時無法驗證"
+    health_folder_hint: str = "課程綁定的資料夾不見、改名，或硬碟換了代號。硬碟未連接的只列出來，不算問題。"
+    health_folder_none: str = "綁定的資料夾都找得到"
+    health_col_course: str = "課程"
+    health_col_state: str = "狀況"
+    health_col_path: str = "資料夾"
+    health_state_missing: str = "已遺失或改名"
+    health_state_missing_tip: str = "硬碟接著，但找不到這個資料夾"
+    health_state_relocated: str = "硬碟換了代號"
+    health_state_relocated_tip: str = "同一顆硬碟換了代號，已找到資料夾的新位置"
+    health_state_offline: str = "外接硬碟未連接"
+    health_state_offline_tip: str = "外接硬碟或網路位置未連接，暫時無法驗證"
+    health_new_path: str = "{old} → {new}"
+    health_btn_rebind: str = "重新選擇資料夾…"
+    health_btn_use_new: str = "改用新位置"
+    health_btn_clear_path: str = "清除路徑"
+    health_btn_edit: str = "編輯課程"
+    health_pick_folder: str = "選擇這門課現在的資料夾"
+    health_clear_title: str = "清除資料夾路徑？"
+    health_clear_msg: str = "會清除 {count} 門課記錄的資料夾路徑。\n先前掃描的目錄樹會保留，硬碟裡的檔案也不會更動。"
+    health_clear_offline: str = "其中 {count} 門只是硬碟沒接上，資料夾可能還在。"
+    health_changed_title: str = "課程已經變更"
+    health_changed_msg: str = "這門課在檢查後被修改或刪除了，將重新檢查。"
+    health_dup_hint: str = "選一組來並排比較。不是同一門課的話，標記後就不會再列出。"
+    health_dup_none: str = "沒有疑似重複的課程"
+    health_col_count: str = "課程數"
+    health_col_reason: str = "原因"
+    health_group_size: str = "{count} 門"
+    health_reason_exact: str = "高度重複：網址或雲端連結相同"
+    health_reason_similar: str = "疑似撞課：名稱相似 {percent}%"
+    health_compare_name: str = "並排比較"
+    health_more_courses: str = "還有 {count} 門"
+    health_empty_value: str = "未填寫"
+    health_field_instructor: str = "繪師／講師"
+    health_field_status: str = "下載狀態"
+    health_field_cloud: str = "雲端連結"
+    health_field_url: str = "課程網址"
+    health_btn_ignore: str = "這些不是重複的課"
+    health_btn_restore: str = "重新列出已標記的（{count} 對）"
+    health_btn_delete: str = "刪除"
+    health_delete_msg: str = "確定要刪除「{title}」嗎？\n只會刪除收藏紀錄與封面圖片，硬碟和雲端上的課程檔案不會更動。此動作無法復原。"
+    health_image_hint: str = "沒有任何課程使用的封面與縮圖。剛建立的檔案和不是本程式產生的檔案只會列出，不會刪除。"
+    health_image_none: str = "沒有多餘的圖片"
+    health_col_file: str = "檔名"
+    health_col_kind: str = "類型"
+    health_col_size: str = "大小"
+    health_kind_cover: str = "封面"
+    health_kind_thumb: str = "縮圖"
+    health_file_removable: str = "可以清理"
+    health_file_recent: str = "剛建立，先保留"
+    health_file_unknown: str = "不是本程式產生的，保留"
+    health_btn_clean: str = "清理所有孤兒圖片"
+    health_image_total: str = "{count} 個檔案，共 {size}"
+    health_image_listed: str = "清單只列出前 {count} 個"
+    health_clean_title: str = "清理孤兒圖片"
+    health_clean_msg: str = "會永久刪除 {count} 個檔案，釋放 {size}。\n不會移到資源回收筒，此動作無法復原。"
+    health_clean_action: str = "永久刪除"
+    health_cleaning: str = "正在清理圖片…"
+    health_clean_done: str = "已刪除 {count} 個檔案，釋放 {size}。"
+    health_clean_failed: str = "有 {count} 個檔案正在使用中或無法刪除，已略過："
+    fmt_list_separator: str = "、"
     placeholder_course_label: str = "課程"
     err_import_mode: str = "不支援的匯入模式：{mode}"
     err_backup_not_zip: str = "選擇的檔案不是有效的 ZIP 備份壓縮檔。"
@@ -898,7 +1009,7 @@ ENGLISH: dict[str, str] = {
     "action_focus_search": "&Find courses",
     "action_check_update": "Check for &updates...",
     "action_about": "&About CourseShelf",
-    "search_placeholder": "Search titles, artists, tags, notes or paths (Ctrl+F)...",
+    "search_placeholder": "Search titles, artists, tags, notes, paths or syllabuses (Ctrl+F)...",
     "search_short_hint": "Search courses (Ctrl+F)",
     "sort_recent": "Recently added",
     "sort_instructor_az": "Artist A→Z",
@@ -1194,6 +1305,16 @@ ENGLISH: dict[str, str] = {
     "drawer_expiry_set": "Source link expires on {date}",
     "drawer_btn_edit": "Edit",
     "drawer_no_notes": "No notes",
+    "drawer_section_outline": "Description & syllabus",
+    "drawer_outline_show": "Show",
+    "drawer_outline_hide": "Hide",
+    "drawer_outline_show_name": "Show description and syllabus",
+    "drawer_outline_hide_name": "Hide description and syllabus",
+    "drawer_outline_none": "Nothing saved yet. Edit the course to read it from the page or paste it in.",
+    "drawer_outline_copy": "Copy as text",
+    "drawer_outline_description": "Description",
+    "drawer_outline_syllabus": "Syllabus",
+    "drawer_outline_match": "Matches for \"{keyword}\":",
     "drawer_open_url_disabled_tip": "Only https:// links can be opened",
     "integrity_unknown": "Not checked",
     "integrity_verified": "Complete, verified",
@@ -1229,6 +1350,26 @@ ENGLISH: dict[str, str] = {
     "form_section_files": "Cloud & files",
     "form_section_purchase": "Purchase & status",
     "form_section_notes": "Notes & cover",
+    "form_section_outline": "Description & syllabus",
+    "form_description_label": "Description:",
+    "form_description_placeholder": "Saved when the page is read. You can also paste it here...",
+    "form_syllabus_label": "Syllabus:",
+    "form_syllabus_placeholder": "Chapters or lessons, one per line...",
+    "form_btn_fetch_outline": "Read from page again",
+    "form_btn_fetch_outline_busy": "Reading...",
+    "form_btn_fetch_outline_tip": "Read the description and syllabus from the course page again",
+    "outline_hint": "Kept as plain text, so you can still read and search it after the page is gone.",
+    "outline_captured_at": "Captured {date}",
+    "outline_need_url": "Enter the course link first.",
+    "outline_loading": "Reading the description and syllabus in the background...",
+    "outline_done": "Captured. Click Save to keep it.",
+    "outline_done_no_syllabus": "Found a description but no syllabus. You can paste one in.",
+    "outline_not_found": "No description or syllabus found. The page may be gone or need a login. Nothing was changed.",
+    "outline_same": "This already matches the page.",
+    "outline_kept": "Your existing text was kept.",
+    "outline_overwrite_title": "Replace with the page's text?",
+    "outline_overwrite_msg": "The page's text is different. Replacing it overwrites the current description and syllabus.",
+    "outline_overwrite_action": "Replace",
     "form_archive_url_label": "My archive:",
     "form_archive_url_placeholder": "Where you keep your own copy, e.g. a Google Drive link or an rclone path like gdrive:Courses/…",
     "form_expires_label": "Link expires:",
@@ -1458,6 +1599,8 @@ ENGLISH: dict[str, str] = {
     "filter_integrity_all": "File integrity",
     "filter_channel_all": "All channels",
     "filter_channel_none": "(No channel)",
+    "filter_search_outlines": "Include syllabus text",
+    "filter_search_outlines_tip": "Also search course descriptions and syllabuses",
     "settings_language_label": "Language / 語言",
     "settings_language_restart": "The new language applies after you restart CourseShelf.",
     "settings_language_changed": "Language changed to {language}. Restart CourseShelf to apply it",
@@ -1520,6 +1663,85 @@ ENGLISH: dict[str, str] = {
     "drawer_delete_course": "Delete this course…",
     "fmt_status_separator": " | ",
     "fmt_name_separator": " | ",
+    "action_health_check": "Library health check…",
+    "health_title": "Library health check",
+    "health_tabs_name": "Check categories",
+    "health_tab_folders": "Folders",
+    "health_tab_duplicates": "Duplicates",
+    "health_tab_images": "Unused images",
+    "health_btn_rerun": "Check again",
+    "health_btn_stop": "Stop",
+    "health_btn_close": "Close",
+    "health_checking": "Checking…",
+    "health_running": "Reading courses…",
+    "health_stage_folders": "Checking folders: {done} / {total}",
+    "health_stage_duplicates": "Comparing courses: {done} / {total}",
+    "health_not_checked": "Not checked yet",
+    "health_stopped": "Click Check again to start. Checking doesn't change anything.",
+    "health_summary": "Problems found: {count}. Space to free: {size}",
+    "health_all_good": "No problems found",
+    "health_checked_at": "Checked at {time}",
+    "health_offline_note": "{count} more on drives that aren't connected, so they can't be checked",
+    "health_folder_hint": "Course folders that were moved, renamed or got a new drive letter. Drives that aren't connected are listed but not counted as problems.",
+    "health_folder_none": "All course folders were found",
+    "health_col_course": "Course",
+    "health_col_state": "Status",
+    "health_col_path": "Folder",
+    "health_state_missing": "Missing or renamed",
+    "health_state_missing_tip": "The drive is connected, but this folder isn't there",
+    "health_state_relocated": "Drive letter changed",
+    "health_state_relocated_tip": "The same drive has a new letter, and the folder was found there",
+    "health_state_offline": "Drive not connected",
+    "health_state_offline_tip": "The external drive or network location isn't connected, so it can't be checked now",
+    "health_new_path": "{old} → {new}",
+    "health_btn_rebind": "Choose folder…",
+    "health_btn_use_new": "Use new location",
+    "health_btn_clear_path": "Clear path",
+    "health_btn_edit": "Edit course",
+    "health_pick_folder": "Choose this course's current folder",
+    "health_clear_title": "Clear folder path?",
+    "health_clear_msg": "This clears the saved folder path of courses: {count}.\nScanned folder trees are kept, and files on your drives aren't touched.",
+    "health_clear_offline": "The drive isn't connected for {count} of them, so the folder may still exist.",
+    "health_changed_title": "Course has changed",
+    "health_changed_msg": "This course was edited or deleted after the check. Checking again.",
+    "health_dup_hint": "Select a group to compare side by side. If they aren't the same course, mark them and they won't be listed again.",
+    "health_dup_none": "No possible duplicates",
+    "health_col_count": "Courses",
+    "health_col_reason": "Reason",
+    "health_group_size": "{count}",
+    "health_reason_exact": "Same course or cloud link",
+    "health_reason_similar": "Similar name: {percent}%",
+    "health_compare_name": "Side-by-side comparison",
+    "health_more_courses": "{count} more",
+    "health_empty_value": "Not set",
+    "health_field_instructor": "Artist",
+    "health_field_status": "Status",
+    "health_field_cloud": "Cloud",
+    "health_field_url": "Link",
+    "health_btn_ignore": "Not duplicates",
+    "health_btn_restore": "Show marked pairs again ({count})",
+    "health_btn_delete": "Delete",
+    "health_delete_msg": "Delete \"{title}\"?\nOnly the record and its cover image are deleted. Course files on your drives and in the cloud aren't touched. This can't be undone.",
+    "health_image_hint": "Covers and thumbnails that no course uses. New files and files this app didn't create are listed but never deleted.",
+    "health_image_none": "No unused images",
+    "health_col_file": "File",
+    "health_col_kind": "Type",
+    "health_col_size": "Size",
+    "health_kind_cover": "Cover",
+    "health_kind_thumb": "Thumbnail",
+    "health_file_removable": "Can be deleted",
+    "health_file_recent": "New, kept for now",
+    "health_file_unknown": "Not created by this app, kept",
+    "health_btn_clean": "Delete all unused images",
+    "health_image_total": "Files: {count}, {size}",
+    "health_image_listed": "Only the first {count} are listed",
+    "health_clean_title": "Delete unused images",
+    "health_clean_msg": "This permanently deletes files: {count}, freeing {size}.\nThey don't go to the Recycle Bin, and this can't be undone.",
+    "health_clean_action": "Delete permanently",
+    "health_cleaning": "Deleting images…",
+    "health_clean_done": "Files deleted: {count}. Space freed: {size}.",
+    "health_clean_failed": "Files in use or that couldn't be deleted, skipped: {count}",
+    "fmt_list_separator": ", ",
     "placeholder_course_label": "Course",
     "err_import_mode": "Unsupported import mode: {mode}",
     "err_backup_not_zip": "That file isn't a valid ZIP backup.",

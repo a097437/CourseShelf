@@ -24,8 +24,10 @@
 | `courseshelf/i18n.py` | **所有介面文字**。`Strings` 的預設值是繁體中文，`ENGLISH` 字典是英文；`set_language()` 在啟動時切換 |
 | `courseshelf/db.py` | SQLite 存取與遷移（`MIGRATIONS` 清單） |
 | `courseshelf/models.py` | 資料類別與列舉（下載狀態、擁有狀態、字幕類型…） |
-| `courseshelf/backup.py` | `.zip` 備份匯出／匯入（格式 v3，需能讀 v1、v2） |
-| `courseshelf/dup_checker.py` | 買前批次查重 |
+| `courseshelf/backup.py` | `.zip` 備份匯出／匯入（格式 v4，需能讀 v1～v3） |
+| `courseshelf/dup_checker.py` | 買前批次查重，以及全庫兩兩比對名稱（`similar_pairs`） |
+| `courseshelf/health_check.py`、`ui/health_dialog.py` | 資料庫健檢：遺失的資料夾、重複課程、孤兒圖片。前者只做檢查與清理，不碰資料庫與介面 |
+| `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
 | `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
 | `courseshelf/rclone.py` | Rclone 上傳 |
 | `courseshelf/url_parser.py`、`web_fetcher.py`、`image_ocr.py` | 網址辨識、網頁擷取、Windows 離線 OCR |
@@ -94,7 +96,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 284 個測試，必須全部通過才能提交。
+- 目前共 381 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -115,6 +117,22 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-22 · Claude Code → Codex（v1.7.0：資料庫健檢與大綱快照）
+
+- **已完成**：
+  - 資料庫結構第 4 版（`course_web_snapshots`、`duplicate_ignores`）與備份格式 v4。
+  - `syllabus.py` 擷取課程介紹與大綱，任何失敗都只回傳空白，不影響標題、講師與封面。**改擷取規則後要拿真實的 Coloso 頁面重測**，新舊兩種版面的結構不同。
+  - 詳細面板、編輯視窗與搜尋都納入大綱。快照不在 `Course` 裡，要用 `db.get_course_snapshot` 另外讀取。
+  - 健檢視窗。名稱相似的門檻是 0.8（講師不同時 0.9），買前查重維持 0.6。
+  - 修正合併匯入時，同一份備份裡共用連結的課程只匯入第一門（v1.4.0 就有的問題）。
+- **注意事項**：
+  - 孤兒圖片只清理 32 位十六進位檔名的檔案，並在刪除前重新讀取資料庫的參照。放寬這兩個條件會刪到使用者的檔案。
+  - 健檢的背景工作用 daemon 執行緒，不用 `QThread`：網路磁碟沒有回應時無法取消，`QThread` 還沒跑完就結束程式，Qt 會直接中止。
+  - 刪除課程的封面一律經過 `MainWindow._discard_cover`，它會先確認沒有其他課程在用。
+- **發布**：使用者已同意推送、合併並發布。v1.6.0 沒有單獨發布，內容併入 v1.7.0；結果以 [v1.7.0 發布頁](https://github.com/a097437/CourseShelf/releases/tag/v1.7.0) 為準。
+- **尚未驗證**：真正的外接硬碟與網路磁碟離線（只用替代資料測過）、JSON-LD 與 `__NEXT_DATA__` 的大綱（只用自製頁面測過）。
+- **下一步**：沒有進行中的工作。可以考慮替舊課程批次補抓大綱，使用者還沒有要求。
 
 ### 2026-12-22 · Claude Code → Codex（下載封面與網頁截圖修正）
 
@@ -145,7 +163,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
   - 安裝檔升級時會先清掉舊的 `_internal`。
   - 應使用者要求，把自製圖示全部換成 FluentQt 內附的 Fluent UI System Icons。
 - **目前狀態**：分支 `feat/fluentqt-migration` 已推送並開 PR，尚未合併，也沒有發布。250 個測試通過（單一行程），三組健檢都是 0；主視窗另以 100%、125%、150%、200% 縮放截圖檢查。打包後的 v1.6.0 中英文都能啟動、編輯並正常結束。用 v1.5.1 程式碼產生的課程、設定與視窗大小，新版開啟後完全沿用；把新版直接蓋在 v1.5.1 的檔案上也能啟動。
-- **已知問題（v1.4.0 就有，與本次改版無關）**：備份用「合併」匯入時，同一份備份裡共用雲端連結或額外資源連結的課程，只會匯入第一門，其餘被當成重複略過；「全部取代」不受影響。位置在 `backup.py` 的 `import_backup_zip`：每匯入一門就把連結加進比對清單。
+- **已知問題（v1.4.0 就有，已在 v1.7.0 修正）**：備份用「合併」匯入時，同一份備份裡共用雲端連結或額外資源連結的課程，只會匯入第一門，其餘被當成重複略過；「全部取代」不受影響。位置在 `backup.py` 的 `import_backup_zip`：每匯入一門就把連結加進比對清單。
 - **尚未驗證**：真正的安裝檔升級、rclone 上傳、跨螢幕縮放與螢幕閱讀器也還沒實測。
 - **安裝檔編譯**：已在分支手動執行 [Windows 工作流程](https://github.com/a097437/CourseShelf/actions/runs/50953052803)，測試、打包與 Inno Setup 編譯都成功。
 - **下一步**：詢問使用者是否合併 PR #7。推送 `v1.6.0` 標籤（正式發布）前要另外詢問。

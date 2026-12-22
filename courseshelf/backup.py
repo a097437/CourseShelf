@@ -5,11 +5,13 @@
 - v2：價格、雲端連結／提取碼／解壓密碼、下載與觀看狀態、本機資料夾、字幕與素材
 - v3：個人歸檔連結、多組資源、來源到期日、願望清單、購買管道與日期、檔案完整性、
       硬碟標籤與磁碟區資訊、資料夾掃描結果與離線目錄樹快照
+- v4：課程介紹與大綱快照、確認非重複的課程配對
 舊版備份缺少的欄位一律使用預設值，可正常合併或還原。
 """
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import datetime
 import json
 from pathlib import Path
@@ -23,6 +25,7 @@ from courseshelf.image_store import ImageStore, UnsupportedImageError
 from courseshelf.models import (
     CourseInput,
     CourseResource,
+    CourseSnapshot,
     CurrencyCode,
     DownloadStatus,
     FolderScanResult,
@@ -42,7 +45,7 @@ from courseshelf.models import (
 from courseshelf.url_parser import normalize_cloud_url_for_compare, normalize_url_for_compare
 
 BACKUP_FORMAT_ID = "courseshelf-backup"
-BACKUP_FORMAT_VERSION = 3
+BACKUP_FORMAT_VERSION = 4
 
 
 class BackupError(ValueError):
@@ -117,8 +120,18 @@ def export_backup_zip(
                     for r in course.resources
                 ],
                 "folder_scan": _serialize_folder_scan(db, course),
+                # ---- v4 ----
+                "snapshot": _serialize_snapshot(db, course.id),
             }
         )
+
+    # 匯入後課程編號會變，所以配對記的是在 courses 清單裡的位置
+    position = {course.id: i for i, course in enumerate(all_courses)}
+    ignored_pairs = sorted(
+        [position[a], position[b]]
+        for a, b in db.list_ignored_duplicates()
+        if a in position and b in position
+    )
 
     payload = {
         "format": BACKUP_FORMAT_ID,
@@ -126,6 +139,7 @@ def export_backup_zip(
         "app_version": __version__,
         "exported_at": utc_now_iso(),
         "courses": serialized_courses,
+        "ignored_duplicates": ignored_pairs,
     }
     json_bytes = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
 
@@ -160,6 +174,30 @@ def _serialize_folder_scan(db: CourseDatabase, course) -> dict[str, object] | No
         "scanned_at": course.folder_scanned_at,
         "tree_text": db.get_folder_snapshot(course.id),
     }
+
+
+def _serialize_snapshot(db: CourseDatabase, course_id: int) -> dict[str, str] | None:
+    snapshot = db.get_course_snapshot(course_id)
+    return None if snapshot.is_empty else asdict(snapshot)
+
+
+def _parse_snapshot(raw: object) -> CourseSnapshot | None:
+    if not isinstance(raw, dict):
+        return None
+    snapshot = CourseSnapshot(
+        **{name: str(raw.get(name) or "").strip() for name in ("description", "syllabus", "source_url", "captured_at")}
+    )
+    return None if snapshot.is_empty else snapshot
+
+
+def _parse_ignored_pairs(raw: object) -> list[tuple[int, int]]:
+    if not isinstance(raw, list):
+        return []
+    return [
+        (pair[0], pair[1])
+        for pair in raw
+        if isinstance(pair, list) and len(pair) == 2 and all(type(i) is int for i in pair)
+    ]
 
 
 def _parse_resources(raw: object) -> list[CourseResource]:
@@ -318,8 +356,10 @@ def import_backup_zip(
                         "local_relative_path": str(entry.get("local_relative_path", "") or "").strip(),
                         "resources": _parse_resources(entry.get("resources")),
                         "folder_scan": _parse_folder_scan(entry.get("folder_scan")),
+                        "snapshot": _parse_snapshot(entry.get("snapshot")),
                     }
                 )
+            ignored_pairs = _parse_ignored_pairs(payload.get("ignored_duplicates"))
     except BackupError:
         raise
     except (json.JSONDecodeError, UnicodeDecodeError, zipfile.BadZipFile, OSError) as exc:
@@ -347,8 +387,9 @@ def import_backup_zip(
 
     imported_count = 0
     skipped_count = 0
+    imported_ids: dict[int, int] = {}  # 在備份清單裡的位置 → 匯入後的課程編號
 
-    for item in parsed_items:
+    for position, item in enumerate(parsed_items):
         url_str = str(item["url"])
         cloud_url_str = str(item["cloud_url"])
         resources: list[CourseResource] = item["resources"]  # type: ignore[assignment]
@@ -362,15 +403,13 @@ def import_backup_zip(
             if n
         }
 
+        # 只和匯入前就有的課程比對；同一份備份裡的課程可能本來就共用連結（例如整包課程）
         if mode == "merge":
             is_dup_url = bool(norm_url and norm_url in existing_norm_urls)
             is_dup_cloud = bool(norm_clouds & existing_norm_cloud_urls)
             if is_dup_url or is_dup_cloud:
                 skipped_count += 1
                 continue
-            if norm_url:
-                existing_norm_urls.add(norm_url)
-            existing_norm_cloud_urls.update(norm_clouds)
 
         stored_img_name = ""
         orig_img_name = str(item["image_filename"])
@@ -412,6 +451,7 @@ def import_backup_zip(
                 local_volume_label=str(item["local_volume_label"]),
                 local_relative_path=str(item["local_relative_path"]),
                 resources=resources,
+                snapshot=item["snapshot"],  # type: ignore[arg-type]
             ),
             created_at=item["created_at"],  # type: ignore[arg-type]
             updated_at=item["updated_at"],  # type: ignore[arg-type]
@@ -419,7 +459,12 @@ def import_backup_zip(
         folder_scan = item["folder_scan"]
         if isinstance(folder_scan, FolderScanResult):
             db.save_folder_scan(created.id, folder_scan)
+        imported_ids[position] = created.id
         imported_count += 1
+
+    for a, b in ignored_pairs:
+        if a in imported_ids and b in imported_ids:
+            db.ignore_duplicates((imported_ids[a], imported_ids[b]))
 
     return ImportResult(
         mode=mode,

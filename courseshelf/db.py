@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+from itertools import combinations
 from pathlib import Path
 import sqlite3
 from typing import Callable, Iterable
@@ -19,6 +20,7 @@ from courseshelf.models import (
     Course,
     CourseInput,
     CourseResource,
+    CourseSnapshot,
     DownloadStatus,
     FolderScanResult,
     IntegrityStatus,
@@ -264,10 +266,80 @@ def _migration_003_workflow(conn: sqlite3.Connection) -> None:
     ensure_snapshot_fts(conn)
 
 
+def ensure_outline_fts(conn: sqlite3.Connection) -> bool:
+    """建立課程介紹與大綱的 FTS5 trigram 全文索引；SQLite 不支援時回傳 False，搜尋改用一般 LIKE。"""
+    try:
+        conn.execute(
+            """
+            CREATE VIRTUAL TABLE IF NOT EXISTS course_web_snapshot_fts USING fts5(
+                description,
+                syllabus,
+                content='course_web_snapshots',
+                content_rowid='course_id',
+                tokenize='trigram'
+            )
+            """
+        )
+    except sqlite3.OperationalError:
+        return False
+    add_new = (
+        "INSERT INTO course_web_snapshot_fts(rowid, description, syllabus) "
+        "VALUES (new.course_id, new.description, new.syllabus);"
+    )
+    drop_old = (
+        "INSERT INTO course_web_snapshot_fts(course_web_snapshot_fts, rowid, description, syllabus) "
+        "VALUES ('delete', old.course_id, old.description, old.syllabus);"
+    )
+    for name, event, body in (
+        ("course_web_snapshots_ai", "INSERT", add_new),
+        ("course_web_snapshots_ad", "DELETE", drop_old),
+        ("course_web_snapshots_au", "UPDATE", f"{drop_old} {add_new}"),
+    ):
+        conn.execute(
+            f"CREATE TRIGGER IF NOT EXISTS {name} AFTER {event} ON course_web_snapshots BEGIN {body} END"
+        )
+    conn.execute("INSERT INTO course_web_snapshot_fts(course_web_snapshot_fts) VALUES ('rebuild')")
+    return True
+
+
+def _migration_004_outlines_and_ignores(conn: sqlite3.Connection) -> None:
+    """v4：課程介紹與大綱快照、確認非重複的課程配對。只新增資料表，可安全重複執行。"""
+    # 長文字放在獨立資料表，載入課程清單時才不必一起讀出來
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS course_web_snapshots (
+            course_id INTEGER PRIMARY KEY,
+            description TEXT NOT NULL DEFAULT '',
+            syllabus TEXT NOT NULL DEFAULT '',
+            source_url TEXT NOT NULL DEFAULT '',
+            captured_at TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
+        )
+        """
+    )
+    # 編號小的固定放前面，同一對課程只會有一筆
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS duplicate_ignores (
+            course_id_a INTEGER NOT NULL,
+            course_id_b INTEGER NOT NULL,
+            created_at TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (course_id_a, course_id_b),
+            CHECK (course_id_a < course_id_b),
+            FOREIGN KEY (course_id_a) REFERENCES courses(id) ON DELETE CASCADE,
+            FOREIGN KEY (course_id_b) REFERENCES courses(id) ON DELETE CASCADE
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_duplicate_ignores_b ON duplicate_ignores(course_id_b)")
+    ensure_outline_fts(conn)
+
+
 MIGRATIONS: list[tuple[int, str, MigrationFunc]] = [
     (1, "Initial schema with courses, tags, and course_tags", _migration_001_initial),
     (2, "Add price, cloud download, local folder, and watch/attribute fields", _migration_002_buyer_fields),
     (3, "Workflow: resources, pipeline, expiry, wishlist, integrity, media and folder snapshots", _migration_003_workflow),
+    (4, "Course outline snapshots and confirmed non-duplicate pairs", _migration_004_outlines_and_ignores),
 ]
 
 PRE_MIGRATION_BACKUP_GLOB = "pre-migration-*.sqlite"
@@ -332,6 +404,7 @@ class CourseDatabase:
             self.pre_migration_backup_path = self._backup_before_migration(Path(pre_migration_backup_dir))
         self.apply_migrations()
         self._has_snapshot_fts = self._table_exists("folder_snapshot_fts")
+        self._has_outline_fts = self._table_exists("course_web_snapshot_fts")
 
     def _table_exists(self, name: str) -> bool:
         row = self._conn.execute(
@@ -522,6 +595,8 @@ class CourseDatabase:
             self._set_course_tags(course_id, tags)
             if data.resources:
                 self._set_course_resources(course_id, data.resources)
+            if data.snapshot is not None:
+                self._set_course_snapshot(course_id, data.snapshot)
 
         course = self.get_course(course_id)
         assert course is not None
@@ -558,6 +633,8 @@ class CourseDatabase:
             self._set_course_tags(course_id, tags)
             if data.resources is not None:
                 self._set_course_resources(course_id, data.resources)
+            if data.snapshot is not None:
+                self._set_course_snapshot(course_id, data.snapshot)
             if folder_changed:
                 self._clear_folder_scan(course_id)
             self._prune_unused_tags()
@@ -743,6 +820,56 @@ class CourseDatabase:
         ).fetchone()
         return str(row["tree_text"]) if row else ""
 
+    def get_course_snapshot(self, course_id: int) -> CourseSnapshot:
+        """課程介紹與大綱快照；沒有快照時回傳空白內容。"""
+        row = self._conn.execute(
+            "SELECT description, syllabus, source_url, captured_at FROM course_web_snapshots WHERE course_id = ?",
+            (course_id,),
+        ).fetchone()
+        return CourseSnapshot(*(str(v) for v in row)) if row else CourseSnapshot()
+
+    def _set_course_snapshot(self, course_id: int, snapshot: CourseSnapshot) -> None:
+        if snapshot.is_empty:
+            self._conn.execute("DELETE FROM course_web_snapshots WHERE course_id = ?", (course_id,))
+            return
+        self._conn.execute(
+            """
+            INSERT INTO course_web_snapshots (course_id, description, syllabus, source_url, captured_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(course_id) DO UPDATE SET
+                description = excluded.description,
+                syllabus = excluded.syllabus,
+                source_url = excluded.source_url,
+                captured_at = excluded.captured_at
+            """,
+            (
+                course_id,
+                snapshot.description.strip(),
+                snapshot.syllabus.strip(),
+                snapshot.source_url.strip(),
+                snapshot.captured_at.strip() or utc_now_iso(),
+            ),
+        )
+
+    def ignore_duplicates(self, course_ids: Iterable[int]) -> None:
+        """把這幾門課兩兩標記為「確認非重複」，之後健檢不再列出。"""
+        now = utc_now_iso()
+        pairs = [(a, b, now) for a, b in combinations(sorted(set(course_ids)), 2)]
+        with self._conn:
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO duplicate_ignores (course_id_a, course_id_b, created_at) VALUES (?, ?, ?)",
+                pairs,
+            )
+
+    def list_ignored_duplicates(self) -> set[tuple[int, int]]:
+        """已確認非重複的課程配對，編號小的在前。"""
+        rows = self._conn.execute("SELECT course_id_a, course_id_b FROM duplicate_ignores").fetchall()
+        return {(int(r[0]), int(r[1])) for r in rows}
+
+    def clear_ignored_duplicates(self) -> None:
+        with self._conn:
+            self._conn.execute("DELETE FROM duplicate_ignores")
+
     def _clear_folder_scan(self, course_id: int) -> None:
         self._conn.execute(
             """
@@ -763,6 +890,13 @@ class CourseDatabase:
             self._conn.execute("DELETE FROM courses WHERE id = ?", (course_id,))
             self._prune_unused_tags()
         return existing
+
+    def is_image_used(self, image_filename: str) -> bool:
+        """還有沒有課程使用這張封面。"""
+        row = self._conn.execute(
+            "SELECT 1 FROM courses WHERE image_filename = ? COLLATE NOCASE LIMIT 1", (image_filename.strip(),)
+        ).fetchone()
+        return row is not None
 
     def clear_all_courses(self) -> None:
         with self._conn:
@@ -853,6 +987,7 @@ class CourseDatabase:
         integrity_status: str | None = None,
         purchase_channel: str | None = None,
         search_snapshots: bool = True,
+        search_outlines: bool = True,
         pin_expiring: bool = False,
         today: date | None = None,
     ) -> list[Course]:
@@ -863,6 +998,7 @@ class CourseDatabase:
         - media_label：只顯示歸檔在指定硬碟標籤的課程。
         - purchase_channel：只顯示指定購買管道；空字串代表「未填購買管道」，None 代表不篩選。
         - search_snapshots：搜尋時一併比對離線目錄樹快照（外接硬碟沒接上也搜得到）。
+        - search_outlines：搜尋時一併比對課程介紹與大綱快照。
         - pin_expiring：把來源連結快到期／已過期且尚未下載完成的課程排在最前面。
         """
         where_clauses: list[str] = []
@@ -907,6 +1043,16 @@ class CourseDatabase:
                         "WHERE tree_text LIKE ? ESCAPE '\\')"
                     )
                 params.append(like_pattern)
+            if search_outlines:
+                source = (
+                    "SELECT rowid FROM course_web_snapshot_fts"
+                    if self._has_outline_fts
+                    else "SELECT course_id FROM course_web_snapshots"
+                )
+                parts.append(
+                    f"c.id IN ({source} WHERE description LIKE ? ESCAPE '\\' OR syllabus LIKE ? ESCAPE '\\')"
+                )
+                params.extend([like_pattern] * 2)
             where_clauses.append("(" + " OR ".join(parts) + ")")
 
         view = (quick_view or QUICK_VIEW_ALL).strip()

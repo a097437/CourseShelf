@@ -127,12 +127,14 @@ from courseshelf.ui.fluent import (
     Role,
     Surface,
     button,
+    check,
     label,
     menu,
     menu_button,
     submenu,
     tint_icons,
 )
+from courseshelf.ui.health_dialog import HealthDialog
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.image_drop import extract_clipboard_image_bytes
 from courseshelf.ui.sidebar import QUICK_VIEW_ITEMS, SidebarPanel
@@ -376,6 +378,7 @@ class MainWindow(Window):
         self.upload_manager.idle.connect(self._on_upload_idle)
         self._upload_log_dialog: UploadLogDialog | None = None
         self._batch_check_dialog: BatchCheckDialog | None = None
+        self._health_dialog: HealthDialog | None = None
         self._latest_update_result: UpdateCheckResult | None = None
         self._expiring_dismissed = False
         self._settings: AppSettings = self.settings_store.load()
@@ -558,6 +561,9 @@ class MainWindow(Window):
         self.act_batch_check.setShortcut(QKeySequence("Ctrl+Shift+D"))
         self.act_batch_check.triggered.connect(lambda: self.action_batch_check())
         tools_menu.addAction(self.act_batch_check)
+        self.act_health_check = QAction(S.action_health_check, self)
+        self.act_health_check.triggered.connect(lambda: self.action_health_check())
+        tools_menu.addAction(self.act_health_check)
         tools_menu.addSeparator()
         self.act_scan_all_folders = QAction(S.action_scan_all_folders, self)
         self.act_scan_all_folders.triggered.connect(self.action_scan_all_folders)
@@ -629,6 +635,7 @@ class MainWindow(Window):
         self.splitter.addWidget(self.shelf)
 
         self.drawer = DetailDrawer(self.image_store, self.theme_manager.colors, self.splitter)
+        self.drawer.load_snapshot = self.db.get_course_snapshot
         self.drawer.edit_requested.connect(self._on_drawer_edit)
         self.drawer.folder_action_requested.connect(self._on_folder_action)
         self.drawer.delete_requested.connect(self._on_drawer_delete)
@@ -915,6 +922,14 @@ class MainWindow(Window):
         self.channel_filter_combo = combo(S.filter_channel_name, S.filter_channel_all, None, ())
         self.channel_filter_combo.setVisible(False)
 
+        # 只有搜尋時才用得到，平常不佔位置
+        self.chk_search_outlines = check(
+            S.filter_search_outlines, bar, self._settings.search_outlines, S.filter_search_outlines_tip
+        )
+        self.chk_search_outlines.setVisible(False)
+        self.chk_search_outlines.toggled.connect(self._on_search_outlines_toggled)
+        bar.flow.addWidget(self.chk_search_outlines)
+
         self.btn_reset_quick_filters = button(
             S.sidebar_clear_tags, bar, icon="close", style=ButtonStyle.Subtle, on_click=self.clear_all_filters
         )
@@ -1110,8 +1125,13 @@ class MainWindow(Window):
         )
 
         today = self._today()
+        search_text = self.search_edit.text()
+        search_outlines = self.chk_search_outlines.isChecked()
+        self.chk_search_outlines.setVisible(bool(search_text.strip()))
+        self.drawer.search_text = search_text if search_outlines else ""
         courses = self.db.list_courses(
-            search=self.search_edit.text(),
+            search=search_text,
+            search_outlines=search_outlines,
             selected_tags=selected_tags,
             sort_order=self.get_current_sort_order(),
             download_status=None if dl_filter == "all" else dl_filter,
@@ -1491,14 +1511,20 @@ class MainWindow(Window):
     def _perform_delete_course(self, course: Course) -> None:
         def _do_delete() -> None:
             deleted = self.db.delete_course(course.id)
-            if deleted is not None and deleted.image_filename:
-                self.image_store.delete_image(deleted.image_filename)
-                self.thumb_loader.invalidate(deleted.image_filename)
-                self.drawer.invalidate_cover(deleted.image_filename)
+            if deleted is not None:
+                self._discard_cover(deleted.image_filename)
             self.refresh_all()
             self.statusBar().showMessage(S.status_deleted.format(title=course.title), 4000)
 
         run_safely(self, self.paths.log_path, _do_delete)
+
+    def _discard_cover(self, image_filename: str) -> None:
+        """刪除課程後清掉封面；還有其他課程使用同一張時保留。"""
+        if not image_filename or self.db.is_image_used(image_filename):
+            return
+        self.image_store.delete_image(image_filename)
+        self.thumb_loader.invalidate(image_filename)
+        self.drawer.invalidate_cover(image_filename)
 
     def action_quick_paste(self) -> Course | None:
         """主視窗按 Ctrl+V 時：剪貼簿是圖片就開新增對話框並帶入圖片；是網址就帶入網址。"""
@@ -1987,6 +2013,31 @@ class MainWindow(Window):
         dlg.activateWindow()
         return dlg
 
+    def action_health_check(self) -> HealthDialog:
+        """開啟（或叫回）健檢視窗並立即檢查。"""
+        if self._health_dialog is None:
+            dlg = HealthDialog(
+                self.db,
+                self.image_store,
+                self,
+                edit_course=self.edit_course,
+                delete_course=self._perform_delete_course,
+            )
+            dlg.courses_changed.connect(self.refresh_all)
+            dlg.folder_bound.connect(self._on_health_folder_bound)
+            self._health_dialog = dlg
+        dlg = self._health_dialog
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+        dlg.start_check()
+        return dlg
+
+    def _on_health_folder_bound(self, course_id: int) -> None:
+        course = self.db.get_course(course_id)
+        if course is not None:
+            self.start_folder_scan([course], quiet=True)
+
     def reveal_course(self, course_id: int) -> None:
         """在主視窗選取指定課程；被篩選條件藏起來時先清除篩選。"""
         if self.db.get_course(course_id) is None:
@@ -2135,10 +2186,7 @@ class MainWindow(Window):
                 if deleted is None:
                     continue
                 deleted_count += 1
-                if deleted.image_filename:
-                    self.image_store.delete_image(deleted.image_filename)
-                    self.thumb_loader.invalidate(deleted.image_filename)
-                    self.drawer.invalidate_cover(deleted.image_filename)
+                self._discard_cover(deleted.image_filename)
             self.course_model.clear_checked()
             self.refresh_all()
             self.statusBar().showMessage(S.status_batch_deleted.format(count=deleted_count), 4000)
@@ -2370,6 +2418,10 @@ class MainWindow(Window):
 
     def _on_search_text_changed(self, _text: str) -> None:
         self._search_timer.start()
+
+    def _on_search_outlines_toggled(self, checked: bool) -> None:
+        self._settings.search_outlines = checked
+        self.flush_search()
 
     def _on_sort_changed(self) -> None:
         self._settings.sort_order = self.get_current_sort_order().value
@@ -2685,6 +2737,8 @@ class MainWindow(Window):
             self.upload_manager.kill_now()
         if self._batch_check_dialog is not None:
             self._batch_check_dialog.close()
+        if self._health_dialog is not None:
+            self._health_dialog.close()
         if self._scan_worker is not None and self._scan_worker.isRunning():
             self._scan_worker.cancel()
             self._scan_worker.wait(3000)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from enum import Enum
 import re
 
@@ -269,6 +269,18 @@ def format_price(amount: float | None, currency: str = CurrencyCode.TWD.value) -
     return f"{prefix} {rounded:,.2f}".rstrip("0").rstrip(".")
 
 
+def format_iso_to_local(iso_str: str) -> str:
+    if not iso_str:
+        return "-"
+    try:
+        dt = datetime.fromisoformat(iso_str)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone()
+        return dt.strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return iso_str
+
+
 def format_size_bytes(size: int | None) -> str:
     """把位元組數轉成好讀的大小（1024 進位），例如 13314398617 → 「12.4 GB」。"""
     if size is None or size < 0:
@@ -296,6 +308,20 @@ class CourseResource:
     passcode: str = ""
     archive_password: str = ""
     id: int | None = None
+
+
+@dataclass(frozen=True)
+class CourseSnapshot:
+    """課程介紹與章節大綱的純文字快照；網頁下架後仍能查閱與搜尋。"""
+
+    description: str = ""
+    syllabus: str = ""
+    source_url: str = ""
+    captured_at: str = ""  # 從網頁擷取的時間；手動貼上的內容則是儲存時間
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.description.strip() and not self.syllabus.strip()
 
 
 @dataclass
@@ -334,6 +360,7 @@ class CourseInput:
     local_volume_label: str | None = None
     local_relative_path: str | None = None
     resources: list[CourseResource] | None = None
+    snapshot: CourseSnapshot | None = None  # None = 保留原有快照；空白快照 = 清除
 
 
 @dataclass
@@ -460,6 +487,8 @@ class WebPageMetadata:
     subtitle_type: str = ""
     has_assets: bool | None = None
     error_message: str = ""
+    description: str = ""  # 課程介紹純文字
+    syllabus: str = ""  # 章節大綱純文字
 
 
 @dataclass(frozen=True)
