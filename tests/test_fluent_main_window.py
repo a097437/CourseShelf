@@ -4,7 +4,7 @@ from datetime import date
 import re
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QAccessible
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QAbstractButton, QWidget
@@ -17,6 +17,8 @@ from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.sidebar import QUICK_VIEW_EXPIRING, SidebarPanel
 from courseshelf.ui.steps import STEP_COUNT, step_names, step_state
 from courseshelf.ui.theme import ThemeManager, Tone
+from courseshelf.ui.title_bar import CIRCLE, EDGE, PITCH
+from courseshelf.ui.window_corners import RADIUS
 
 
 @pytest.fixture
@@ -198,6 +200,51 @@ def test_title_bar_buttons_fit_and_collapse_in_order(qapp, make_window, language
             assert b.toolTip() and b.accessibleName() == b.toolTip()
     finally:
         set_language(original)
+
+
+def _title_circles(win) -> list[QRectF]:
+    """頂部每個圓形按鈕在視窗裡的範圍，由左到右。"""
+    look = win.caption_buttons
+    centers = [b.mapTo(win, QPointF(b.width() / 2, b.height() / 2)) for b in win.title_buttons if b.isVisible()]
+    centers += [b.mapTo(win, look.center(b)) for b in look.buttons]
+    return [QRectF(c.x() - CIRCLE / 2, c.y() - CIRCLE / 2, CIRCLE, CIRCLE) for c in centers]
+
+
+@pytest.mark.parametrize("width", [760, 1000, 1440])
+def test_title_bar_circles_keep_their_distance(qapp, make_window, width):
+    win = make_window(width)
+    circles = _title_circles(win)
+    last = circles[-1]
+    assert last.top() == EDGE and win.width() - last.right() == EDGE
+    assert win.contentWidget().mapTo(win, QPoint(0, 0)).y() - last.bottom() == EDGE
+    # 圓心和視窗大圓角的圓心重疊，離弧線才會到處一樣遠
+    assert last.center() == QPointF(win.width() - RADIUS, RADIUS)
+    if width == 1440:
+        assert win.drawer.mapTo(win, win.drawer.rect().topRight()).x() + 1 == last.right()
+    gaps = [b.left() - a.right() for a, b in zip(circles, circles[1:])]
+    assert set(gaps[:-3] + gaps[-2:]) == {PITCH - CIRCLE}
+    assert gaps[-3] > 2 * (PITCH - CIRCLE)  # 中間是分隔線
+    for btn in win.caption_buttons.buttons:  # 圓形沒有被按鈕的邊緣切掉
+        assert CIRCLE / 2 <= win.caption_buttons.center(btn).x() <= btn.width() - CIRCLE / 2
+
+
+def test_maximized_window_closes_from_the_screen_corner(qapp, make_window):
+    win = make_window(1000)
+    normal = _title_circles(win)
+    win.showMaximized()
+    _settle(qapp)
+    close = win.caption_buttons.buttons[-1]
+    corner = close.mapTo(win, close.rect().topRight())
+    assert (corner.x(), corner.y()) == (win.width() - 1, 0)
+    circles = _title_circles(win)
+    assert circles[-1].top() == EDGE and win.width() - circles[-1].right() >= EDGE - 2
+    assert all(b.left() - a.right() >= PITCH - CIRCLE for a, b in zip(circles, circles[1:]))
+    for btn in win.caption_buttons.buttons:
+        assert win.caption_buttons.center(btn).x() >= CIRCLE / 2
+    win.showNormal()
+    win.resize(1000, win.height())
+    _settle(qapp)
+    assert _title_circles(win) == normal
 
 
 def test_title_bar_buttons_run_their_actions(qapp, make_window, monkeypatch):

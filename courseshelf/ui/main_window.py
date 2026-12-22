@@ -159,7 +159,7 @@ from courseshelf.ui.library_actions import LibraryActions
 from courseshelf.ui.sidebar import SidebarPanel
 from courseshelf.ui.theme import ThemeColors, ThemeManager, set_caption_color, set_window_lit
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
-from courseshelf.ui.title_bar import RoundButton, RoundCaptionButtons, TitleBarContent, TitleBarUnderlay
+from courseshelf.ui.title_bar import CIRCLE, EDGE, RoundButton, RoundCaptionButtons, TitleBarContent, TitleBarUnderlay
 from courseshelf.ui.window_corners import RoundCorners
 from courseshelf.updater import (
     GITHUB_RELEASES_PAGE_URL,
@@ -227,8 +227,8 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
     _glass_tint: QColor | None = None  # 玻璃材質時，疊在整個視窗底層的半透明主題色
     MIN_WINDOW_WIDTH = 760
     SUBTLE_PADDING = 11  # 沒有外框的按鈕，文字前的留白；扣掉後文字才會和標題對齊
-    TITLE_BAR_HEIGHT = 48
-    GAP = 12
+    GAP = 12  # 導覽、課程與詳細面板之間；最外圍用 EDGE，面板才會和頂部的按鈕對齊
+    TITLE_BAR_HEIGHT = CIRCLE + 2 * EDGE
 
     def __init__(
         self,
@@ -552,7 +552,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
 
         root = QWidget(self)
         root_layout = QVBoxLayout(root)
-        root_layout.setContentsMargins(0, 0, self.GAP, self.GAP)
+        root_layout.setContentsMargins(0, 0, EDGE, EDGE)
         root_layout.setSpacing(0)
 
         # 左側導覽 ＋ 課程內容 ＋ 右側詳細面板
@@ -1360,7 +1360,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         left = SidebarPanel.COMPACT_WIDTH if self.sidebar.is_compact() else self._sidebar_width
         right = max(self.MIN_DRAWER_WIDTH, self._drawer_width) if self._docked and not self.drawer.isHidden() else 0
         gaps = self.GAP * (2 if right else 1)
-        middle = max(self.shelf.minimumWidth(), self.width() - self.GAP - left - right - gaps)
+        middle = max(self.shelf.minimumWidth(), self.width() - EDGE - left - right - gaps)
         self.splitter.setSizes([left, middle, right][: self.splitter.count()])
 
     def _apply_breakpoints(self) -> None:
@@ -1393,7 +1393,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
 
         側欄一律以展開計算：收合是為了讓看板變寬，不可以因此把詳細面板固定進來。
         """
-        return self._sidebar_width + BoardView.full_width() + self.SHELF_PADDING + self._drawer_width + 3 * self.GAP
+        return self._sidebar_width + BoardView.full_width() + self.SHELF_PADDING + self._drawer_width + 2 * self.GAP + EDGE
 
     def set_sidebar_collapsed(self, collapsed: bool) -> None:
         self._remember_pane_widths()
@@ -2605,6 +2605,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
                 self.drive.refresh(force=False)  # 在網頁上改過的資料夾，切回來就會更新
         elif event.type() == QEvent.Type.WindowStateChange:
             self.corners.sync()
+            self.caption_buttons.sync()
 
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)
