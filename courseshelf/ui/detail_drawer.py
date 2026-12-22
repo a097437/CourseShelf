@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from courseshelf.hanzi import fold
 from courseshelf.i18n import S
 from courseshelf.image_store import ImageStore, get_placeholder_info
 from courseshelf.models import (
@@ -658,7 +659,7 @@ class DetailDrawer(Surface):
 
         text = "\n\n".join(part for part in (snapshot.description, snapshot.syllabus) if part)
         keyword = self.search_text.strip()
-        matches = [line.strip() for line in text.splitlines() if keyword and keyword.casefold() in line.casefold()]
+        matches = [line.strip() for line in text.splitlines() if keyword and fold(keyword) in fold(line)]
         if matches:
             self._caption(S.drawer_outline_match.format(keyword=keyword))
             self.lbl_outline_match = self._plain_text("\n".join(matches[: self.MAX_OUTLINE_MATCHES]), self.body)

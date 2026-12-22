@@ -372,12 +372,12 @@ def test_batch_bar_actions(qapp: QApplication, tmp_path: Path) -> None:
     win.show()
     ids = _seed(win)
     assert not win.batch_bar.isVisibleTo(win)
-    assert win.btn_check_all_visible.isVisibleTo(win)
+    assert win.act_check_all_visible.isEnabled()
 
     win.course_model.set_checked(ids["背景課"], True)
     win.course_model.set_checked(ids["願望課"], True)
     assert win.batch_bar.isVisibleTo(win)
-    assert not win.btn_check_all_visible.isVisibleTo(win)
+    assert not win.act_check_all_visible.isEnabled()
     assert win.batch_bar.lbl_count.text() == S.status_checked_count.format(count=2)
 
     assert win.action_batch_set_status("archived_hdd") == 2

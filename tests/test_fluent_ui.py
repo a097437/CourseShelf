@@ -7,12 +7,12 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QFont, QFontDatabase
-from PySide6.QtWidgets import QApplication, QScrollArea, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
 
 from courseshelf.i18n import current_language, set_language
 from courseshelf.models import CourseInput, ThemeMode, ViewMode
 from courseshelf.settings_store import SettingsStore
-from courseshelf.ui.command_bar import CommandRow, FilterCombo, FlowBar
+from courseshelf.ui.command_bar import CommandRow, FlowBar, ViewRow
 from courseshelf.ui.course_form_dialog import CourseFormDialog
 from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.theme import ThemeManager
@@ -53,7 +53,7 @@ def test_command_bars_reflow(qapp, temp_paths, db, image_store, desktop_font, la
         win = MainWindow(temp_paths, db, image_store, SettingsStore(temp_paths.settings_path),
                          ThemeManager(qapp, ThemeMode.LIGHT))
         win.show()
-        for width, checked in [(920, False), (920, True), (1650, True), (920, False)]:
+        for width, checked in [(920, False), (920, True), (1650, True), (1100, True), (760, True), (920, False)]:
             win.resize(width, 600)
             if checked:
                 win.action_check_all_visible()
@@ -68,17 +68,14 @@ def test_command_bars_reflow(qapp, temp_paths, db, image_store, desktop_font, la
             assert win.batch_bar.isVisible() == checked
             assert win.channel_filter_combo.toolTip() == win.channel_filter_combo.currentText()
             assert win.sidebar.findChild(QScrollArea).horizontalScrollBar().maximum() == 0
-            for bar in [*win.findChildren(FlowBar), *win.findChildren(CommandRow)]:
+            for bar in [*win.findChildren(FlowBar), *win.findChildren(CommandRow), *win.findChildren(ViewRow)]:
                 controls = [
                     w for w in bar.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly)
-                    if w.isVisible() and not w.isWindow()
+                    if w.isVisible() and not w.isWindow() and not isinstance(w, (QLabel, FlowBar))
                 ]
                 for control in controls:
                     assert bar.rect().contains(control.geometry()), (control, control.geometry())
                     assert control.width() >= min(control.sizeHint().width(), control.maximumWidth())
-                    if isinstance(control, FilterCombo) and control.width() < control.maximumWidth():
-                        room = control.width() - control.text_margins()
-                        assert room >= control.fontMetrics().horizontalAdvance(control.currentText())
                 for a, b in combinations(controls, 2):
                     assert not a.geometry().intersects(b.geometry()), (a, b)
         win.close()

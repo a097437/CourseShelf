@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QAbstractScrollArea,
     QAbstractSlider,
+    QApplication,
     QCompleter,
     QHBoxLayout,
     QHeaderView,
@@ -23,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from courseshelf.i18n import S
+from courseshelf.i18n import LANG_ZH_CN, S, current_language
 from courseshelf.ui.icons import draw_icon, make_icon
 from courseshelf.ui.theme import ThemeColors, Tone, current_colors
 
@@ -32,6 +33,24 @@ TextRole = fluent.Label.TextColorRole
 ButtonStyle = fluent.Button.ButtonStyle
 
 _ICON_PROPERTY = "courseshelfIcon"
+
+_FLUENT_FAMILIES = ("FluentQt UI Text", "FluentQt UI Heading", "FluentQt UI Display")
+_SIMPLIFIED_FAMILY = "Microsoft YaHei UI"
+
+
+def apply_language_font(app: QApplication) -> None:
+    """簡體中文介面改用微軟雅黑：正黑體的逗號與句號在字的正中間，簡體應該靠左下。
+
+    FluentQt 的字型不含中文，載入主題時會把系統字型排進替代清單；所以要在建立 ThemeManager 之前呼叫，
+    雅黑才會排在前面。
+    """
+    if current_language() != LANG_ZH_CN:
+        return
+    for family in _FLUENT_FAMILIES:
+        QFont.insertSubstitutions(family, [_SIMPLIFIED_FAMILY])
+    font = app.font()
+    font.setFamilies([_SIMPLIFIED_FAMILY])
+    app.setFont(font)
 
 
 def label(
@@ -45,8 +64,8 @@ def label(
 ) -> fluent.Label:
     lbl = fluent.Label(text, parent)
     lbl.setFluentTypography(role)
-    if secondary:
-        lbl.setTextColorRole(TextRole.Secondary)
+    # 一定要指定角色：FluentQt 預設的 Default 只在建立時取色，切換主題後不會跟著換
+    lbl.setTextColorRole(TextRole.Secondary if secondary else TextRole.Primary)
     lbl.setWordWrap(wrap)
     if selectable:
         lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -78,8 +97,9 @@ class Surface(fluent.Card):
         painter.end()
 
 
-def _setup_button(
-    btn: fluent.Button, icon: str, style: ButtonStyle, small: bool, tip: str, on_click: Callable | None
+def setup_button(
+    btn: fluent.Button, icon: str = "", style: ButtonStyle = ButtonStyle.Standard, small: bool = False, tip: str = "",
+    on_click: Callable | None = None,
 ) -> None:
     btn.setFluentStyle(style)
     if small:
@@ -111,7 +131,7 @@ def button(
 ) -> fluent.Button:
     """一般按鈕；`text` 留空就是只有圖示的按鈕，這時一定要給 `tip` 當作無障礙名稱。"""
     btn = fluent.Button(text, parent)
-    _setup_button(btn, icon, style, small, tip, on_click)
+    setup_button(btn, icon, style, small, tip, on_click)
     return btn
 
 
@@ -125,7 +145,7 @@ def menu_button(
     tip: str = "",
 ) -> fluent.DropDownButton:
     btn = fluent.DropDownButton(text, parent)
-    _setup_button(btn, icon, style, False, tip, None)
+    setup_button(btn, icon, style, False, tip, None)
     btn.setMenu(menu)
     return btn
 
@@ -229,8 +249,9 @@ class MonoText(QPlainTextEdit):
     def __init__(self, parent: QWidget | None = None, *, read_only: bool = False, max_lines: int = 0) -> None:
         super().__init__(parent)
         font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        # 中文指定用正黑體，否則 Windows 會挑到點陣的細明體
-        font.setFamilies(["Cascadia Mono", "Consolas", "Microsoft JhengHei UI", font.family()])
+        # 中文要指定字型，否則 Windows 會挑到點陣的細明體
+        han = _SIMPLIFIED_FAMILY if current_language() == LANG_ZH_CN else "Microsoft JhengHei UI"
+        font.setFamilies(["Cascadia Mono", "Consolas", han, font.family()])
         font.setPointSize(max(9, QFont().pointSize()))
         self.setFont(font)
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -380,7 +401,9 @@ class Notice(QWidget):
 
 
 def tint_icons(root: QWidget, colors: ThemeColors) -> None:
-    """依主題重畫底下所有按鈕的圖示。"""
+    """依主題重畫底下所有按鈕與設定卡片的圖示。"""
+    for card in root.findChildren(fluent.SettingCard):
+        card.findChild(fluent.FontIcon).setColor(QColor(colors.text_primary))  # FluentQt 換主題時不會更新它
     buttons = root.findChildren(QAbstractButton)
     if isinstance(root, QAbstractButton):
         buttons.append(root)

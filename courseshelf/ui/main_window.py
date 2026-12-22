@@ -67,7 +67,7 @@ from courseshelf.models import (
 from courseshelf.paths import DataPaths, get_package_assets_dir
 from courseshelf.settings_store import AppSettings, SettingsStore
 from courseshelf.ui.batch_bar import BatchBar
-from courseshelf.ui.command_bar import CommandRow, FilterCombo, FlowBar, StatusStrip
+from courseshelf.ui.command_bar import CommandRow, FilterCombo, FlowBar, StatusStrip, ViewRow
 from courseshelf.ui.course_delegate import (
     ACTION_COPY_CODE,
     ACTION_EDIT,
@@ -344,6 +344,7 @@ class MainWindow(Window):
     COMPACT_BELOW = 900
     _glass_tint: QColor | None = None  # 玻璃材質時，疊在整個視窗底層的半透明主題色
     MIN_WINDOW_WIDTH = 760
+    SUBTLE_PADDING = 11  # 沒有外框的按鈕，文字前的留白；扣掉後文字才會和標題對齊
     TITLE_BAR_HEIGHT = 48
     GAP = 12
 
@@ -552,6 +553,7 @@ class MainWindow(Window):
         view_menu.addAction(self.act_focus_search)
 
         self.act_check_all_visible = QAction(S.btn_check_all_visible, self)
+        self.act_check_all_visible.setShortcut(QKeySequence.StandardKey.SelectAll)
         self.act_check_all_visible.triggered.connect(self.action_check_all_visible)
         edit_menu.addSeparator()
         edit_menu.addAction(self.act_check_all_visible)
@@ -719,11 +721,19 @@ class MainWindow(Window):
         outer.setSpacing(0)
 
         top = QVBoxLayout()
-        top.setContentsMargins(20, 0, 20, 8)
+        top.setContentsMargins(20 - self.SUBTLE_PADDING, 0, 20, 8)
         top.setSpacing(10)
-        top.addLayout(self._build_heading(shelf))
-        top.addWidget(self._build_command_row(shelf))
-        top.addWidget(self._build_filter_bar(shelf))
+        heading = QVBoxLayout()
+        heading.setContentsMargins(self.SUBTLE_PADDING, 0, 0, 0)
+        heading.setSpacing(0)
+        heading.addWidget(self._build_command_row(shelf))
+        heading.addWidget(self.status_count_label)
+        top.addLayout(heading)
+        top.addWidget(self._build_view_row(shelf))
+        notices = QVBoxLayout()
+        notices.setContentsMargins(self.SUBTLE_PADDING, 0, 0, 0)
+        notices.setSpacing(10)
+        top.addLayout(notices)
 
         # 批次操作列（有勾選時才出現）
         self.batch_bar = BatchBar(download_status_options(), shelf)
@@ -739,7 +749,7 @@ class MainWindow(Window):
         self.batch_bar.folder_rclone_cmd_requested.connect(lambda: self.action_copy_rclone_commands())
         self.lbl_checked_count = self.batch_bar.lbl_count
         self.btn_clear_checked = self.batch_bar.btn_clear
-        top.addWidget(self.batch_bar)
+        notices.addWidget(self.batch_bar)
 
         # 來源連結快過期的提醒；關掉後這次執行不再出現
         self.expiring_bar = InfoStrip(shelf, S.btn_dismiss)
@@ -750,7 +760,7 @@ class MainWindow(Window):
         )
         self.expiring_bar.setActionWidget(self.btn_view_expiring)
         self.expiring_bar.closed.connect(self._on_expiring_bar_closed)
-        top.addWidget(self.expiring_bar)
+        notices.addWidget(self.expiring_bar)
         outer.addLayout(top)
 
         # 首次空狀態 ／ 篩選無結果 ／ 課程卡片與清單
@@ -775,35 +785,14 @@ class MainWindow(Window):
         outer.addWidget(self.status_strip)
         return shelf
 
-    def _build_heading(self, parent: QWidget) -> QHBoxLayout:
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        texts = QVBoxLayout()
-        texts.setSpacing(0)
+    def _build_command_row(self, parent: QWidget) -> CommandRow:
+        """第一排：標題在左，對課程做事的按鈕在右。"""
         self.lbl_view_title = label(S.nav_all, parent, Role.Title)
         self.status_count_label = label("", parent, secondary=True)
         for lbl in (self.lbl_view_title, self.status_count_label):
             lbl.setTextElideMode(Qt.TextElideMode.ElideRight)
             lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-            texts.addWidget(lbl)
-        row.addLayout(texts, 1)
-
-        add_menu = menu(self)
-        add_menu.addActions([self.act_add, self.act_quick_paste])
-        add_menu.addSeparator()
-        add_menu.addAction(self.act_import)
-        self.btn_add = fluent.SplitButton(S.action_add_course, parent)
-        self.btn_add.setFluentStyle(ButtonStyle.Accent)
-        self.btn_add.setIcon(make_icon("add", self.theme_manager.colors.accent_fg))
-        self.btn_add.setFluentLayout(fluent.Button.ButtonLayout.IconBefore)
-        self.btn_add.setMenu(add_menu)
-        self.btn_add.setToolTip(S.tooltip_add_course)
-        self.btn_add.clicked.connect(lambda _checked=False: self.action_add_course())
-        row.addWidget(self.btn_add, alignment=Qt.AlignmentFlag.AlignTop)
-        return row
-
-    def _build_command_row(self, parent: QWidget) -> CommandRow:
-        bar = CommandRow(parent)
+        bar = CommandRow(parent, self.lbl_view_title)
         self.command_row = bar
         subtle = ButtonStyle.Subtle
         self.btn_batch_check = button(
@@ -833,16 +822,31 @@ class MainWindow(Window):
         self.btn_backup = menu_button(S.btn_backup_menu, bar, backup_menu, icon="backup", style=subtle)
         bar.add_command(self.btn_backup)
 
-        self.btn_check_all_visible = button(
-            S.btn_check_all_visible, bar, icon="check", style=subtle,
-            tip=S.tooltip_check_all_visible, on_click=self.action_check_all_visible,
-        )
-        bar.add_command(self.btn_check_all_visible)
-
         self.btn_more = button("", bar, icon="more", style=subtle, tip=S.btn_more, on_click=self._popup_more_menu)
-        bar.add_fixed(self.btn_more, leading=True)
+        bar.add_fixed(self.btn_more)
 
-        self.sort_combo = FilterCombo(bar, S.sort_name)
+        add_menu = menu(self)
+        add_menu.addActions([self.act_add, self.act_quick_paste])
+        add_menu.addSeparator()
+        add_menu.addAction(self.act_import)
+        self.btn_add = fluent.SplitButton(S.action_add_course, bar)
+        self.btn_add.setFluentStyle(ButtonStyle.Accent)
+        self.btn_add.setIcon(make_icon("add", self.theme_manager.colors.accent_fg))
+        self.btn_add.setFluentLayout(fluent.Button.ButtonLayout.IconBefore)
+        self.btn_add.setMenu(add_menu)
+        self.btn_add.setToolTip(S.tooltip_add_course)
+        self.btn_add.clicked.connect(lambda _checked=False: self.action_add_course())
+        bar.add_fixed(self.btn_add)
+        return bar
+
+    def _build_view_row(self, parent: QWidget) -> ViewRow:
+        """第二排：要看哪些課程（篩選）在左，怎麼看（排序、檢視方式、詳細面板）在右。"""
+        row = ViewRow(parent)
+        self.view_row = row
+        bar = self._build_filter_bar(row)
+        row.set_filters(bar, self.btn_filter)
+
+        self.sort_combo = FilterCombo(row, S.sort_name, icon="sort", always=True)
         for text, order in (
             (S.sort_recent, SortOrder.RECENT),
             (S.sort_instructor_az, SortOrder.INSTRUCTOR_AZ),
@@ -852,9 +856,9 @@ class MainWindow(Window):
         ):
             self.sort_combo.addItem(text, order.value)
         self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
-        bar.add_fixed(self.sort_combo)
+        row.add_fixed(self.sort_combo)
 
-        self.view_selector = fluent.SelectorBar(bar)
+        self.view_selector = fluent.SelectorBar(row)
         self.view_selector.setAccessibleName(S.view_mode_name)
         for text in (S.seg_view_grid, S.seg_view_list):
             self.view_selector.addItem(text)
@@ -867,19 +871,29 @@ class MainWindow(Window):
         self.view_selector.selectedIndexChanged.connect(
             lambda index: self.set_view_mode(ViewMode.LIST if index == 1 else ViewMode.GRID)
         )
-        bar.add_fixed(self.view_selector)
+        # SelectorBar 比按鈕高，往上移到文字和按鈕對齊，底線仍要露出來
+        host = QWidget(row)
+        self.view_selector.setParent(host)
+        shift = (self.view_selector.sizeHint().height() - self.sort_combo.sizeHint().height()) // 2
+        self.view_selector.move(0, -shift)
+        host.setFixedSize(self.view_selector.width(), self.sort_combo.sizeHint().height() + 4)
+        row.add_fixed(host)
 
         self.btn_toggle_drawer = button(
-            "", bar, icon="panel", style=subtle, tip=S.tooltip_toggle_drawer,
+            "", row, icon="panel", style=ButtonStyle.Subtle, tip=S.tooltip_toggle_drawer,
             on_click=lambda: self.set_drawer_visible(not self.is_drawer_visible()),
         )
         self.btn_toggle_drawer.setAccessibleName(S.btn_toggle_drawer)
-        bar.add_fixed(self.btn_toggle_drawer)
-        return bar
+        row.add_fixed(self.btn_toggle_drawer)
+        return row
 
     def _build_filter_bar(self, parent: QWidget) -> FlowBar:
+        """平常只有「篩選」按鈕；選了條件才在旁邊列出來，點它可以改，也可以一次清除。"""
         bar = FlowBar(parent)
         self.filter_bar = bar
+        self.filter_menu = menu(self)
+        self.btn_filter = menu_button(S.btn_filter, bar, self.filter_menu, icon="filter", style=ButtonStyle.Subtle)
+        bar.flow.addWidget(self.btn_filter)
 
         def combo(name: str, all_text: str, all_value, options) -> FilterCombo:
             box = FilterCombo(bar, name)
@@ -888,6 +902,7 @@ class MainWindow(Window):
                 box.addItem(text, value)
             box.currentIndexChanged.connect(self._on_quick_filter_changed)
             bar.flow.addWidget(box)
+            self.filter_menu.addMenu(box.options_menu)
             return box
 
         self.download_filter_combo = combo(
@@ -902,7 +917,7 @@ class MainWindow(Window):
             S.filter_integrity_name, S.filter_integrity_all, "all", integrity_status_options()
         )
         self.channel_filter_combo = combo(S.filter_channel_name, S.filter_channel_all, None, ())
-        self.channel_filter_combo.setVisible(False)
+        self.channel_filter_combo.options_menu.menuAction().setVisible(False)
 
         # 只有搜尋時才用得到，平常不佔位置
         self.chk_search_outlines = check(
@@ -1069,7 +1084,7 @@ class MainWindow(Window):
         combo.setCurrentIndex(max(0, idx))
         combo.blockSignals(False)
         combo.refresh_width()
-        combo.setVisible(bool(channels))
+        combo.options_menu.menuAction().setVisible(bool(channels))
         if current is not None and idx < 0:
             QTimer.singleShot(0, self, self.refresh_courses)
 
@@ -1635,7 +1650,6 @@ class MainWindow(Window):
     def _on_checked_changed(self, count: int) -> None:
         has = count > 0
         self.batch_bar.set_count(count)
-        self.command_row.set_available(self.btn_check_all_visible, not has)
         self.act_check_all_visible.setEnabled(not has)
         if self.course_delegate is not None:
             self.course_delegate.set_check_mode(has)
@@ -1891,7 +1905,7 @@ class MainWindow(Window):
         exe = detect_rclone(self._settings.rclone_path)
         if not exe:
             if show_rclone_missing(self) == RCLONE_MISSING_OPEN_SETTINGS:
-                self.action_open_settings()
+                self.action_open_settings(page=SettingsDialog.PAGE_CLOUD)
             return ""
         return exe
 
@@ -1952,7 +1966,7 @@ class MainWindow(Window):
         if not is_valid_remote(remote):
             title, text = S.rclone_remote_missing_title, S.rclone_remote_missing_msg
             if choose(self, title, text, S.rclone_missing_open_settings) == PRIMARY:
-                self.action_open_settings()
+                self.action_open_settings(page=SettingsDialog.PAGE_CLOUD)
             return ""
         exe = detect_rclone(self._settings.rclone_path)
         lines = [
@@ -2288,7 +2302,7 @@ class MainWindow(Window):
 
         run_safely(self, self.paths.log_path, _do_import)
 
-    def action_open_settings(self) -> None:
+    def action_open_settings(self, _checked: bool = False, *, page: str = SettingsDialog.PAGE_GENERAL) -> None:
         dlg = SettingsDialog(
             self.paths.base_dir,
             self.theme_manager,
@@ -2300,6 +2314,7 @@ class MainWindow(Window):
             rclone_remote=self._settings.rclone_remote,
             rclone_extra_args=self._settings.rclone_extra_args,
             language=self._settings.language,
+            page=page,
             parent=self,
         )
         dlg.exec()

@@ -17,6 +17,7 @@ from courseshelf.settings_store import SettingsStore
 from courseshelf.single_instance import SingleInstanceGuard, server_name_for
 from courseshelf.ui.error_dialog import show_friendly_error
 from courseshelf.ui.main_window import MainWindow
+from courseshelf.ui.fluent import apply_language_font
 from courseshelf.ui.theme import ThemeManager
 
 
@@ -37,7 +38,8 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationDisplayName(S.app_title)
     app.setApplicationVersion(__version__)
     if not install_qt_translation(app) and language != LANG_EN:
-        logger.warning("Qt zh_TW translation not found; standard buttons will be in English")
+        logger.warning("Qt %s translation not found; standard buttons will be in English", language)
+    apply_language_font(app)
 
     guard = SingleInstanceGuard(server_name_for(paths.base_dir))
     if not guard.try_acquire():

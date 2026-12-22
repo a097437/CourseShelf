@@ -55,7 +55,7 @@ class AppSettings:
     rclone_remote: str = ""  # 預設遠端目標，例如 gdrive:Courses/
     rclone_extra_args: str = ""
     rclone_backfill_archive: bool = True
-    # v1.4 階段 6：介面語言（zh_TW／en），變更後重新啟動才套用
+    # v1.4 階段 6：介面語言（zh_TW／zh_CN／en），變更後重新啟動才套用
     language: str = DEFAULT_LANGUAGE
 
     def get_theme_mode(self) -> ThemeMode:
