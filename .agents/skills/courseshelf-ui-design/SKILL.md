@@ -21,6 +21,7 @@ description: 在 CourseShelf 專案進行 PySide6 桌面介面健檢、設計、
 ```powershell
 .\.venv\Scripts\python.exe .agents/skills/courseshelf-ui-design/scripts/audit_ui.py --language zh-TW --theme light
 .\.venv\Scripts\python.exe .agents/skills/courseshelf-ui-design/scripts/audit_ui.py --language en --theme dark --scale 1.5
+.\.venv\Scripts\python.exe .agents/skills/courseshelf-ui-design/scripts/audit_ui.py --language en --theme high_contrast --scale 1.25
 ```
 
 全面健檢時也交換主題。比較 PNG 與 metrics.json 中的實際尺寸、按鈕右界、水平捲動範圍、焦點及刷新時間。捲動範圍大於零時先核對是否有操作被裁切。離屏模擬不能證明實體高解析度螢幕、螢幕閱讀器或連續捲動的效果。

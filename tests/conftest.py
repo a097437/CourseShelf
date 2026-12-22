@@ -19,7 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QApplication
 
 from courseshelf.db import CourseDatabase
@@ -71,6 +71,9 @@ def _destroy_leftover_windows():
         return
     for widget in app.topLevelWidgets():
         widget.hide()
-        widget.deleteLater()
+        # 有上層的視窗與下拉清單由擁有者一起銷毀。先刪掉自動完成的清單，
+        # QCompleter 解構時會再刪一次，Qt 就直接中止
+        if widget.parent() is None and widget.windowType() != Qt.WindowType.Popup:
+            widget.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     app.processEvents()

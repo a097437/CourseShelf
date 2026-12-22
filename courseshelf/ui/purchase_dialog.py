@@ -6,21 +6,13 @@ from dataclasses import dataclass
 from datetime import date
 
 from PySide6.QtGui import QDoubleValidator
-from PySide6.QtWidgets import (
-    QComboBox,
-    QDialog,
-    QDialogButtonBox,
-    QFormLayout,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QVBoxLayout,
-)
 
 from courseshelf.i18n import S
 from courseshelf.models import Course, CurrencyCode
 from courseshelf.ui.course_form_dialog import currency_options
-from courseshelf.ui.form_widgets import OptionalDateField
+from courseshelf.ui.fluent import ButtonStyle, Role, button, combo, label, line_edit
+from courseshelf.ui.form_widgets import FormCard, OptionalDateField, hbox, vbox
+from courseshelf.ui.work_dialog import WorkDialog
 from courseshelf.url_parser import parse_cloud_share_text
 
 
@@ -41,78 +33,52 @@ def _format_amount(value: float | None) -> str:
     return str(int(value)) if float(value).is_integer() else f"{value:.2f}".rstrip("0").rstrip(".")
 
 
-class PurchaseDialog(QDialog):
+class PurchaseDialog(WorkDialog):
     def __init__(self, course: Course, *, channels: list[str] | None = None, today: date | None = None, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(S.purchase_dialog_title)
-        self.setMinimumWidth(480)
+        super().__init__(S.purchase_dialog_title, parent)
+        self.setMinimumWidth(520)
         self._suppress_cloud = False
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 14)
-        root.setSpacing(12)
+        self.body.addWidget(label(S.purchase_dialog_intro.format(title=course.title), self, wrap=True))
+        card = FormCard(self)
 
-        intro = QLabel(S.purchase_dialog_intro.format(title=course.title), self)
-        intro.setWordWrap(True)
-        root.addWidget(intro)
-
-        form = QFormLayout()
-        form.setSpacing(8)
-
-        price_row = QHBoxLayout()
-        price_row.setSpacing(8)
-        self.price_edit = QLineEdit(_format_amount(course.price_amount), self)
-        self.price_edit.setPlaceholderText(S.form_price_placeholder)
+        self.price_edit = line_edit(card, _format_amount(course.price_amount), S.form_price_placeholder)
+        self.price_edit.setAccessibleName(S.form_price_label.rstrip("：: "))
         validator = QDoubleValidator(0.0, 99999999.0, 2, self.price_edit)
         validator.setNotation(QDoubleValidator.Notation.StandardNotation)
         self.price_edit.setValidator(validator)
-        price_row.addWidget(self.price_edit, stretch=1)
-        self.currency_combo = QComboBox(self)
-        for code, label in currency_options():
-            self.currency_combo.addItem(label, code)
-        idx = self.currency_combo.findData(course.price_currency)
-        self.currency_combo.setCurrentIndex(max(0, idx))
-        price_row.addWidget(self.currency_combo)
-        form.addRow(S.form_price_label, price_row)
+        self.currency_combo = combo(card, [(text, code) for code, text in currency_options()])
+        self.currency_combo.setAccessibleName(S.form_currency_name)
+        self.currency_combo.setCurrentIndex(max(0, self.currency_combo.findData(course.price_currency)))
+        card.row(S.form_price_label, hbox((self.price_edit, 1), self.currency_combo))
 
-        self.date_field = OptionalDateField(self)
+        self.date_field = OptionalDateField(card)
         self.date_field.set_iso(course.purchase_date or (today or date.today()).isoformat())
-        form.addRow(S.form_purchase_date_label, self.date_field)
+        card.row(S.form_purchase_date_label, self.date_field)
 
-        self.channel_combo = QComboBox(self)
-        self.channel_combo.setEditable(True)
-        self.channel_combo.addItems(channels or [])
+        self.channel_combo = combo(
+            card, [(name, None) for name in channels or []], editable=True, placeholder=S.form_channel_placeholder
+        )
         self.channel_combo.setEditText(course.purchase_channel)
-        self.channel_combo.lineEdit().setPlaceholderText(S.form_channel_placeholder)
-        form.addRow(S.form_channel_label, self.channel_combo)
+        card.row(S.form_channel_label, self.channel_combo)
 
-        self.cloud_edit = QLineEdit(course.cloud_url, self)
-        self.cloud_edit.setPlaceholderText(S.form_cloud_url_placeholder)
+        self.cloud_edit = line_edit(card, course.cloud_url, S.form_cloud_url_placeholder)
+        self.cloud_edit.setAccessibleName(S.form_cloud_url_label.rstrip("：: "))
         self.cloud_edit.textChanged.connect(self._on_cloud_changed)
-        form.addRow(S.form_cloud_url_label, self.cloud_edit)
-
-        self.passcode_edit = QLineEdit(course.cloud_passcode, self)
-        self.passcode_edit.setPlaceholderText(S.form_cloud_passcode_placeholder)
-        form.addRow(S.form_cloud_passcode_label, self.passcode_edit)
-
-        self.archive_pwd_edit = QLineEdit(course.archive_password, self)
-        self.archive_pwd_edit.setPlaceholderText(S.form_archive_pwd_placeholder)
-        form.addRow(S.form_archive_pwd_label, self.archive_pwd_edit)
-        root.addLayout(form)
-
-        self.lbl_cloud_hint = QLabel("", self)
-        self.lbl_cloud_hint.setObjectName("MutedLabel")
+        self.lbl_cloud_hint = label("", card, Role.Caption, secondary=True, wrap=True)
         self.lbl_cloud_hint.hide()
-        root.addWidget(self.lbl_cloud_hint)
+        card.row(S.form_cloud_url_label, vbox(self.cloud_edit, self.lbl_cloud_hint))
 
-        buttons = QDialogButtonBox(self)
-        self.btn_confirm = buttons.addButton(S.purchase_dialog_confirm, QDialogButtonBox.ButtonRole.AcceptRole)
-        buttons.addButton(S.form_btn_cancel, QDialogButtonBox.ButtonRole.RejectRole)
-        self.btn_confirm.setObjectName("PrimaryButton")
-        self.btn_confirm.setDefault(True)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        root.addWidget(buttons)
+        self.passcode_edit = line_edit(card, course.cloud_passcode, S.form_cloud_passcode_placeholder)
+        card.row(S.form_cloud_passcode_label, self.passcode_edit)
+        self.archive_pwd_edit = line_edit(card, course.archive_password, S.form_archive_pwd_placeholder)
+        card.row(S.form_archive_pwd_label, self.archive_pwd_edit)
+        self.body.addWidget(card)
+        self.body.addStretch(1)
+
+        self.btn_confirm = button(S.purchase_dialog_confirm, self, style=ButtonStyle.Accent, on_click=self.accept)
+        self.add_action(button(S.form_btn_cancel, self, on_click=self.reject))
+        self.add_action(self.btn_confirm, default=True)
         self.price_edit.setFocus()
 
     def _on_cloud_changed(self, raw: str) -> None:

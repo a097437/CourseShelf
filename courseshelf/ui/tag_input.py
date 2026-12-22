@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import fluentqt as fluent
 from PySide6.QtCore import QStringListModel, Qt
 from PySide6.QtGui import QKeyEvent
-from PySide6.QtWidgets import QCompleter, QLineEdit
+from PySide6.QtWidgets import QCompleter
 
 from courseshelf.db import parse_tags_string
+from courseshelf.ui.fluent import setup_line_edit
 
 
-class CommaTagLineEdit(QLineEdit):
+class CommaTagLineEdit(fluent.LineEdit):
     """允許以半形或全形逗號分隔多個標籤，並針對游標所在標籤提供自動完成選單。"""
 
     def __init__(self, all_tags: list[str] | None = None, parent=None) -> None:
         super().__init__(parent)
+        setup_line_edit(self)
         self._all_tags: list[str] = list(all_tags or [])
         self._model = QStringListModel(self._all_tags, self)
 
@@ -22,6 +25,7 @@ class CommaTagLineEdit(QLineEdit):
         self._completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self._completer.setFilterMode(Qt.MatchFlag.MatchContains)
         self._completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self._completer.popup().setObjectName("SuggestionList")
         self._completer.activated.connect(self._insert_completion)
 
         self.textEdited.connect(self._on_text_edited)

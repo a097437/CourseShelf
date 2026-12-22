@@ -721,9 +721,9 @@
     "source_concept_id": "cover-shelf",
     "container_model": "fluentqt Window（實色底、48 像素標題列：程式圖示、「課程收藏簿」、置中的搜尋框）→ 內容區左右三塊：左側 240 像素導覽（直接放在視窗底層，三段清單：快速檢視、歸檔位置、分類標籤，最下方「設定」）｜中間 Layer 表面（標題列、指令列、篩選列、條件式 InfoBar、封面網格）｜右側 344 像素詳細面板（Layer 卡片，有選取課程時才顯示）。區塊間距 12，表面內距 16～20。",
     "semantic_tokens": [
-      "唯一強調色取自程式圖示 #2855B8，只用在選取框、主要按鈕、保存刻度已完成段與進行中文字；深色主題由 FluentQt 自動調亮",
-      "視窗底層與導覽用 bgCanvas，內容表面與詳細面板用 bgLayer，課程卡片用 Card Layer；不得再用樣式表指定背景",
-      "次要文字用 textSecondary，第三層說明用 textTertiary；快過期一律用 systemCaution 與 systemCautionBg",
+      "預設強調色取自程式圖示 #2855B8；使用者可在設定改選莫蘭迪主題色系（專案擁有者 2026-12-22 要求），同一時間仍只有一個強調色。強調色只用在選取框、主要按鈕、保存刻度已完成段與進行中文字；深色主題由 FluentQt 自動調亮",
+      "視窗底層與導覽用 bgCanvas，內容表面與詳細面板用 bgLayer，課程卡片用 Card Layer；FluentQt 元件不得用樣式表指定背景，還沒換掉的一般 Qt 元件例外，但顏色必須取自同一份色票",
+      "次要文字與第三層說明都用 textSecondary，因為 textTertiary 在淺色主題只有 3.2:1，不足以閱讀；快過期一律用 systemCaution 與 systemCautionBg",
       "間距沿用 density：區塊間 12、相關元素 8、段落 16；圓角沿用 FluentQt 控制項 4、表面 8"
     ],
     "typography_roles": [

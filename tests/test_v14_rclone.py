@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 import pytest
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication
 
 from courseshelf import rclone as rclone_mod
 from courseshelf.db import CourseDatabase
@@ -351,7 +351,7 @@ def test_copy_commands_and_missing_rclone(qapp: QApplication, tmp_path: Path, mo
 
     # 還沒設定遠端：提示並可開設定（這裡直接關掉提示）
     shown: list[str] = []
-    monkeypatch.setattr(QMessageBox, "exec", lambda self: shown.append(self.text()) or 0)
+    monkeypatch.setattr(main_window_mod, "choose", lambda _parent, _title, text, *a, **k: shown.append(text) or "")
     assert win.action_copy_rclone_commands([a]) == ""
     assert shown == [S.rclone_remote_missing_msg]
 
@@ -395,7 +395,7 @@ def test_settings_dialog_rclone(qapp: QApplication, tmp_path: Path, fake_rclone:
         rclone_remote="nas:Courses/",
         rclone_extra_args="--transfers 4",
     )
-    assert dlg.lbl_rclone.text() == S.settings_rclone_found.format(path=str(exe))
+    assert dlg.card_rclone.description() == S.settings_rclone_found.format(path=str(exe))
     assert (dlg.rclone_path, dlg.rclone_remote, dlg.rclone_extra_args) == (str(exe), "nas:Courses/", "--transfers 4")
     dlg.check_rclone_remotes()
     for _ in range(300):
@@ -404,7 +404,7 @@ def test_settings_dialog_rclone(qapp: QApplication, tmp_path: Path, fake_rclone:
             break
         dlg._rclone_probe.waitForFinished(20)
     qapp.processEvents()
-    text = dlg.lbl_rclone_check.text()
+    text = dlg.notice_rclone.text()
     assert S.settings_rclone_remotes.format(names="gdrive、box") in text
     assert S.settings_rclone_remote_not_found.format(name="nas") in text
 
@@ -417,5 +417,5 @@ def test_settings_dialog_rclone(qapp: QApplication, tmp_path: Path, fake_rclone:
     monkeypatch.setattr(rclone_mod, "_candidate_paths", lambda: [])
     dlg.rclone_edit.setText("")
     dlg._refresh_rclone_label()
-    assert dlg.lbl_rclone.text() == S.settings_rclone_missing and not dlg.btn_rclone_test.isEnabled()
+    assert dlg.card_rclone.description() == S.settings_rclone_missing and not dlg.btn_rclone_test.isEnabled()
     dlg.reject()

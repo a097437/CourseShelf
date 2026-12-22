@@ -8,6 +8,7 @@ from pathlib import Path
 
 from courseshelf.i18n import DEFAULT_LANGUAGE, normalize_language
 from courseshelf.models import (
+    ColorFamily,
     CopyImageMode,
     SortOrder,
     ThemeMode,
@@ -19,6 +20,7 @@ from courseshelf.models import (
 @dataclass
 class AppSettings:
     theme_mode: str = ThemeMode.SYSTEM.value
+    color_family: str = ColorFamily.DEFAULT.value
     view_mode: str = ViewMode.GRID.value
     sort_order: str = SortOrder.RECENT.value
     window_geometry_b64: str = ""
@@ -48,6 +50,12 @@ class AppSettings:
             return ThemeMode(self.theme_mode)
         except ValueError:
             return ThemeMode.SYSTEM
+
+    def get_color_family(self) -> ColorFamily:
+        try:
+            return ColorFamily(self.color_family)
+        except ValueError:
+            return ColorFamily.DEFAULT
 
     def get_view_mode(self) -> ViewMode:
         try:
@@ -80,6 +88,7 @@ class SettingsStore:
                 return AppSettings()
             return AppSettings(
                 theme_mode=str(raw.get("theme_mode", ThemeMode.SYSTEM.value)),
+                color_family=str(raw.get("color_family", ColorFamily.DEFAULT.value)),
                 view_mode=str(raw.get("view_mode", ViewMode.GRID.value)),
                 sort_order=str(raw.get("sort_order", SortOrder.RECENT.value)),
                 window_geometry_b64=str(raw.get("window_geometry_b64", "")),

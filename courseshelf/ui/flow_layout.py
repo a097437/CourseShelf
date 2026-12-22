@@ -1,4 +1,4 @@
-"""會自動換行的版面配置（給膠囊標籤使用）。"""
+"""會自動換行的版面配置（膠囊標籤、篩選列與批次操作列使用）。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,12 @@ class FlowLayout(QLayout):
         self._items: list[QLayoutItem] = []
         self._h = h_spacing
         self._v = v_spacing
+        self._right_from: int | None = None
         self.setContentsMargins(QMargins(0, 0, 0, 0))
+
+    def align_rest_right(self) -> None:
+        """之後加入的項目靠右對齊。"""
+        self._right_from = len(self._items)
 
     def addItem(self, item: QLayoutItem) -> None:  # noqa: N802 (Qt API)
         self._items.append(item)
@@ -45,27 +50,44 @@ class FlowLayout(QLayout):
     def minimumSize(self) -> QSize:  # noqa: N802
         size = QSize()
         for item in self._items:
-            size = size.expandedTo(item.minimumSize())
+            if not item.isEmpty():
+                size = size.expandedTo(item.minimumSize())
         m = self.contentsMargins()
         return size + QSize(m.left() + m.right(), m.top() + m.bottom())
 
     def _do_layout(self, rect: QRect, *, test_only: bool) -> int:
         m = self.contentsMargins()
         area = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
-        x, y, line_h = area.x(), area.y(), 0
-        for item in self._items:
+        # 先分行（隱藏的項目不佔位置），再依每行高度置中擺放
+        lines: list[list[tuple[int, QLayoutItem, QSize]]] = []
+        used = 0
+        for i, item in enumerate(self._items):
+            if item.isEmpty():
+                continue
             hint = item.sizeHint()
-            next_x = x + hint.width() + self._h
-            if next_x - self._h > area.right() + 1 and line_h > 0:
-                x = area.x()
-                y += line_h + self._v
-                next_x = x + hint.width() + self._h
-                line_h = 0
+            hint.setWidth(min(hint.width(), max(1, area.width())))
+            if not lines or used + self._h + hint.width() > area.width():
+                lines.append([])
+                used = -self._h
+            lines[-1].append((i, item, hint))
+            used += self._h + hint.width()
+        y = area.y()
+        for n, line in enumerate(lines):
+            if n:
+                y += self._v
+            line_h = max(hint.height() for _, _, hint in line)
             if not test_only:
-                item.setGeometry(QRect(QPoint(x, y), hint))
-            x = next_x
-            line_h = max(line_h, hint.height())
-        return y + line_h - rect.y() + m.bottom()
+                free = area.width() - sum(hint.width() + self._h for _, _, hint in line) + self._h
+                x = area.x()
+                shifted = False
+                for i, item, hint in line:
+                    if not shifted and self._right_from is not None and i >= self._right_from:
+                        x += max(0, free)
+                        shifted = True
+                    item.setGeometry(QRect(QPoint(x, y + (line_h - hint.height()) // 2), hint))
+                    x += hint.width() + self._h
+            y += line_h
+        return y - rect.y() + m.bottom()
 
     def clear(self) -> None:
         while self._items:

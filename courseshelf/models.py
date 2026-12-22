@@ -27,6 +27,18 @@ class ThemeMode(str, Enum):
     SYSTEM = "system"
     LIGHT = "light"
     DARK = "dark"
+    HIGH_CONTRAST = "high_contrast"
+
+
+class ColorFamily(str, Enum):
+    """主題色系，可搭配淺色或深色模式。"""
+
+    DEFAULT = "default"  # 程式圖示的藍
+    MORANDI_BLUE = "morandi_blue"
+    MORANDI_SAGE = "morandi_sage"
+    MORANDI_ROSE = "morandi_rose"
+    MORANDI_MAUVE = "morandi_mauve"
+    MORANDI_OAT = "morandi_oat"
 
 
 class CopyListMode(str, Enum):

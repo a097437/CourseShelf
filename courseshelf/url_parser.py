@@ -8,11 +8,11 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from courseshelf.i18n import S
 from courseshelf.models import ParsedCloudShare, ParsedUrlInfo
 
-# Coloso 站別網域對應表
-COLOSO_DOMAIN_MAP: dict[str, str] = {
-    "coloso.co.kr": S.site_coloso_kr,
-    "coloso.global": S.site_coloso_global,
-    "coloso.jp": S.site_coloso_jp,
+# Coloso 站別網域對應的文字欄位名稱；這裡先取文字會固定成中文，切換語言後不會變
+COLOSO_SITE_KEYS: dict[str, str] = {
+    "coloso.co.kr": "site_coloso_kr",
+    "coloso.global": "site_coloso_global",
+    "coloso.jp": "site_coloso_jp",
 }
 
 # Coloso 產品網址常見職稱／分類前綴（依長度由長至短排序，避免部分前綴提前截斷）
@@ -156,9 +156,9 @@ def _clean_hostname(hostname: str) -> str:
 
 
 def _match_coloso_site(clean_host: str) -> str | None:
-    for domain, label in COLOSO_DOMAIN_MAP.items():
+    for domain, key in COLOSO_SITE_KEYS.items():
         if clean_host == domain or clean_host.endswith("." + domain):
-            return label
+            return getattr(S, key)
     return None
 
 

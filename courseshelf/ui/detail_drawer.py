@@ -5,25 +5,15 @@ from __future__ import annotations
 from datetime import date, datetime
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import (
-    QDesktopServices,
-    QFont,
-    QGuiApplication,
-    QImageReader,
-    QPainter,
-    QPainterPath,
-    QPixmap,
-)
+import fluentqt as fluent
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QImageReader, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
-    QLabel,
-    QMessageBox,
     QPushButton,
-    QScrollArea,
     QSizePolicy,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -42,8 +32,10 @@ from courseshelf.models import (
 )
 from courseshelf.ui.cover import paint_placeholder
 from courseshelf.ui.flow_layout import FlowLayout
-from courseshelf.ui.icons import make_icon
-from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors
+from courseshelf.ui.fluent import ButtonStyle, Chip, ClearScroll, Notice, Role, button, label, menu, tint_icons
+from courseshelf.ui.messages import inform
+from courseshelf.ui.steps import STEP_COUNT, StepTrack, step_state
+from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors, Tone
 from courseshelf.url_parser import detect_cloud_provider_label, extract_site_label, is_safe_https_url
 
 # ----------------------------------------------------------------------
@@ -110,7 +102,7 @@ def open_course_url_safely(parent: QWidget | None, url: str) -> bool:
     """用系統預設瀏覽器開啟課程頁或雲端連結，嚴格限制僅接受 https:// 網址。"""
     cleaned = url.strip()
     if not is_safe_https_url(cleaned):
-        QMessageBox.warning(parent, S.url_invalid_scheme_title, S.url_invalid_scheme_msg)
+        inform(parent, S.url_invalid_scheme_title, S.url_invalid_scheme_msg)
         return False
     return QDesktopServices.openUrl(QUrl(cleaned))
 
@@ -131,11 +123,7 @@ def open_local_folder_safely(parent: QWidget | None, folder_path: str) -> bool:
         return False
     target = Path(cleaned)
     if not target.is_dir():
-        QMessageBox.warning(
-            parent,
-            S.detail_folder_missing_title,
-            S.detail_folder_missing_msg.format(path=cleaned),
-        )
+        inform(parent, S.detail_folder_missing_title, S.detail_folder_missing_msg.format(path=cleaned))
         return False
     return QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.resolve())))
 
@@ -184,7 +172,7 @@ class _Cover(QWidget):
         )
         rect = QRectF(self.rect())
         path = QPainterPath()
-        path.addRoundedRect(rect, 10.0, 10.0)
+        path.addRoundedRect(rect, 8.0, 8.0)
         painter.setClipPath(path)
         pix = self._pixmap
         if pix is not None and not pix.isNull():
@@ -202,14 +190,8 @@ class _Cover(QWidget):
         paint_placeholder(painter, rect, self._label, self._bg, 30)
 
 
-def _pill(text: str, parent: QWidget, *, tag: bool = False) -> QLabel:
-    lbl = QLabel(text, parent)
-    lbl.setObjectName("TagPill" if tag else "Pill")
-    return lbl
-
-
-class DetailDrawer(QFrame):
-    """主視窗右側的課程詳細面板。"""
+class DetailDrawer(fluent.Card):
+    """課程詳細面板：寬視窗固定在右側，窄視窗由主視窗放進滑出的抽屜（`set_overlay`）。"""
 
     edit_requested = Signal(int)
     delete_requested = Signal(int)
@@ -219,70 +201,75 @@ class DetailDrawer(QFrame):
     purchase_requested = Signal(int)  # 願望清單「轉為已購買」
 
     COVER_DECODE_WIDTH = 760
+    # 換課程時重建的內容元件；換之前先清掉，避免外部拿到即將刪除的元件
+    _BODY_REFS = (
+        "btn_open_url", "btn_copy_url", "btn_open_cloud", "btn_copy_passcode", "btn_copy_archive_pwd",
+        "btn_open_archive", "btn_scan_folder", "btn_rename_folder", "btn_extract", "btn_view_tree",
+        "btn_upload", "btn_rclone_cmd", "btn_mark_purchased", "lbl_expiry", "lbl_title", "lbl_notes",
+        "steps", "lbl_step", "lbl_status",
+    )
 
     def __init__(self, image_store: ImageStore, colors: ThemeColors = LIGHT_COLORS, parent=None) -> None:
         super().__init__(parent)
-        self.setObjectName("DetailDrawer")
-        self.setMinimumWidth(280)
+        self.setAppearance(fluent.Card.Appearance.Layer)
+        self.setMinimumWidth(300)
         self._image_store = image_store
         self._colors = colors
         self._course: Course | None = None
+        self._upload: tuple[int, str] | None = None  # 正在上傳這門課時的（百分比, 說明文字）
         self.cover: _Cover | None = None
         self._cover_cache: tuple[str, QPixmap | None] = ("", None)
         self.today: date | None = None  # 測試時可固定日期
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
+        root.setContentsMargins(1, 1, 1, 1)
         root.setSpacing(0)
 
-        # 標頭：收合按鈕
-        header = QHBoxLayout()
-        header.setContentsMargins(16, 8, 10, 4)
-        heading = QLabel(S.btn_toggle_drawer, self)
-        heading.setObjectName("DrawerHeading")
-        header.addWidget(heading)
-        header.addStretch(1)
-        self.btn_collapse = QToolButton(self)
-        self.btn_collapse.setObjectName("DrawerCollapse")
-        self.btn_collapse.setAccessibleName(S.drawer_collapse_tip)
-        self.btn_collapse.setAutoRaise(True)
-        self.btn_collapse.setToolTip(S.drawer_collapse_tip)
-        self.btn_collapse.clicked.connect(self.collapse_requested.emit)
+        # 標頭只在抽屜模式出現；固定在右側時用指令列的按鈕收合
+        self.header = QWidget(self)
+        header = QHBoxLayout(self.header)
+        header.setContentsMargins(16, 10, 8, 2)
+        header.addWidget(label(S.btn_toggle_drawer, self.header, Role.BodyStrong), 1)
+        self.btn_collapse = button(
+            "", self.header, icon="close", style=ButtonStyle.Subtle, small=True,
+            tip=S.drawer_collapse_tip, on_click=self.collapse_requested.emit,
+        )
         header.addWidget(self.btn_collapse)
-        root.addLayout(header)
+        self.header.hide()
+        root.addWidget(self.header)
 
         # 可捲動內容
-        self.scroll = QScrollArea(self)
-        self.scroll.setObjectName("DrawerScroll")
+        self.scroll = ClearScroll(self)
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._new_body()
-        self.scroll.setWidget(self.body)
         root.addWidget(self.scroll, stretch=1)
 
         # 底部固定按鈕
-        self.footer = QFrame(self)
-        self.footer.setObjectName("DrawerFooter")
+        self.footer = QWidget(self)
         foot = QHBoxLayout(self.footer)
-        foot.setContentsMargins(16, 8, 16, 12)
+        foot.setContentsMargins(16, 10, 12, 14)
         foot.setSpacing(8)
-        self.lbl_added = QLabel("", self.footer)
-        self.lbl_added.setObjectName("MutedLabel")
-        self.lbl_added.setWordWrap(True)
-        foot.addWidget(self.lbl_added, stretch=1)
-        self.btn_edit = QPushButton(S.drawer_btn_edit, self.footer)
-        self.btn_edit.setObjectName("PrimaryButton")
-        self.btn_edit.setToolTip("Ctrl+E")
-        self.btn_edit.clicked.connect(self._on_edit)
+        self.btn_edit = button(
+            S.drawer_btn_edit, self.footer, icon="edit", style=ButtonStyle.Accent, tip="Ctrl+E", on_click=self._on_edit
+        )
         foot.addWidget(self.btn_edit)
-        self.btn_delete = QPushButton(S.drawer_btn_delete, self.footer)
-        self.btn_delete.setObjectName("DangerButton")
-        self.btn_delete.clicked.connect(self._on_delete)
-        foot.addWidget(self.btn_delete)
+        self.btn_open_folder = button(
+            S.drawer_btn_open_folder, self.footer, icon="folder",
+            on_click=lambda: self._emit_folder_action(FOLDER_ACTION_OPEN),
+        )
+        foot.addWidget(self.btn_open_folder)
+        foot.addStretch(1)
+        self.more_menu = menu(self)
+        self.act_delete = self.more_menu.addAction(S.drawer_delete_course)
+        self.act_delete.triggered.connect(self._on_delete)
+        self.btn_more = button(
+            "", self.footer, icon="more", style=ButtonStyle.Subtle, tip=S.btn_more, on_click=self._popup_more
+        )
+        foot.addWidget(self.btn_more)
         root.addWidget(self.footer)
 
-        self._apply_icons()
+        tint_icons(self, colors)
         self.set_course(None)
 
     # ------------------------------------------------------------------
@@ -290,43 +277,36 @@ class DetailDrawer(QFrame):
     def course(self) -> Course | None:
         return self._course
 
+    def set_overlay(self, overlay: bool) -> None:
+        self.header.setVisible(overlay)
+
     def set_colors(self, colors: ThemeColors) -> None:
         self._colors = colors
-        self._apply_icons()
+        tint_icons(self, colors)
         if self._course is not None:
             self.set_course(self._course)
 
-    def _apply_icons(self) -> None:
-        self.btn_collapse.setIcon(make_icon("close", self._colors.text_secondary, 14))
-        self.btn_edit.setIcon(make_icon("edit", self._colors.accent_fg))
+    def set_upload(self, course_id: int | None, percent: int = 0, detail: str = "") -> None:
+        """主視窗在上傳進度變動時呼叫；不是目前這門課就只清掉進度。"""
+        mine = self._course is not None and course_id is not None and self._course.id == course_id
+        upload = (percent, detail) if mine else None
+        if upload != self._upload:
+            self._upload = upload
+            self._refresh_steps()
 
     def _new_body(self) -> None:
         """每次換課程都建立新的內容容器：先在畫面外排好版，再一次換上去，不會閃出重疊畫面。"""
         self.body = QWidget()
-        self.body.setObjectName("DrawerBody")
         self.body_layout = QVBoxLayout(self.body)
-        self.body_layout.setContentsMargins(16, 4, 16, 12)
+        self.body_layout.setContentsMargins(16, 15, 16, 12)
         self.body_layout.setSpacing(8)
 
+    def _show_body(self) -> None:
+        self.scroll.setWidget(self.body)  # 舊內容由 QScrollArea 刪除
+        self.scroll.clear_fill()
+
     def _reset_refs(self) -> None:
-        # 舊內容的按鈕屬性先清掉，避免外部拿到即將刪除的元件
-        for attr in (
-            "btn_open_url",
-            "btn_copy_url",
-            "btn_open_cloud",
-            "btn_copy_passcode",
-            "btn_copy_archive_pwd",
-            "btn_open_archive",
-            "btn_open_folder",
-            "btn_scan_folder",
-            "btn_rename_folder",
-            "btn_extract",
-            "btn_view_tree",
-            "btn_upload",
-            "btn_rclone_cmd",
-            "btn_mark_purchased",
-            "lbl_expiry",
-        ):
+        for attr in self._BODY_REFS:
             if hasattr(self, attr):
                 delattr(self, attr)
         self.cover = None
@@ -371,70 +351,73 @@ class DetailDrawer(QFrame):
 
     # ------------------------------------------------------------------
     def set_course(self, course: Course | None) -> None:
+        if course is None or self._course is None or course.id != self._course.id:
+            self._upload = None
         self._course = course
         self._reset_refs()
         self._new_body()
         self.footer.setVisible(course is not None)
         if course is None:
             self._build_empty()
-            self.scroll.setWidget(self.body)  # 舊內容由 QScrollArea 刪除
+            self._show_body()
             return
+        self.btn_open_folder.setVisible(bool(course.local_folder.strip()))
         self._build_header(course)
+        self._build_steps(course)
+        self._build_facts(course)
         self._build_links(course)
         self._build_local(course)
-        self._build_purchase(course)
         self._build_notes(course)
         self.body_layout.addStretch(1)
-        self.lbl_added.setText(S.drawer_added.format(date=format_iso_to_local(course.created_at)[:10]))
-        self.scroll.setWidget(self.body)  # 舊內容由 QScrollArea 刪除
+        tint_icons(self.body, self._colors)
+        self._show_body()
 
     def _build_empty(self) -> None:
         self.body_layout.addStretch(1)
-        title = QLabel(S.drawer_empty_title, self.body)
-        f = QFont(title.font())
-        f.setPointSize(12)
-        f.setBold(True)
-        title.setFont(f)
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.body_layout.addWidget(title)
-        body = QLabel(S.drawer_empty_body, self.body)
-        body.setObjectName("MutedLabel")
-        body.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        body.setWordWrap(True)
-        self.body_layout.addWidget(body)
+        for text, role, secondary in (
+            (S.drawer_empty_title, Role.BodyStrong, False),
+            (S.drawer_empty_body, Role.Body, True),
+        ):
+            lbl = label(text, self.body, role, secondary=secondary, wrap=True)
+            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.body_layout.addWidget(lbl)
         self.body_layout.addStretch(2)
 
-    def _section_title(self, text: str) -> None:
-        lbl = QLabel(text, self.body)
-        lbl.setObjectName("DrawerSectionTitle")
-        self.body_layout.addWidget(lbl)
+    # ---- 小元件 ----
+    def _section_title(self, text: str, trailing: QWidget | None = None) -> None:
+        self.body_layout.addSpacing(2)
+        self.body_layout.addWidget(fluent.Divider(Qt.Orientation.Horizontal, self.body))
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 2, 0, 0)
+        row.addWidget(label(text, self.body, Role.BodyStrong), 1)
+        if trailing is not None:
+            row.addWidget(trailing)
+        self.body_layout.addLayout(row)
 
-    def _value_label(self, text: str, *, muted: bool = False, elide_tip: str = "") -> QLabel:
-        lbl = QLabel(text, self.body)
-        lbl.setObjectName("MutedLabel" if muted else "DrawerValue")
-        lbl.setWordWrap(True)
-        lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    def _value_label(self, text: str, *, muted: bool = False, elide_tip: str = "") -> fluent.Label:
+        lbl = label(text, self.body, Role.Body, secondary=muted, wrap=True, selectable=True)
+        # 網址與路徑沒有空白可以換行，寬度不能反過來撐開面板
+        lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Minimum)
         if elide_tip:
             lbl.setToolTip(elide_tip)
         return lbl
 
-    def _small_button(self, text: str, icon: str = "") -> QPushButton:
-        btn = QPushButton(text, self.body)
-        btn.setObjectName("DrawerLinkButton")
-        if icon:
-            btn.setIcon(make_icon(icon, self._colors.text_secondary, 14))
-        return btn
+    def _caption(self, text: str) -> None:
+        self.body_layout.addWidget(label(text, self.body, Role.Caption, secondary=True, wrap=True))
 
-    def _copy(self, button: QPushButton, text: str) -> None:
+    def _small_button(self, text: str, icon: str = "") -> fluent.Button:
+        return button(text, self.body, icon=icon, small=True)
+
+    def _copy(self, btn: QPushButton, text: str) -> None:
         cb = QGuiApplication.clipboard()
         if cb is not None:
             cb.setText(text)
-        original = button.text()
-        button.setText(S.drawer_copied)
+        original = btn.text()
+        btn.setText(S.drawer_copied)
         self.status_message.emit(S.status_copied_text)
 
         # 以按鈕為綁定物件：面板換成別門課、按鈕被刪除時，排程會自動取消。
-        QTimer.singleShot(1300, button, lambda: button.setText(original))
+        QTimer.singleShot(1300, btn, lambda: btn.setText(original))
 
     def _link_row(
         self,
@@ -446,10 +429,7 @@ class DetailDrawer(QFrame):
         always_open_button: bool = False,
     ) -> None:
         """名稱＋網址（可選取）＋「開啟」「複製」按鈕。"""
-        cap = QLabel(caption, self.body)
-        cap.setObjectName("SecondaryLabel")
-        cap.setWordWrap(True)
-        self.body_layout.addWidget(cap)
+        self._caption(caption)
         shown = url if len(url) <= 72 else url[:69] + "…"
         self.body_layout.addWidget(self._value_label(shown, elide_tip=url if shown != url else ""))
         box = QWidget(self.body)
@@ -498,71 +478,97 @@ class DetailDrawer(QFrame):
         self._fit_cover()
         self.body_layout.addWidget(self.cover)
 
-        title = QLabel(course.title, self.body)
-        title.setObjectName("DrawerTitle")
-        tf = QFont(title.font())
-        tf.setPointSize(13)
-        tf.setBold(True)
-        title.setFont(tf)
-        title.setWordWrap(True)
-        title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.body_layout.addWidget(title)
-        self.lbl_title = title
+        self.lbl_title = label(course.title, self.body, Role.Subtitle, wrap=True, selectable=True)
+        self.body_layout.addWidget(self.lbl_title)
 
         meta_parts = [course.instructor.strip() or S.card_no_instructor]
         site = extract_site_label(course.url)
         if site:
             meta_parts.append(site)
-        price = format_price(course.price_amount, course.price_currency)
-        if price:
-            meta_parts.append(price)
-        meta = QLabel("  ·  ".join(meta_parts), self.body)
-        meta.setObjectName("SecondaryLabel")
-        meta.setWordWrap(True)
-        self.body_layout.addWidget(meta)
-
-        # 狀態膠囊
-        badges = QWidget(self.body)
-        flow = FlowLayout(badges)
-        if course.is_wishlist:
-            flow.addWidget(_pill(S.ownership_wishlist, badges, tag=True))
-        else:
-            flow.addWidget(_pill(download_status_label(course.download_status), badges, tag=True))
-        flow.addWidget(_pill(watch_status_label(course.watch_status), badges))
-        if course.integrity_status != IntegrityStatus.UNKNOWN.value:
-            flow.addWidget(_pill(integrity_status_label(course.integrity_status), badges))
-        sub = subtitle_type_label(course.subtitle_type)
-        if sub:
-            flow.addWidget(_pill(sub, badges))
-        if course.has_assets:
-            flow.addWidget(_pill(S.attr_has_assets, badges))
-        self.body_layout.addWidget(badges)
-
-        if course.is_wishlist:
-            row = QHBoxLayout()
-            row.setContentsMargins(0, 2, 0, 2)
-            btn = QPushButton(S.drawer_btn_mark_purchased, self.body)
-            btn.setObjectName("PrimaryButton")
-            btn.clicked.connect(lambda: self.purchase_requested.emit(int(course.id)))
-            row.addWidget(btn)
-            row.addStretch(1)
-            self.body_layout.addLayout(row)
-            self.btn_mark_purchased = btn
-
-        msg, warn = expiry_message(course, self.today)
-        if msg:
-            lbl = QLabel(msg, self.body)
-            lbl.setObjectName("DrawerWarn" if warn else "MutedLabel")
-            lbl.setWordWrap(True)
-            self.body_layout.addWidget(lbl)
-            self.lbl_expiry = lbl
+        self.body_layout.addWidget(label(" · ".join(meta_parts), self.body, secondary=True, wrap=True))
 
         if course.tags:
             tags = QWidget(self.body)
-            tflow = FlowLayout(tags)
+            flow = FlowLayout(tags, h_spacing=6, v_spacing=6)
             for t in course.tags:
-                tflow.addWidget(_pill(f"#{t}", tags, tag=True))
+                flow.addWidget(Chip(t, tags, self._colors))
             self.body_layout.addWidget(tags)
+
+        msg, warn = expiry_message(course, self.today)
+        if msg:
+            lbl = Notice(self.body, Tone.CAUTION, msg) if warn else label(msg, self.body, secondary=True, wrap=True)
+            self.body_layout.addWidget(lbl)
+            self.lbl_expiry = lbl
+
+        if course.is_wishlist:
+            btn = button(
+                S.drawer_btn_mark_purchased, self.body, icon="check",
+                on_click=lambda: self.purchase_requested.emit(int(course.id)),
+            )
+            self.body_layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignLeft)
+            self.btn_mark_purchased = btn
+
+    def _build_steps(self, course: Course) -> None:
+        self.lbl_step = label("", self.body, Role.Caption, secondary=True)
+        self._section_title(S.drawer_section_steps, self.lbl_step)
+        self.steps = StepTrack(self.body, self._colors)
+        self.body_layout.addWidget(self.steps)
+        self.lbl_status = label("", self.body, wrap=True)
+        self.body_layout.addWidget(self.lbl_status)
+        self._refresh_steps()
+
+    def _refresh_steps(self) -> None:
+        course = self._course
+        if course is None or not hasattr(self, "steps"):
+            return
+        percent, detail = self._upload or (None, "")
+        state = step_state(course, percent)
+        self.steps.set_state(state, highlight=not course.is_wishlist)
+        if course.is_wishlist:
+            self.lbl_step.setText("")
+            self.lbl_status.setText(S.ownership_wishlist)
+            return
+        if state.done >= STEP_COUNT:
+            self.lbl_step.setText(S.drawer_steps_done)
+        else:
+            self.lbl_step.setText(S.drawer_step_of.format(step=state.done + 1, total=STEP_COUNT))
+        if percent is None:
+            self.lbl_status.setText(download_status_label(course.download_status))
+        else:
+            self.lbl_status.setText(detail or S.card_uploading.format(percent=percent))
+
+    def _build_facts(self, course: Course) -> None:
+        """欄位名稱＋內容兩欄；沒填的欄位不顯示。"""
+        integrity = course.integrity_status
+        volume = course.local_volume_label.strip()
+        if serial := course.local_volume_serial.strip():
+            note = S.drawer_volume_serial.format(serial=serial)
+            volume = S.fmt_paren.format(text=volume, note=note) if volume else note
+        facts = (
+            (S.drawer_price, format_price(course.price_amount, course.price_currency)),
+            (S.drawer_channel, course.purchase_channel.strip()),
+            (S.drawer_date, course.purchase_date or ""),
+            (S.drawer_watch, watch_status_label(course.watch_status)),
+            (S.drawer_subtitle, subtitle_type_label(course.subtitle_type)),
+            (S.drawer_assets, S.attr_has_assets if course.has_assets else ""),
+            (S.drawer_integrity, "" if integrity == IntegrityStatus.UNKNOWN.value else integrity_status_label(integrity)),
+            (S.drawer_media_label, course.archive_media_label.strip()),
+            (S.drawer_volume, volume),
+            (S.drawer_added_label, format_iso_to_local(course.created_at)[:10]),
+        )
+        self.body_layout.addWidget(fluent.Divider(Qt.Orientation.Horizontal, self.body))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(6)
+        grid.setColumnStretch(1, 1)
+        for name, value in facts:
+            if not value:
+                continue
+            row = grid.rowCount()
+            top = Qt.AlignmentFlag.AlignTop
+            grid.addWidget(label(name, self.body, secondary=True), row, 0, top)
+            grid.addWidget(self._value_label(value), row, 1, top)
+        self.body_layout.addLayout(grid)
 
     def _build_links(self, course: Course) -> None:
         self._section_title(S.drawer_section_links)
@@ -587,94 +593,59 @@ class DetailDrawer(QFrame):
             if res.url.strip():
                 self._link_row(caption, res.url.strip())
             else:
-                cap = QLabel(caption, self.body)
-                cap.setObjectName("SecondaryLabel")
-                self.body_layout.addWidget(cap)
+                self._caption(caption)
             self._secret_row(res.passcode.strip(), res.archive_password.strip(), primary=False)
 
+    def _emit_folder_action(self, action: str) -> None:
+        if self._course is not None and self._course.id is not None:
+            self.folder_action_requested.emit(action, int(self._course.id))
+
     def _build_local(self, course: Course) -> None:
-        has_any = any(
-            [
-                course.local_folder.strip(),
-                course.archive_media_label.strip(),
-                course.local_volume_label.strip(),
-                course.local_volume_serial.strip(),
-            ]
-        )
-        if not has_any:
+        folder = course.local_folder.strip()
+        if not folder:
             return
         self._section_title(S.drawer_section_local)
-        if course.local_folder.strip():
-            cap = QLabel(S.drawer_folder_label, self.body)
-            cap.setObjectName("SecondaryLabel")
-            self.body_layout.addWidget(cap)
-            self.body_layout.addWidget(self._value_label(course.local_folder.strip()))
-            if course.folder_scanned_at:
-                info = S.drawer_folder_scan.format(
-                    size=format_size_bytes(course.folder_size_bytes),
-                    videos=course.folder_video_count or 0,
-                )
-                info += "  ·  " + S.drawer_scanned_at.format(date=format_iso_to_local(course.folder_scanned_at)[:10])
-                self.body_layout.addWidget(self._value_label(info))
-                if course.folder_has_archives:
-                    warn = QLabel(S.drawer_folder_archives, self.body)
-                    warn.setObjectName("DrawerWarn")
-                    self.body_layout.addWidget(warn)
-            else:
-                self.body_layout.addWidget(self._value_label(S.drawer_folder_not_scanned, muted=True))
-            box = QWidget(self.body)
-            flow = FlowLayout(box, h_spacing=6, v_spacing=6)
-            flow.setContentsMargins(0, 0, 0, 0)
-            cid = int(course.id or 0)
-
-            def action_button(text: str, icon: str, action: str) -> QPushButton:
-                btn = self._small_button(text, icon)
-                btn.setParent(box)
-                btn.clicked.connect(lambda: self.folder_action_requested.emit(action, cid))
-                flow.addWidget(btn)
-                return btn
-
-            self.btn_open_folder = action_button(S.drawer_btn_open_folder, "folder", FOLDER_ACTION_OPEN)
-            self.btn_scan_folder = action_button(S.drawer_btn_scan, "scan", FOLDER_ACTION_SCAN)
-            self.btn_rename_folder = action_button(S.drawer_btn_rename, "edit", FOLDER_ACTION_RENAME)
-            self.btn_extract = action_button(S.drawer_btn_extract, "extract", FOLDER_ACTION_EXTRACT)
-            if course.folder_scanned_at:
-                self.btn_view_tree = action_button(S.drawer_btn_tree, "tree", FOLDER_ACTION_TREE)
-            self.btn_upload = action_button(S.drawer_btn_upload, "upload", FOLDER_ACTION_UPLOAD)
-            self.btn_rclone_cmd = action_button(S.drawer_btn_rclone_cmd, "terminal", FOLDER_ACTION_RCLONE_CMD)
-            self.body_layout.addWidget(box)
-        facts: list[str] = []
-        if course.archive_media_label.strip():
-            facts.append(S.fmt_label_value.format(label=S.drawer_media_label, value=course.archive_media_label.strip()))
-        volume_bits = [b for b in (course.local_volume_label.strip(), course.local_volume_serial.strip()) if b]
-        if volume_bits:
-            text = course.local_volume_label.strip()
-            if course.local_volume_serial.strip():
-                serial = S.drawer_volume_serial.format(serial=course.local_volume_serial.strip())
-                text = S.fmt_paren.format(text=text, note=serial) if text else serial
-            facts.append(S.fmt_label_value.format(label=S.drawer_volume, value=text))
-        if facts:
-            self.body_layout.addWidget(self._value_label("    ".join(facts)))
-
-    def _build_purchase(self, course: Course) -> None:
-        facts: list[str] = []
-        if course.purchase_channel.strip():
-            facts.append(S.fmt_label_value.format(label=S.drawer_channel, value=course.purchase_channel.strip()))
-        if course.purchase_date:
-            facts.append(S.fmt_label_value.format(label=S.drawer_date, value=course.purchase_date))
-        if not facts:
-            return
-        self._section_title(S.drawer_section_purchase)
-        self.body_layout.addWidget(self._value_label("    ".join(facts)))
+        self.body_layout.addWidget(self._value_label(folder))
+        if course.folder_scanned_at:
+            info = S.drawer_folder_scan.format(
+                size=format_size_bytes(course.folder_size_bytes), videos=course.folder_video_count or 0
+            )
+            self._caption(info + " · " + S.drawer_scanned_at.format(date=format_iso_to_local(course.folder_scanned_at)[:10]))
+            if course.folder_has_archives:
+                chip = Chip(S.drawer_folder_archives, self.body, self._colors, Tone.CAUTION, "alert")
+                self.body_layout.addWidget(chip, alignment=Qt.AlignmentFlag.AlignLeft)
+        else:
+            self._caption(S.drawer_folder_not_scanned)
+        box = QWidget(self.body)
+        flow = FlowLayout(box, h_spacing=6, v_spacing=6)
+        actions = [
+            ("btn_scan_folder", S.drawer_btn_scan, "scan", FOLDER_ACTION_SCAN),
+            ("btn_rename_folder", S.drawer_btn_rename, "edit", FOLDER_ACTION_RENAME),
+            ("btn_extract", S.drawer_btn_extract, "extract", FOLDER_ACTION_EXTRACT),
+            ("btn_upload", S.drawer_btn_upload, "upload", FOLDER_ACTION_UPLOAD),
+            ("btn_rclone_cmd", S.drawer_btn_rclone_cmd, "terminal", FOLDER_ACTION_RCLONE_CMD),
+        ]
+        if course.folder_scanned_at:
+            actions.insert(3, ("btn_view_tree", S.drawer_btn_tree, "tree", FOLDER_ACTION_TREE))
+        for attr, text, icon, action in actions:
+            btn = self._small_button(text, icon)
+            btn.clicked.connect(lambda _c=False, a=action: self._emit_folder_action(a))
+            flow.addWidget(btn)
+            setattr(self, attr, btn)
+        self.body_layout.addWidget(box)
 
     def _build_notes(self, course: Course) -> None:
         self._section_title(S.drawer_section_notes)
         notes = course.notes.strip()
-        lbl = self._value_label(notes or S.drawer_no_notes, muted=not notes)
-        self.body_layout.addWidget(lbl)
-        self.lbl_notes = lbl
+        self.lbl_notes = self._value_label(notes or S.drawer_no_notes, muted=not notes)
+        self.body_layout.addWidget(self.lbl_notes)
 
     # ------------------------------------------------------------------
+    def _popup_more(self) -> None:
+        # 按鈕在面板右下角，選單往上開才不會超出視窗
+        size = self.more_menu.sizeHint()
+        self.more_menu.popup(self.btn_more.mapToGlobal(self.btn_more.rect().topRight()) - QPoint(size.width(), size.height()))
+
     def _on_edit(self) -> None:
         if self._course is not None and self._course.id is not None:
             self.edit_requested.emit(int(self._course.id))

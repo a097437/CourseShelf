@@ -309,7 +309,7 @@ def test_auto_update_banner_one_click_upgrade_and_data_preservation(
     # 1. 背景自動檢查完成後，應顯示非阻斷式更新橫幅
     win.start_update_check(manual=False)
     _wait_until(lambda: win.update_banner.isVisible())
-    assert "9.9.0" in win.update_banner_label.text()
+    assert "9.9.0" in win.update_banner.message()
 
     # 2. 開啟更新對話框並執行「一鍵下載並安裝更新」
     def _trigger_one_click_install() -> None:

@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
 import re
 
+import fluentqt
+from PySide6.QtCore import Qt, QTranslator
 import pytest
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
     QComboBox,
-    QGroupBox,
+    QHeaderView,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
-    QTreeWidget,
     QWidget,
 )
 
@@ -26,6 +29,7 @@ from courseshelf.i18n import (
     S,
     Strings,
     current_language,
+    install_qt_translation,
     language_display_name,
     normalize_language,
     set_language,
@@ -40,7 +44,7 @@ from courseshelf.ui.course_form_dialog import CourseFormDialog
 from courseshelf.ui.dialogs_misc import SettingsDialog
 from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.theme import ThemeManager
-from courseshelf.url_parser import detect_cloud_provider_label
+from courseshelf.url_parser import detect_cloud_provider_label, parse_course_url
 
 CJK = re.compile(r"[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]")
 # 使用者名稱可能是中文，路徑（例如資料夾、7-Zip 位置）不算介面文字
@@ -94,20 +98,19 @@ def _visible_texts(root: QWidget, skip: tuple[QWidget, ...] = ()) -> list[str]:
     for w in [root, *root.findChildren(QWidget)]:
         if any(w is s or s.isAncestorOf(w) for s in skip):
             continue
-        texts.append(w.toolTip())
+        texts += [w.toolTip(), w.accessibleName()]
         if isinstance(w, QLabel):
             texts.append(w.text())
         elif isinstance(w, QAbstractButton):
             texts.append(w.text())
-        elif isinstance(w, QGroupBox):
-            texts.append(w.title())
-        elif isinstance(w, (QLineEdit, QPlainTextEdit)):
+        elif isinstance(w, (fluentqt.SettingCard, fluentqt.SettingGroup)):
+            texts += [w.title(), w.description()]
+        elif isinstance(w, (QLineEdit, QPlainTextEdit, fluentqt.TextEdit, fluentqt.DataGrid)):
             texts.append(w.placeholderText())
         elif isinstance(w, QComboBox):
             texts.extend(w.itemText(i) for i in range(w.count()))
-        elif isinstance(w, QTreeWidget):
-            header = w.headerItem()
-            texts.extend(header.text(c) for c in range(header.columnCount()))
+        elif isinstance(w, QHeaderView) and w.model() is not None and w.orientation() == Qt.Orientation.Horizontal:
+            texts.extend(str(w.model().headerData(c, w.orientation()) or "") for c in range(w.count()))
         # 選單本身也是子元件，上面的迴圈已逐一讀到它們的項目，不必再呼叫 act.menu()。
         # PySide6 6.9 對 Qt 內部建立的選單（例如選單列的「更多」按鈕）呼叫 menu() 後，
         # 暫時物件被回收時會連帶刪掉真正的選單。
@@ -161,7 +164,7 @@ def test_english_ui_has_no_chinese_text(qapp: QApplication, tmp_path: Path, engl
 
         dlg = SettingsDialog(win.paths.base_dir, win.theme_manager, language=LANG_EN, parent=win)
         # 語言欄位刻意中英並列，選單項目用各語言自己的名稱
-        assert _visible_texts(dlg, skip=(dlg.language_combo,)) == [S.settings_language_label]
+        assert set(_visible_texts(dlg, skip=(dlg.language_combo,))) == {S.settings_language_label}
         dlg.deleteLater()
 
         check = BatchCheckDialog(lambda: win.db.list_courses(), win)
@@ -175,6 +178,56 @@ def test_english_ui_has_no_chinese_text(qapp: QApplication, tmp_path: Path, engl
         win.close()
         win.deleteLater()
         qapp.processEvents()
+
+
+def test_qt_standard_texts_follow_language(qapp: QApplication) -> None:
+    """確認視窗的按鈕與輸入框右鍵選單是 Qt 內建文字，不在 i18n.py 裡。"""
+
+    def texts() -> list[str]:
+        buttons = QMessageBox.StandardButton
+        box = QMessageBox(QMessageBox.Icon.Question, "", "", buttons.Yes | buttons.No | buttons.Close | buttons.Ok)
+        edit = QLineEdit()
+        menu = edit.createStandardContextMenu()
+        return [b.text() for b in box.buttons()] + [a.text() for a in menu.actions() if a.text()]
+
+    try:
+        set_language(LANG_EN)
+        assert not install_qt_translation(qapp)
+        assert not any(CJK.search(t) for t in texts())
+        set_language(LANG_ZH_TW)
+        assert install_qt_translation(qapp)
+        assert all(CJK.search(t) for t in texts())
+    finally:
+        set_language(LANG_ZH_TW)
+        for translator in qapp.findChildren(QTranslator):
+            qapp.removeTranslator(translator)
+            translator.deleteLater()
+
+
+def test_coloso_site_name_follows_language(english) -> None:
+    assert parse_course_url("https://coloso.global/products/kim01").site_label == "Global"
+    set_language(LANG_ZH_TW)
+    assert parse_course_url("https://coloso.global/products/kim01").site_label == "國際站"
+
+
+def test_no_text_is_read_while_modules_load() -> None:
+    """在函式外讀 S.欄位，文字會固定成載入當下的語言，之後切換也不會變。"""
+
+    def reads(node: ast.AST) -> list[int]:
+        lines = []
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                defaults = [d for d in (*child.args.defaults, *child.args.kw_defaults) if d is not None]
+                lines += [line for d in defaults for line in reads(ast.Expression(d))]
+                continue
+            if isinstance(child, ast.Attribute) and isinstance(child.value, ast.Name) and child.value.id == "S":
+                lines.append(child.lineno)
+            lines += reads(child)
+        return lines
+
+    root = Path(__file__).resolve().parents[1] / "courseshelf"
+    found = {p.name: reads(ast.parse(p.read_text(encoding="utf-8"))) for p in root.rglob("*.py")}
+    assert {name: lines for name, lines in found.items() if lines} == {}
 
 
 def test_settings_dialog_saves_language(qapp: QApplication, tmp_path: Path) -> None:

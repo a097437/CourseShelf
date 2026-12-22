@@ -6,10 +6,11 @@ from pathlib import Path
 import traceback
 from typing import Callable, TypeVar
 
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtWidgets import QWidget
 
 from courseshelf.i18n import S
 from courseshelf.logging_setup import get_logger
+from courseshelf.ui.messages import MessageDialog
 
 T = TypeVar("T")
 
@@ -21,18 +22,10 @@ def show_friendly_error(
     log_path: Path | None = None,
 ) -> None:
     """顯示友善的錯誤提示對話框，並附上紀錄檔位置。"""
-    box = QMessageBox(parent)
-    box.setWindowTitle(S.error_dialog_title)
-    box.setIcon(QMessageBox.Icon.Warning)
-
     lines = [S.error_generic_header, "", f"{S.error_detail_label}{summary}"]
     if log_path is not None:
         lines.extend(["", S.error_log_hint.format(log_path=str(log_path))])
-
-    box.setText("\n".join(lines))
-    if details:
-        box.setDetailedText(details)
-    box.exec()
+    MessageDialog(parent, S.error_dialog_title, "\n".join(lines), close=S.msg_btn_close, details=details).run()
 
 
 def run_safely(

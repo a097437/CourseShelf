@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import sys
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication
+import fluentqt
 from PySide6.QtWidgets import QApplication
 
 from courseshelf import __app_name__, __version__
 from courseshelf.db import CourseDatabase
-from courseshelf.i18n import S, set_language
+from courseshelf.i18n import LANG_EN, S, install_qt_translation, set_language
 from courseshelf.image_store import ImageStore
 from courseshelf.logging_setup import get_logger, install_global_excepthook, setup_logging
 from courseshelf.paths import DataPaths
@@ -22,10 +21,8 @@ from courseshelf.ui.theme import ThemeManager
 
 
 def main(argv: list[str] | None = None) -> int:
-    # Qt 6 原生開啟高 DPI，設定分數縮放不模糊
-    QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
-        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
-    )
+    # 必須在建立 QApplication 之前呼叫，分數縮放（例如 125%）才不會模糊
+    fluentqt.prepare_high_dpi_application()
 
     paths = DataPaths.create()
     logger = setup_logging(paths.log_path)
@@ -33,12 +30,14 @@ def main(argv: list[str] | None = None) -> int:
     # 介面語言必須在建立任何視窗（含應用程式顯示名稱）之前套用
     settings_store = SettingsStore(paths.settings_path)
     initial_settings = settings_store.load()
-    set_language(initial_settings.language)
+    language = set_language(initial_settings.language)
 
     app = QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName(__app_name__)
     app.setApplicationDisplayName(S.app_title)
     app.setApplicationVersion(__version__)
+    if not install_qt_translation(app) and language != LANG_EN:
+        logger.warning("Qt zh_TW translation not found; standard buttons will be in English")
 
     guard = SingleInstanceGuard(server_name_for(paths.base_dir))
     if not guard.try_acquire():
@@ -56,7 +55,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     try:
-        theme_manager = ThemeManager(app, initial_mode=initial_settings.get_theme_mode())
+        theme_manager = ThemeManager(
+            app,
+            initial_mode=initial_settings.get_theme_mode(),
+            initial_family=initial_settings.get_color_family(),
+        )
 
         # 舊資料庫升級結構前，先在 backups 內留一份原檔
         db = CourseDatabase(paths.db_path, pre_migration_backup_dir=paths.backups_dir)

@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-import tempfile
-
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 
 ICON_NAMES = (
     "open", "folder", "copy", "edit", "chevron", "close", "panel", "trash",
     "scan", "extract", "tree", "upload", "terminal", "grid", "list", "library",
-    "heart", "clock", "alert", "cloud", "tag", "checklist", "settings", "add", "check",
+    "heart", "clock", "alert", "cloud", "tag", "checklist", "settings", "add", "check", "swatch", "more",
 )
 
 
@@ -32,7 +29,11 @@ def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None
     painter.setPen(pen)
     painter.setBrush(Qt.BrushStyle.NoBrush)
 
-    if name == "add":
+    if name == "swatch":  # 色票：實心圓角方塊
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        painter.drawRoundedRect(QRectF(p(0.06, 0.06), p(0.94, 0.94)), s * 0.2, s * 0.2)
+    elif name == "add":
         painter.drawLine(p(0.15, 0.5), p(0.85, 0.5))
         painter.drawLine(p(0.5, 0.15), p(0.5, 0.85))
     elif name == "grid":
@@ -162,6 +163,11 @@ def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None
             painter.drawLine(p(0.5, 0.86), p(0.5, 0.5))
             painter.drawPolyline([p(0.38, 0.62), p(0.5, 0.5), p(0.62, 0.62)])
         painter.drawPath(cloud)
+    elif name == "more":  # 三個點
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        for x in (0.2, 0.5, 0.8):
+            painter.drawEllipse(p(x, 0.5), s * 0.08, s * 0.08)
     elif name == "terminal":  # 終端機提示字元
         painter.drawRoundedRect(QRectF(p(0.1, 0.18), p(0.9, 0.82)), s * 0.07, s * 0.07)
         prompt = QPainterPath(p(0.26, 0.38))
@@ -184,25 +190,3 @@ def make_icon(name: str, color: str | QColor, size: int = 16) -> QIcon:
         px.setDevicePixelRatio(scale)
         icon.addPixmap(px)
     return icon
-
-
-def _theme_asset_dir() -> Path:
-    path = Path(tempfile.gettempdir()) / "CourseShelf_theme"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def icon_png_path(name: str, color: str, size: int = 24) -> str:
-    """把圖示寫成 PNG（樣式表 url() 只能讀檔案），回傳正斜線路徑；同色同名只產生一次。"""
-    safe_color = color.lstrip("#").lower()
-    target = _theme_asset_dir() / f"{name}-{safe_color}-{size}.png"
-    if not target.is_file():
-        img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
-        img.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(img)
-        draw_icon(painter, name, QRectF(0, 0, size, size), QColor(color))
-        painter.end()
-        tmp = target.with_suffix(".tmp.png")
-        img.save(str(tmp), "PNG")
-        tmp.replace(target)
-    return target.as_posix()

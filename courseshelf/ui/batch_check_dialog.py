@@ -2,24 +2,10 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
-from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QCheckBox,
-    QDialog,
-    QHBoxLayout,
-    QHeaderView,
-    QLabel,
-    QPlainTextEdit,
-    QProgressBar,
-    QPushButton,
-    QSplitter,
-    QTreeWidget,
-    QTreeWidgetItem,
-    QVBoxLayout,
-    QWidget,
-)
+import fluentqt as fluent
+from PySide6.QtCore import QModelIndex, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QGuiApplication, QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QSplitter, QVBoxLayout, QWidget
 
 from courseshelf.dup_checker import (
     CATEGORY_ORDER,
@@ -36,6 +22,9 @@ from courseshelf.dup_checker import (
 )
 from courseshelf.i18n import S
 from courseshelf.models import Course
+from courseshelf.ui.fluent import ButtonStyle, MonoText, ProgressLine, Role, button, check, label
+from courseshelf.ui.form_widgets import hbox
+from courseshelf.ui.work_dialog import WorkDialog
 
 ROLE_COURSE_ID = Qt.ItemDataRole.UserRole + 1
 
@@ -98,7 +87,7 @@ class BatchCheckWorker(QThread):
         self.done.emit(results)
 
 
-class BatchCheckDialog(QDialog):
+class BatchCheckDialog(WorkDialog):
     """非強制回應視窗：可以一邊比對結果、一邊在主視窗查看課程。"""
 
     course_activated = Signal(int)
@@ -106,111 +95,84 @@ class BatchCheckDialog(QDialog):
 
     def __init__(self, load_courses, parent=None) -> None:
         """load_courses：回傳目前所有課程的函式（每次比對時重新讀取，確保結果是最新的）。"""
-        super().__init__(parent)
-        self.setWindowTitle(S.batch_check_title)
-        self.setObjectName("BatchCheckDialog")
+        super().__init__(S.batch_check_title, parent)
         self.setModal(False)
-        self.resize(860, 640)
+        self.setMinimumSize(680, 480)
+        self.fit_to_screen(QSize(920, 740))
         self._load_courses = load_courses
         self._worker: BatchCheckWorker | None = None
         self.results: list[CheckResult] = []
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 12)
-        root.setSpacing(10)
-
-        hint = QLabel(S.batch_check_hint, self)
-        hint.setObjectName("SecondaryLabel")
-        hint.setWordWrap(True)
-        root.addWidget(hint)
-
+        self.body.addWidget(label(S.batch_check_hint, self, secondary=True, wrap=True))
         splitter = QSplitter(Qt.Orientation.Vertical, self)
         splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(12)
 
         # 上半：輸入區
         top = QWidget(splitter)
+        self.input_edit = MonoText(top)
+        self.input_edit.setPlaceholderText(S.batch_check_placeholder)
+        self.input_edit.setAccessibleName(S.batch_check_col_input)
+        self.btn_paste = button(S.batch_check_paste, top, on_click=self.paste_from_clipboard)
+        self.btn_clear = button(S.batch_check_clear, top, style=ButtonStyle.Subtle, on_click=self.input_edit.clear)
+        self.lbl_count = label("", top, Role.Caption, secondary=True)
+        self.progress = ProgressLine(top)
+        self.progress.hide()
+        self.btn_run = button(S.batch_check_run, top, style=ButtonStyle.Accent, on_click=self._on_run_clicked)
+        self.btn_run.setDefault(True)
         top_lay = QVBoxLayout(top)
         top_lay.setContentsMargins(0, 0, 0, 0)
-        top_lay.setSpacing(6)
-        self.input_edit = QPlainTextEdit(top)
-        self.input_edit.setPlaceholderText(S.batch_check_placeholder)
-        self.input_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        mono.setPointSize(max(9, QFont().pointSize()))
-        self.input_edit.setFont(mono)
-        top_lay.addWidget(self.input_edit, stretch=1)
-
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        self.btn_paste = QPushButton(S.batch_check_paste, top)
-        self.btn_paste.clicked.connect(self.paste_from_clipboard)
-        row.addWidget(self.btn_paste)
-        self.btn_clear = QPushButton(S.batch_check_clear, top)
-        self.btn_clear.clicked.connect(self.input_edit.clear)
-        row.addWidget(self.btn_clear)
-        self.lbl_count = QLabel("", top)
-        self.lbl_count.setObjectName("MutedLabel")
-        row.addWidget(self.lbl_count)
-        row.addStretch(1)
-        self.progress = QProgressBar(top)
-        self.progress.setFixedWidth(160)
-        self.progress.setTextVisible(False)
-        self.progress.hide()
-        row.addWidget(self.progress)
-        self.btn_run = QPushButton(S.batch_check_run, top)
-        self.btn_run.setObjectName("PrimaryButton")
-        self.btn_run.setDefault(True)
-        self.btn_run.clicked.connect(self._on_run_clicked)
+        top_lay.setSpacing(8)
+        top_lay.addWidget(self.input_edit, 1)
+        row = hbox(self.btn_paste, self.btn_clear, self.lbl_count)
+        row.addWidget(self.progress, 2)
         row.addWidget(self.btn_run)
         top_lay.addLayout(row)
 
         # 下半：結果
         bottom = QWidget(splitter)
-        bot_lay = QVBoxLayout(bottom)
-        bot_lay.setContentsMargins(0, 0, 0, 0)
-        bot_lay.setSpacing(6)
-        self.lbl_summary = QLabel("", bottom)
-        self.lbl_summary.setWordWrap(True)
-        bot_lay.addWidget(self.lbl_summary)
-        self.tree = QTreeWidget(bottom)
-        self.tree.setColumnCount(3)
-        self.tree.setHeaderLabels([S.batch_check_col_input, S.batch_check_col_match, S.batch_check_col_reason])
-        self.tree.setRootIsDecorated(True)
-        self.tree.setUniformRowHeights(True)
-        self.tree.setAlternatingRowColors(True)
-        self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.lbl_summary = label("", bottom, Role.BodyStrong, wrap=True)
+        self.found = QStandardItemModel(0, 3, self)
+        self.found.setHorizontalHeaderLabels([S.batch_check_col_input, S.batch_check_col_match, S.batch_check_col_reason])
+        self.tree = fluent.TreeView(bottom)
+        self.tree.setModel(self.found)
+        self.tree.setAccessibleName(S.batch_check_title)
+        self.tree.setToolTip(S.batch_check_open_tip)
         self.tree.setTextElideMode(Qt.TextElideMode.ElideRight)
-        header = self.tree.header()
+        self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        # TreeView 自帶的表頭套不到程式的樣式表，換成一般表頭
+        header = QHeaderView(Qt.Orientation.Horizontal, self.tree)
+        header.setObjectName("ResultHeader")
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.tree.setHeader(header)
+        self.tree.setHeaderHidden(False)
         header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self.tree.setToolTip(S.batch_check_open_tip)
-        self.tree.itemDoubleClicked.connect(self._on_item_double_clicked)
-        bot_lay.addWidget(self.tree, stretch=1)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
+        header.resizeSection(2, 210)
+        self.tree.doubleClicked.connect(self._on_row_activated)
+        bot_lay = QVBoxLayout(bottom)
+        bot_lay.setContentsMargins(0, 0, 0, 0)
+        bot_lay.setSpacing(8)
+        bot_lay.addWidget(self.lbl_summary)
+        bot_lay.addWidget(self.tree, 1)
 
         splitter.addWidget(top)
         splitter.addWidget(bottom)
         splitter.setStretchFactor(0, 2)
         splitter.setStretchFactor(1, 3)
-        root.addWidget(splitter, stretch=1)
+        self.body.addWidget(splitter, 1)
 
-        foot = QHBoxLayout()
-        self.chk_include_wishlist = QCheckBox(S.batch_check_include_wishlist, self)
-        self.chk_include_wishlist.setChecked(True)
-        foot.addWidget(self.chk_include_wishlist)
-        foot.addSpacing(12)
-        self.lbl_copy = QLabel("", self)
-        self.lbl_copy.setObjectName("MutedLabel")
-        foot.addWidget(self.lbl_copy, stretch=1)
-        self.btn_copy = QPushButton(S.batch_check_copy_not_owned, self)
+        self.chk_include_wishlist = check(S.batch_check_include_wishlist, self, checked=True)
+        self.lbl_copy = label("", self, Role.Caption, secondary=True)
+        self.add_side_action(self.chk_include_wishlist)
+        self.add_side_action(self.lbl_copy)
+        self.btn_copy = button(S.batch_check_copy_not_owned, self, icon="copy", on_click=self.copy_not_owned)
         self.btn_copy.setEnabled(False)
-        self.btn_copy.clicked.connect(self.copy_not_owned)
-        foot.addWidget(self.btn_copy)
-        self.btn_close = QPushButton(S.batch_check_close, self)
-        self.btn_close.clicked.connect(self.close)
-        foot.addWidget(self.btn_close)
-        root.addLayout(foot)
+        self.btn_close = button(S.batch_check_close, self, on_click=self.close)
+        self.add_action(self.btn_copy)
+        self.add_action(self.btn_close)
 
         self._count_timer = QTimer(self)
         self._count_timer.setSingleShot(True)
@@ -288,37 +250,32 @@ class BatchCheckDialog(QDialog):
             self._worker.deleteLater()
         self._worker = None
 
+    @staticmethod
+    def _row(line: str, match: CheckMatch | None) -> list[QStandardItem]:
+        texts = (line, match_label(match) if match else "", match_reason(match) if match else "")
+        cells = [QStandardItem(text) for text in texts]
+        for cell, text in zip(cells, texts):
+            cell.setToolTip(text)
+        if match is not None:
+            cells[0].setData(match.course.id, ROLE_COURSE_ID)
+        return cells
+
     def _populate(self, results: list[CheckResult]) -> None:
-        self.tree.clear()
+        self.found.removeRows(0, self.found.rowCount())
         groups = group_results(results)
-        bold = QFont(self.tree.font())
-        bold.setBold(True)
         for cat in CATEGORY_ORDER:
             items = groups[cat]
             if not items:
                 continue
-            top = QTreeWidgetItem([S.batch_check_cat_count.format(name=category_label(cat), count=len(items))])
-            top.setFont(0, bold)
-            top.setData(0, Qt.ItemDataRole.UserRole, cat.value)
-            self.tree.addTopLevelItem(top)
+            top = QStandardItem(S.batch_check_cat_count.format(name=category_label(cat), count=len(items)))
             for r in items:
-                first = r.matches[0] if r.matches else None
-                child = QTreeWidgetItem([
-                    r.query.line,
-                    match_label(first) if first else "",
-                    match_reason(first) if first else "",
-                ])
-                child.setToolTip(0, r.query.line)
-                if first is not None:
-                    child.setData(0, ROLE_COURSE_ID, first.course.id)
-                    child.setToolTip(1, match_label(first))
-                top.addChild(child)
+                cells = self._row(r.query.line, r.matches[0] if r.matches else None)
+                top.appendRow(cells)
                 for extra in r.matches[1:]:
-                    sub = QTreeWidgetItem(["", match_label(extra), match_reason(extra)])
-                    sub.setData(0, ROLE_COURSE_ID, extra.course.id)
-                    sub.setToolTip(1, match_label(extra))
-                    child.addChild(sub)
-            top.setExpanded(True)
+                    cells[0].appendRow(self._row("", extra))
+            self.found.appendRow([top, QStandardItem(), QStandardItem()])
+            self.tree.setFirstColumnSpanned(top.row(), QModelIndex(), True)
+            self.tree.expand(top.index())
         counts = {cat: len(groups[cat]) for cat in CATEGORY_ORDER}
         self.lbl_summary.setText(
             S.batch_check_summary.format(
@@ -331,8 +288,8 @@ class BatchCheckDialog(QDialog):
         )
         self.btn_copy.setEnabled(bool(results))
 
-    def _on_item_double_clicked(self, item: QTreeWidgetItem, _column: int) -> None:
-        course_id = item.data(0, ROLE_COURSE_ID)
+    def _on_row_activated(self, index: QModelIndex) -> None:
+        course_id = index.siblingAtColumn(0).data(ROLE_COURSE_ID)
         if course_id is not None:
             self.course_activated.emit(int(course_id))
 

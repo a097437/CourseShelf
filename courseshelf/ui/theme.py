@@ -1,135 +1,361 @@
-"""淺色、深色與跟隨系統主題配色管理模組。"""
+"""介面配色：把 FluentQt 色票套用到 FluentQt 元件、一般 Qt 元件與自繪卡片，並支援即時切換。
+
+顏色只有一個來源，就是 FluentQt 的色票；主題色系（`ColorFamily`）只改寫其中幾個。
+`ThemeColors` 把色票對應到一般 Qt 元件的各個部位，調色盤、樣式表與自繪都讀它。
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import ctypes
+from ctypes import wintypes
+from dataclasses import dataclass, replace
+from enum import Enum
+import sys
+from typing import NamedTuple
 
+import fluentqt
+from fluentqt import Theme
+from fluentqt.foundation import apply_theme_overrides, derive_brand_overrides, reset_theme_tokens
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication
 
-from courseshelf.models import ThemeMode
-from courseshelf.ui.icons import icon_png_path
+from courseshelf.logging_setup import get_logger
+from courseshelf.models import ColorFamily, ThemeMode
+from courseshelf.ui.cover import set_muted_covers
+
+# ----------------------------------------------------------------------
+# 主題色系
+# ----------------------------------------------------------------------
+
+
+class _Family(NamedTuple):
+    """強調色，以及淺色的（視窗底, 內容底, 強調文字）與深色的（視窗底, 內容底）。"""
+
+    accent: str
+    light: tuple[str, str, str] | None = None
+    dark: tuple[str, str] | None = None
+
+
+_FAMILIES: dict[ColorFamily, _Family] = {
+    # 強調色取自程式圖示，底色沿用 FluentQt 的中性灰
+    ColorFamily.DEFAULT: _Family("#2855B8"),
+    ColorFamily.MORANDI_BLUE: _Family("#7289A0", ("#E9EDF1", "#F9FBFC", "#475D73"), ("#1E2124", "#292D31")),
+    ColorFamily.MORANDI_SAGE: _Family("#7B8C75", ("#EAEEE9", "#F9FBF9", "#50604B"), ("#1F221E", "#2A2D29")),
+    ColorFamily.MORANDI_ROSE: _Family("#A47881", ("#F1EBEC", "#FCF9FA", "#764E56"), ("#242020", "#312B2C")),
+    ColorFamily.MORANDI_MAUVE: _Family("#907E9B", ("#EEEBF0", "#FBFAFC", "#64536E"), ("#222023", "#2E2B30")),
+    ColorFamily.MORANDI_OAT: _Family("#9A8167", ("#F0ECE8", "#FCFAF8", "#6D563D"), ("#23201D", "#2F2C28")),
+}
+
+# 莫蘭迪色系共用的狀態色：黃、綠、紅、藍的意義不變，只降低彩度，和灰調底色才協調
+_MORANDI_STATUS = {
+    "light": {
+        "systemCaution": "#735727", "systemCautionBg": "#EFE6D7",
+        "systemSuccess": "#476643", "systemSuccessBg": "#DFEBDE",
+        "systemCritical": "#983830", "systemCriticalBg": "#FADFDB",
+        "systemInfo": "#435F7A", "systemInfoBg": "#DCE9F6",
+    },
+    "dark": {
+        "systemCaution": "#E0C59C", "systemCautionBg": "#3A3328",
+        "systemSuccess": "#B3D4AF", "systemSuccessBg": "#2E372D",
+        "systemCritical": "#F7A096", "systemCriticalBg": "#472C28",
+        "systemInfo": "#AACDF0", "systemInfoBg": "#2B353F",
+    },
+}
+
+
+def family_accent(family: ColorFamily) -> str:
+    """色系的代表色（設定選單的色票）。"""
+    return _FAMILIES[family].accent
+
+
+def token_overrides(family: ColorFamily) -> dict[str, dict[str, str]]:
+    """這個色系要改寫的 FluentQt 色票；高對比使用固定配色，不改寫。"""
+    spec = _FAMILIES[family]
+    overrides = derive_brand_overrides(spec.accent)
+    if spec.light is not None:
+        canvas, layer, text_accent = spec.light
+        overrides["light"] |= _MORANDI_STATUS["light"] | {
+            "textAccentPrimary": text_accent,
+            "bgCanvas": canvas,
+            "bgLayer": layer,
+            "bgLayerAlt": _over("#80FFFFFF", canvas),
+            "bgSolid": _over("#05000000", canvas),
+        }
+    if spec.dark is not None:
+        canvas, layer = spec.dark
+        overrides["dark"] |= _MORANDI_STATUS["dark"] | {
+            "bgCanvas": canvas,
+            "bgLayer": layer,
+            "bgLayerAlt": _over("#14FFFFFF", layer),
+            "bgSolid": _over("#1E000000", canvas),
+        }
+    return overrides
+
+
+def _over(top: str, base: str) -> str:
+    """把半透明色疊在底色上，算出畫面上實際看到的顏色。"""
+    t, b = QColor(top), QColor(base)
+    a = t.alphaF()
+    return QColor.fromRgbF(*(x * a + y * (1 - a) for x, y in zip(t.getRgbF()[:3], b.getRgbF()[:3]))).name()
+
+
+def _alpha(color: str, opacity: float) -> str:
+    c = QColor(color)
+    c.setAlphaF(opacity)
+    return c.name(QColor.NameFormat.HexArgb)
+
+
+# ----------------------------------------------------------------------
+# 一般 Qt 元件與自繪卡片的顏色
+# ----------------------------------------------------------------------
+
+
+class Tone(Enum):
+    """狀態膠囊的語意。"""
+
+    NEUTRAL = "neutral"
+    ACCENT = "accent"
+    CAUTION = "caution"
+    CRITICAL = "critical"
+    SUCCESS = "success"
 
 
 @dataclass(frozen=True)
 class ThemeColors:
-    is_dark: bool
+    """各部位的顏色字串；`#AARRGGBB` 是半透明色，可以疊在任何底色上。"""
+
+    theme: Theme
+    # 底色
     bg_window: str
     bg_surface: str
     bg_elevated: str
     bg_card: str
     bg_card_hover: str
     bg_card_selected: str
-    bg_input: str
+    # 按鈕與輸入框
+    control_bg: str
+    control_hover: str
+    control_pressed: str
+    subtle_hover: str
+    # 線條
     border: str
+    border_control: str
     border_strong: str
-    border_selected: str
+    # 文字
     text_primary: str
     text_secondary: str
     text_muted: str
+    text_disabled: str
+    text_accent: str
+    # 強調色
     accent: str
     accent_hover: str
+    accent_pressed: str
     accent_fg: str
-    tag_bg: str
-    tag_fg: str
-    site_bg: str
-    site_fg: str
+    accent_subtle: str
+    # 選取的列與選單項目
+    selection_bg: str
+    selection_fg: str
+    # 膠囊與狀態色
+    pill_bg: str
+    pill_fg: str
     warn_bg: str
-    warn_border: str
     warn_fg: str
+    success_bg: str
+    success_fg: str
+    danger_bg: str
     danger: str
-    danger_hover: str
+    # 保存刻度還沒完成的段落
+    step_rail: str
+
+    @property
+    def is_dark(self) -> bool:
+        return self.theme != Theme.Light
+
+    @property
+    def is_high_contrast(self) -> bool:
+        return self.theme == Theme.HighContrast
+
+    def tone(self, tone: Tone) -> tuple[str, str]:
+        """狀態膠囊的（底色, 文字色）。"""
+        return {
+            Tone.NEUTRAL: (self.pill_bg, self.pill_fg),
+            Tone.ACCENT: (self.accent_subtle, self.text_accent),
+            Tone.CAUTION: (self.warn_bg, self.warn_fg),
+            Tone.CRITICAL: (self.danger_bg, self.danger),
+            Tone.SUCCESS: (self.success_bg, self.success_fg),
+        }[tone]
+
+    def solid_tone(self, tone: Tone) -> tuple[str, str]:
+        """疊在封面圖上的徽章（底色, 文字色）；底色不透明，不受圖片影響。"""
+        if tone == Tone.NEUTRAL:
+            return self.bg_surface, self.text_primary
+        if tone == Tone.ACCENT:
+            return self.accent, self.accent_fg
+        bg, fg = self.tone(tone)
+        return fg, bg
 
 
-LIGHT_COLORS = ThemeColors(
-    is_dark=False,
-    bg_window="#F1F4F8",
-    bg_surface="#FFFFFF",
-    bg_elevated="#F7F9FC",
-    bg_card="#FFFFFF",
-    bg_card_hover="#F7FBFF",
-    bg_card_selected="#E8F3FF",
-    bg_input="#FFFFFF",
-    border="#DCE2E9",
-    border_strong="#BBC4CF",
-    border_selected="#005FB8",
-    text_primary="#192330",
-    text_secondary="#414E5D",
-    text_muted="#596575",
-    accent="#005FB8",
-    accent_hover="#004E99",
-    accent_fg="#FFFFFF",
-    tag_bg="#DFEEFF",
-    tag_fg="#004C94",
-    site_bg="#EDF1F5",
-    site_fg="#425264",
-    warn_bg="#FFF7E6",
-    warn_border="#F0B849",
-    warn_fg="#8A5300",
-    danger="#B4232D",
-    danger_hover="#9F1F28",
-)
-
-DARK_COLORS = ThemeColors(
-    is_dark=True,
-    bg_window="#191B1F",
-    bg_surface="#22252A",
-    bg_elevated="#282C32",
-    bg_card="#272B31",
-    bg_card_hover="#303740",
-    bg_card_selected="#193956",
-    bg_input="#2C3037",
-    border="#383E46",
-    border_strong="#505863",
-    border_selected="#72C4FF",
-    text_primary="#F6F8FC",
-    text_secondary="#C8D0DB",
-    text_muted="#ACB9CA",
-    accent="#72C4FF",
-    accent_hover="#91D0FF",
-    accent_fg="#082034",
-    tag_bg="#213E59",
-    tag_fg="#A9D8FF",
-    site_bg="#343B45",
-    site_fg="#D0D8E4",
-    warn_bg="#3A2E1A",
-    warn_border="#C78F2C",
-    warn_fg="#FFD584",
-    danger="#FF9CA2",
-    danger_hover="#FFB5BB",
-)
+def _builtin_tokens() -> dict[Theme, dict[str, str]]:
+    """FluentQt 內建的三套色票。"""
+    exported = fluentqt.export_dtcg_tokens()["color"]
+    result: dict[Theme, dict[str, str]] = {}
+    for theme, key in ((Theme.Light, "light"), (Theme.Dark, "dark"), (Theme.HighContrast, "contrast")):
+        result[theme] = {}
+        for name, token in exported[key].items():
+            value = token["$value"]
+            color = QColor.fromRgbF(*value["components"], value.get("alpha", 1.0))
+            result[theme][name] = color.name(QColor.NameFormat.HexArgb)
+    return result
 
 
-def detect_system_dark() -> bool:
-    """偵測作業系統目前是否為深色模式。"""
-    hints = QGuiApplication.styleHints()
-    if hasattr(hints, "colorScheme"):
-        scheme = hints.colorScheme()
-        if scheme == Qt.ColorScheme.Dark:
-            return True
-        if scheme == Qt.ColorScheme.Light:
-            return False
-    palette = QGuiApplication.palette()
-    return palette.color(QPalette.ColorRole.Window).lightness() < 128
+_BUILTIN_TOKENS = _builtin_tokens()
+
+
+def theme_colors(theme: Theme, family: ColorFamily = ColorFamily.DEFAULT) -> ThemeColors:
+    """把 FluentQt 色票換算成一般 Qt 元件要用的顏色。"""
+    t = dict(_BUILTIN_TOKENS[theme])
+    if theme != Theme.HighContrast:
+        t |= token_overrides(family)["dark" if theme == Theme.Dark else "light"]
+    canvas, layer = t["bgCanvas"], t["bgLayer"]
+    accent = t["accentDefault"]
+    # 強調色疊在底色上的淡色塊；淺色主題再淡一點，上面的灰字才夠清楚
+    selected = _over(_alpha(accent, 0.14 if theme == Theme.Dark else 0.08), layer)
+    colors = ThemeColors(
+        theme=theme,
+        bg_window=_over(canvas, canvas),
+        bg_surface=_over(layer, layer),
+        bg_elevated=_over(t["bgLayerOverlay"], canvas),
+        bg_card=_over(layer, layer),
+        bg_card_hover=_over(t["controlSecondary"], canvas),
+        bg_card_selected=selected,
+        control_bg=_over(t["controlDefault"], layer),
+        control_hover=_over(t["controlSecondary"], layer),
+        control_pressed=_over(t["controlTertiary"], layer),
+        subtle_hover=t["subtleSecondary"],
+        border=_over(t["strokeDivider"], layer),
+        border_control=_over(t["strokeSecondary"], layer),
+        border_strong=_over(t["strokeStrong"], layer),
+        text_primary=_over(t["textPrimary"], layer),
+        text_secondary=_over(t["textSecondary"], layer),
+        # FluentQt 的第三層文字在淺色主題只有 3.2:1，要讀的字一律用到第二層
+        text_muted=_over(t["textSecondary"], layer),
+        text_disabled=_over(t["textDisabled"], layer),
+        text_accent=_over(t["textAccentPrimary"], layer),
+        accent=_over(accent, layer),
+        accent_hover=_over(t["accentSecondary"], layer),
+        accent_pressed=_over(t["accentTertiary"], layer),
+        accent_fg=_over(t["textOnAccent"], layer),
+        accent_subtle=_alpha(accent, 0.14 if theme == Theme.Dark else 0.10),
+        selection_bg=_over(_alpha(accent, 0.20), layer),
+        selection_fg=_over(t["textPrimary"], layer),
+        pill_bg=t["subtleSecondary"],
+        pill_fg=_over(t["textSecondary"], layer),
+        warn_bg=_over(t["systemCautionBg"], layer),
+        warn_fg=_over(t["systemCaution"], layer),
+        success_bg=_over(t["systemSuccessBg"], layer),
+        success_fg=_over(t["systemSuccess"], layer),
+        danger_bg=_over(t["systemCriticalBg"], layer),
+        danger=_over(t["systemCritical"], layer),
+        step_rail=_over(_alpha(t["textPrimary"], 0.16 if theme == Theme.Dark else 0.10), layer),
+    )
+    if colors.is_high_contrast:
+        # 高對比不靠底色深淺分辨狀態：選取的列整條反白，膠囊改成黑底加外框
+        colors = replace(
+            colors,
+            bg_card_selected=colors.bg_card_hover,
+            selection_bg=colors.accent,
+            selection_fg=colors.accent_fg,
+            text_accent=colors.accent,
+            accent_subtle=colors.bg_card,
+            pill_bg=colors.bg_card,
+        )
+    return colors
+
+
+LIGHT_COLORS = theme_colors(Theme.Light)
+DARK_COLORS = theme_colors(Theme.Dark)
+HIGH_CONTRAST_COLORS = theme_colors(Theme.HighContrast)
+
+# ----------------------------------------------------------------------
+# 跟隨系統
+# ----------------------------------------------------------------------
+
+
+class _HighContrastInfo(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.UINT),
+        ("dwFlags", wintypes.DWORD),
+        ("lpszDefaultScheme", wintypes.LPWSTR),
+    ]
+
+
+def windows_high_contrast_on() -> bool:
+    """Windows 是否開啟了對比佈景主題。"""
+    if sys.platform != "win32":
+        return False
+    info = _HighContrastInfo()
+    info.cbSize = ctypes.sizeof(info)
+    spi_get_high_contrast, hcf_on = 0x0042, 0x00000001
+    ok = ctypes.windll.user32.SystemParametersInfoW(spi_get_high_contrast, info.cbSize, ctypes.byref(info), 0)
+    return bool(ok) and bool(info.dwFlags & hcf_on)
+
+
+def system_theme() -> Theme:
+    """「跟隨系統」目前要用的主題。"""
+    if windows_high_contrast_on():
+        return Theme.HighContrast
+    if QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark:
+        return Theme.Dark
+    return Theme.Light
+
+
+# ----------------------------------------------------------------------
+# 套用
+# ----------------------------------------------------------------------
+
+_FIXED_THEMES = {
+    ThemeMode.LIGHT: Theme.Light,
+    ThemeMode.DARK: Theme.Dark,
+    ThemeMode.HIGH_CONTRAST: Theme.HighContrast,
+}
+
+
+_current = LIGHT_COLORS
+
+
+def current_colors() -> ThemeColors:
+    """目前套用中的主題顏色；給沒有直接拿到 ThemeManager 的對話框使用。"""
+    return _current
 
 
 class ThemeManager(QObject):
-    """統一管理 QPalette、QSS 樣式表與自繪卡片色票，並支援即時切換。"""
+    """同步 FluentQt 主題、一般 Qt 元件的調色盤與樣式表，以及自繪卡片的顏色。"""
 
     theme_changed = Signal(object)  # 發送更新後的 ThemeColors
 
-    def __init__(self, app: QApplication, initial_mode: ThemeMode = ThemeMode.SYSTEM) -> None:
+    def __init__(
+        self,
+        app: QApplication,
+        initial_mode: ThemeMode = ThemeMode.SYSTEM,
+        initial_family: ColorFamily = ColorFamily.DEFAULT,
+    ) -> None:
         super().__init__(app)
         self._app = app
         self._mode = initial_mode
+        self._family = initial_family
         self._colors = LIGHT_COLORS
 
+        if not fluentqt.initialize_resources():
+            get_logger().warning("FluentQt resources failed to load; icons and fonts may be missing")
         self._app.setStyle("Fusion")
-        hints = QGuiApplication.styleHints()
-        if hasattr(hints, "colorSchemeChanged"):
-            hints.colorSchemeChanged.connect(self._on_system_scheme_changed)
+        # Qt 先發出通知才更新自己的系統調色盤，排到下一輪事件再套用才不會被蓋回去
+        QGuiApplication.styleHints().colorSchemeChanged.connect(
+            self._on_system_scheme_changed, Qt.ConnectionType.QueuedConnection
+        )
 
+        self._sync_family_tokens()
         self.set_theme_mode(initial_mode)
 
     @property
@@ -137,494 +363,218 @@ class ThemeManager(QObject):
         return self._mode
 
     @property
+    def family(self) -> ColorFamily:
+        return self._family
+
+    @property
     def colors(self) -> ThemeColors:
         return self._colors
 
     def set_theme_mode(self, mode: ThemeMode) -> None:
         self._mode = mode
-        use_dark = (
-            True
-            if mode == ThemeMode.DARK
-            else False
-            if mode == ThemeMode.LIGHT
-            else detect_system_dark()
-        )
-        self._colors = DARK_COLORS if use_dark else LIGHT_COLORS
-        self._apply_palette(self._colors)
-        self._app.setStyleSheet(self._build_stylesheet(self._colors))
-        self.theme_changed.emit(self._colors)
+        # 視窗標題列跟著 Qt 的色彩模式走，要和程式選的主題一致；「跟隨系統」則交還給 Windows
+        hints = QGuiApplication.styleHints()
+        if mode == ThemeMode.SYSTEM:
+            hints.unsetColorScheme()
+        else:
+            hints.setColorScheme(Qt.ColorScheme.Light if mode == ThemeMode.LIGHT else Qt.ColorScheme.Dark)
+        self._apply()
+
+    def set_color_family(self, family: ColorFamily) -> None:
+        self._family = family
+        self._sync_family_tokens()
+        self._apply()
+
+    def _sync_family_tokens(self) -> None:
+        reset_theme_tokens()
+        apply_theme_overrides(token_overrides(self._family))
 
     def _on_system_scheme_changed(self) -> None:
-        if self._mode == ThemeMode.SYSTEM:
-            self.set_theme_mode(ThemeMode.SYSTEM)
+        if self._mode == ThemeMode.SYSTEM and system_theme() != self._colors.theme:
+            self._apply()
 
-    def _apply_palette(self, c: ThemeColors) -> None:
-        pal = QPalette()
-        pal.setColor(QPalette.ColorRole.Window, QColor(c.bg_window))
-        pal.setColor(QPalette.ColorRole.WindowText, QColor(c.text_primary))
-        pal.setColor(QPalette.ColorRole.Base, QColor(c.bg_input))
-        pal.setColor(QPalette.ColorRole.AlternateBase, QColor(c.bg_elevated))
-        pal.setColor(QPalette.ColorRole.ToolTipBase, QColor(c.bg_elevated))
-        pal.setColor(QPalette.ColorRole.ToolTipText, QColor(c.text_primary))
-        pal.setColor(QPalette.ColorRole.Text, QColor(c.text_primary))
-        pal.setColor(QPalette.ColorRole.Button, QColor(c.bg_surface))
-        pal.setColor(QPalette.ColorRole.ButtonText, QColor(c.text_primary))
-        pal.setColor(QPalette.ColorRole.BrightText, QColor("#FFFFFF"))
-        pal.setColor(QPalette.ColorRole.Highlight, QColor(c.accent))
-        pal.setColor(QPalette.ColorRole.HighlightedText, QColor(c.accent_fg))
-        pal.setColor(QPalette.ColorRole.PlaceholderText, QColor(c.text_muted))
-        pal.setColor(
-            QPalette.ColorGroup.Disabled,
-            QPalette.ColorRole.Text,
-            QColor(c.text_muted),
-        )
-        pal.setColor(
-            QPalette.ColorGroup.Disabled,
-            QPalette.ColorRole.ButtonText,
-            QColor(c.text_muted),
-        )
-        self._app.setPalette(pal)
+    def _apply(self) -> None:
+        theme = system_theme() if self._mode == ThemeMode.SYSTEM else _FIXED_THEMES[self._mode]
+        global _current
+        self._colors = _current = theme_colors(theme, self._family)
+        set_muted_covers(self._family != ColorFamily.DEFAULT and theme != Theme.HighContrast)
+        fluentqt.set_theme(theme)
+        self._app.setPalette(_build_palette(self._colors))
+        self._app.setStyleSheet(_build_stylesheet(self._colors))
+        self.theme_changed.emit(self._colors)
 
-    @staticmethod
-    def _build_stylesheet(c: ThemeColors) -> str:
-        try:
-            arrow = icon_png_path("chevron", c.text_secondary)
-            arrow_off = icon_png_path("chevron", c.text_muted)
-        except Exception:  # 暫存資料夾無法寫入時仍維持可用的樣式
-            arrow = arrow_off = ""
-        arrow_css = (
-            f"""
-        QComboBox::down-arrow, QDateEdit::down-arrow {{
-            image: url("{arrow}");
-            width: 11px;
-            height: 11px;
-        }}
-        QComboBox::down-arrow:disabled, QDateEdit::down-arrow:disabled {{
-            image: url("{arrow_off}");
-        }}
-        QPushButton::menu-indicator {{
-            image: url("{arrow}");
-            subcontrol-origin: padding;
-            subcontrol-position: center right;
-            width: 10px;
-            height: 10px;
-            right: 6px;
-        }}
-        QToolButton#SectionHeader {{
-            qproperty-iconSize: 12px 12px;
-        }}
-        """
-            if arrow
-            else ""
-        )
-        return arrow_css + f"""
-        QMainWindow, QDialog {{
-            background-color: {c.bg_window};
-            color: {c.text_primary};
-        }}
-        QMenuBar {{
-            background-color: {c.bg_surface};
-            color: {c.text_primary};
-            border-bottom: 1px solid {c.border};
-            padding: 2px 6px;
-        }}
-        QMenuBar::item {{
-            padding: 5px 9px;
-            border-radius: 5px;
-        }}
-        QMenuBar::item:selected {{
-            background-color: {c.bg_card_selected};
-        }}
-        QMenu {{
-            background-color: {c.bg_surface};
-            color: {c.text_primary};
-            border: 1px solid {c.border_strong};
-            padding: 4px;
-        }}
-        QMenu::item {{
-            padding: 7px 26px 7px 16px;
-            border-radius: 4px;
-        }}
-        QMenu::item:selected {{
-            background-color: {c.tag_bg};
-            color: {c.tag_fg};
-        }}
-        QMenu::separator {{
-            height: 1px;
-            background-color: {c.border};
-            margin: 4px 8px;
-        }}
-        QToolTip {{
-            color: {c.text_primary};
-            background-color: {c.bg_elevated};
-            border: 1px solid {c.border_strong};
-            padding: 5px;
-        }}
-        QFrame#TopToolbar {{
-            background-color: {c.bg_surface};
-            border-bottom: 1px solid {c.border};
-        }}
-        QFrame#SidebarPanel, QScrollArea#NavigationScroll {{
-            background-color: {c.bg_window};
-            border: none;
-        }}
-        QFrame#TopToolbar[filters="true"] {{
-            background-color: {c.bg_elevated};
-        }}
-        QFrame#TopToolbar QPushButton[command="true"] {{
-            background-color: transparent;
-            border-color: transparent;
-            padding: 6px 8px;
-        }}
-        QFrame#TopToolbar QPushButton[command="true"][hasMenu="true"] {{
-            padding-right: 20px;
-        }}
-        QFrame#TopToolbar QPushButton[command="true"]:hover {{
-            background-color: {c.site_bg};
-        }}
-        QFrame#TopToolbar QPushButton[command="true"]:pressed {{
-            background-color: {c.tag_bg};
-        }}
-        QFrame#CardPanel, QFrame#DetailHeaderCard {{
-            background-color: {c.bg_surface};
-            border: 1px solid {c.border};
-            border-radius: 10px;
-        }}
-        QFrame#WarningBanner {{
-            background-color: {c.warn_bg};
-            border: 1px solid {c.warn_border};
-            border-radius: 8px;
-        }}
-        QLabel#WarningBannerText {{
-            color: {c.warn_fg};
-            font-weight: 600;
-        }}
-        QFrame#UpdateBanner {{
-            background-color: {c.tag_bg};
-            border-bottom: 1px solid {c.border_selected};
-        }}
-        QFrame#SafetyNoteBox {{
-            background-color: {c.tag_bg};
-            border: 1px solid {c.border_selected};
-            border-radius: 8px;
-        }}
-        QLabel#UpdateBannerText {{
-            color: {c.tag_fg};
-            font-weight: 600;
-        }}
-        QLabel#MutedLabel {{
-            color: {c.text_muted};
-        }}
-        QLabel#SecondaryLabel {{
-            color: {c.text_secondary};
-        }}
-        QLineEdit, QPlainTextEdit, QComboBox, QDateEdit, QTextEdit {{
-            background-color: {c.bg_input};
-            color: {c.text_primary};
-            border: 1px solid {c.border_strong};
-            border-radius: 5px;
-            padding: 6px 10px;
-            selection-background-color: {c.accent};
-            selection-color: {c.accent_fg};
-        }}
-        QLineEdit, QPlainTextEdit, QDateEdit, QTextEdit {{
-            border-bottom: 2px solid {c.border_strong};
-        }}
-        QLineEdit:read-only, QPlainTextEdit:read-only {{
-            background-color: {c.bg_elevated};
-        }}
-        QLineEdit:hover, QPlainTextEdit:hover, QComboBox:hover, QDateEdit:hover {{
-            border-color: {c.text_muted};
-        }}
-        QLineEdit:focus, QPlainTextEdit:focus, QDateEdit:focus, QTextEdit:focus {{
-            border-color: {c.border_strong};
-            border-bottom-color: {c.accent};
-        }}
-        QComboBox {{
-            padding-right: 6px;
-        }}
-        QComboBox:focus {{
-            border-color: {c.accent};
-        }}
-        QLineEdit:disabled, QComboBox:disabled, QDateEdit:disabled, QPlainTextEdit:disabled {{
-            color: {c.text_muted};
-            background-color: {c.bg_window};
-            border-color: {c.border};
-        }}
-        QComboBox::drop-down, QDateEdit::drop-down {{
-            subcontrol-origin: padding;
-            subcontrol-position: center right;
-            border: none;
-            width: 24px;
-        }}
-        QComboBox QAbstractItemView {{
-            background-color: {c.bg_surface};
-            color: {c.text_primary};
-            border: 1px solid {c.border_strong};
-            selection-background-color: {c.accent};
-            selection-color: {c.accent_fg};
-            outline: none;
-        }}
-        QPushButton[hasMenu="true"] {{
-            padding-right: 24px;
-        }}
-        QFrame#Segmented {{
-            background-color: {c.bg_window};
-            border: 1px solid {c.border_strong};
-            border-radius: 6px;
-        }}
-        QFrame#Segmented QPushButton {{
-            background-color: transparent;
-            border: 1px solid transparent;
-            border-radius: 4px;
-            margin: 1px;
-            padding: 4px 8px;
-            color: {c.text_secondary};
-        }}
-        QFrame#Segmented QPushButton:hover {{
-            background-color: {c.bg_card_hover};
-            color: {c.text_primary};
-        }}
-        QFrame#Segmented QPushButton:checked {{
-            background-color: {c.bg_surface};
-            color: {c.accent};
-            font-weight: 600;
-            border-bottom: 2px solid {c.accent};
-        }}
-        QPushButton#IconButton {{
-            padding: 6px 8px;
-        }}
-        QFrame#BatchBar {{
-            background-color: {c.tag_bg};
-            border-bottom: 1px solid {c.border_selected};
-        }}
-        QLabel#BatchBarCount {{
-            color: {c.tag_fg};
-            font-weight: 600;
-        }}
-        QFrame#DetailDrawer {{
-            background-color: {c.bg_surface};
-            border: none;
-        }}
-        QScrollArea#DrawerScroll, QWidget#DrawerBody {{
-            background-color: {c.bg_surface};
-            border: none;
-        }}
-        QFrame#DrawerFooter {{
-            background-color: {c.bg_elevated};
-            border-top: 1px solid {c.border};
-        }}
-        QLabel#DrawerHeading {{
-            font-weight: 600;
-            font-size: 11pt;
-            color: {c.text_primary};
-        }}
-        QLabel#DrawerTitle {{
-            color: {c.text_primary};
-        }}
-        QLabel#DrawerSectionTitle {{
-            color: {c.text_primary};
-            font-size: 10pt;
-            font-weight: 600;
-            border-top: 1px solid {c.border};
-            margin-top: 6px;
-            padding-top: 10px;
-        }}
-        QLabel#DrawerValue {{
-            color: {c.text_primary};
-        }}
-        QLabel#DrawerWarn {{
-            color: {c.warn_fg};
-            background-color: {c.warn_bg};
-            border: 1px solid {c.warn_border};
-            border-radius: 6px;
-            padding: 4px 8px;
-            font-weight: 600;
-        }}
-        QLabel#Pill {{
-            background-color: {c.site_bg};
-            color: {c.site_fg};
-            border-radius: 5px;
-            padding: 2px 7px;
-        }}
-        QLabel#TagPill {{
-            background-color: {c.tag_bg};
-            color: {c.tag_fg};
-            border-radius: 5px;
-            padding: 2px 7px;
-        }}
-        QPushButton#DrawerLinkButton {{
-            padding: 4px 8px;
-            border-radius: 4px;
-        }}
-        QToolButton#SectionHeader {{
-            background-color: transparent;
-            border: 1px solid transparent;
-            border-radius: 4px;
-            color: {c.text_secondary};
-            font-weight: 600;
-            padding: 6px 3px;
-            text-align: left;
-        }}
-        QToolButton#SectionHeader:hover, QToolButton#DrawerCollapse:hover {{
-            color: {c.text_primary};
-            background-color: {c.site_bg};
-        }}
-        QToolButton#DrawerCollapse {{
-            border: 1px solid transparent;
-            border-radius: 4px;
-            padding: 5px;
-        }}
-        QListView#NavList {{
-            background-color: transparent;
-            border: none;
-            outline: none;
-        }}
-        QSplitter::handle {{
-            background-color: {c.border};
-        }}
-        QSplitter::handle:horizontal {{
-            width: 1px;
-        }}
-        QPushButton {{
-            background-color: {c.bg_surface};
-            color: {c.text_primary};
-            border: 1px solid {c.border};
-            border-bottom-color: {c.border_strong};
-            border-radius: 5px;
-            padding: 6px 12px;
-        }}
-        QPushButton:hover {{
-            background-color: {c.bg_card_hover};
-            border-color: {c.border_selected};
-        }}
-        QPushButton:pressed {{
-            background-color: {c.bg_card_selected};
-        }}
-        QPushButton:checked {{
-            background-color: {c.bg_card_selected};
-            border-color: {c.accent};
-            color: {c.accent};
-            font-weight: 600;
-        }}
-        QPushButton:disabled {{
-            color: {c.text_muted};
-            border-color: {c.border};
-        }}
-        QPushButton#PrimaryButton {{
-            background-color: {c.accent};
-            color: {c.accent_fg};
-            border: 1px solid {c.accent};
-            font-weight: 600;
-        }}
-        QPushButton#PrimaryButton:hover {{
-            background-color: {c.accent_hover};
-            border-color: {c.accent_hover};
-        }}
-        QPushButton#DangerButton {{
-            background-color: transparent;
-            color: {c.danger};
-            border: 1px solid {c.danger};
-        }}
-        QPushButton#DangerButton:hover {{
-            background-color: {c.danger};
-            color: {c.accent_fg};
-        }}
-        QPushButton#PrimaryButton:pressed {{
-            background-color: {c.accent};
-            border-color: {c.text_primary};
-        }}
-        QPushButton#DangerButton:pressed {{
-            background-color: {c.danger_hover};
-            color: {c.accent_fg};
-        }}
-        QPushButton#PrimaryButton:disabled, QPushButton#DangerButton:disabled {{
-            color: {c.text_muted};
-            background-color: {c.site_bg};
-            border-color: {c.border};
-        }}
-        QPushButton:focus, QToolButton#SectionHeader:focus, QToolButton#DrawerCollapse:focus,
-        QPushButton#IconButton:focus, QPushButton#DrawerLinkButton:focus,
-        QFrame#TopToolbar QPushButton[command="true"]:focus, QFrame#Segmented QPushButton:focus {{
-            border-color: {c.accent};
-        }}
-        QPushButton#PrimaryButton:focus, QPushButton#DangerButton:focus {{
-            border-color: {c.text_primary};
-        }}
-        QListWidget#TagListWidget {{
-            background-color: transparent;
-            border: none;
-            outline: none;
-        }}
-        QListWidget#TagListWidget::item {{
-            padding: 7px 10px;
-            margin: 2px 4px;
-            border-radius: 5px;
-            color: {c.text_primary};
-        }}
-        QListWidget#TagListWidget::item:hover {{
-            background-color: {c.bg_card_hover};
-        }}
-        QListWidget#TagListWidget::item:selected {{
-            background-color: {c.tag_bg};
-            color: {c.tag_fg};
-            font-weight: 600;
-        }}
-        QListView#CourseListView {{
-            background-color: {c.bg_window};
-            border: none;
-            outline: none;
-        }}
-        QGroupBox {{
-            background-color: {c.bg_surface};
-            border: 1px solid {c.border};
-            border-radius: 8px;
-            padding-top: 24px;
-            font-weight: 600;
-        }}
-        QGroupBox::title {{
-            subcontrol-origin: padding;
-            subcontrol-position: top left;
-            left: 14px;
-            top: 10px;
-            color: {c.text_primary};
-        }}
-        QTableWidget, QTreeWidget {{
-            background-color: {c.bg_surface};
-            border: 1px solid {c.border};
-            gridline-color: {c.border};
-            selection-background-color: {c.tag_bg};
-            selection-color: {c.tag_fg};
-        }}
-        QHeaderView::section {{
-            background-color: {c.bg_elevated};
-            color: {c.text_secondary};
-            padding: 5px;
-            border: none;
-            border-bottom: 1px solid {c.border};
-        }}
-        QScrollBar:vertical {{
-            background: transparent;
-            width: 12px;
-            margin: 2px;
-        }}
-        QScrollBar::handle:vertical {{
-            background: {c.border_strong};
-            border-radius: 4px;
-            min-height: 32px;
-        }}
-        QScrollBar::handle:vertical:hover {{
-            background: {c.text_muted};
-        }}
-        QScrollBar::sub-line:vertical, QScrollBar::add-line:vertical {{
-            height: 0;
-        }}
-        QScrollBar::sub-page:vertical, QScrollBar::add-page:vertical {{
-            background: transparent;
-        }}
-        QStatusBar {{
-            background-color: {c.bg_surface};
-            color: {c.text_secondary};
-            border-top: 1px solid {c.border};
-        }}
-        """
+
+def _build_palette(c: ThemeColors) -> QPalette:
+    """一般 Qt 元件的調色盤。
+
+    每個角色都要指定：漏掉的會沿用 Windows 的系統配色，淺色主題就會混進深色和系統強調色。
+    """
+    role = QPalette.ColorRole
+    pal = QPalette()
+    for r, color in {
+        role.Window: c.bg_window,
+        role.WindowText: c.text_primary,
+        role.Base: c.control_bg,
+        role.AlternateBase: c.bg_elevated,
+        role.Text: c.text_primary,
+        role.PlaceholderText: c.text_muted,
+        role.ToolTipBase: c.bg_surface,
+        role.ToolTipText: c.text_primary,
+        role.Button: c.bg_surface,
+        role.ButtonText: c.text_primary,
+        role.BrightText: c.danger,
+        role.Light: c.bg_surface,
+        role.Midlight: c.border,
+        role.Mid: c.border_control,
+        role.Dark: c.border_strong,
+        role.Shadow: "#000000",
+        role.Highlight: c.accent,
+        role.HighlightedText: c.accent_fg,
+        role.Accent: c.accent,
+        role.Link: c.text_accent,
+        role.LinkVisited: c.text_accent,
+    }.items():
+        pal.setColor(r, QColor(color))
+    disabled = QPalette.ColorGroup.Disabled
+    for r in (role.WindowText, role.Text, role.ButtonText, role.PlaceholderText, role.HighlightedText):
+        pal.setColor(disabled, r, QColor(c.text_disabled))
+    pal.setColor(disabled, role.Highlight, QColor(_over(c.pill_bg, c.bg_surface)))
+    return pal
+
+
+def _build_stylesheet(c: ThemeColors) -> str:
+    """少數一般 Qt 元件的樣式。FluentQt 元件自己上色，不受影響（`tests/test_theme.py` 會比對）。
+
+    「.類別」只比對同名類別，不會連繼承自它的 FluentQt 元件一起改掉；程式自己的子類別要列出名稱。
+    """
+    return f"""
+    /* Qt 內建的右鍵選單與提示 */
+    .QMenu {{
+        background-color: {c.bg_surface};
+        color: {c.text_primary};
+        border: 1px solid {c.border_control};
+        padding: 4px;
+    }}
+    .QMenu::item {{
+        padding: 7px 26px 7px 16px;
+        border-radius: 4px;
+    }}
+    .QMenu::item:selected {{
+        background-color: {c.selection_bg};
+        color: {c.selection_fg};
+    }}
+    .QMenu::item:disabled {{
+        background-color: transparent;
+        color: {c.text_disabled};
+    }}
+    .QMenu::separator {{
+        height: 1px;
+        background-color: {c.border};
+        margin: 4px 8px;
+    }}
+    QToolTip {{
+        color: {c.text_primary};
+        background-color: {c.bg_surface};
+        border: 1px solid {c.border_strong};
+        padding: 5px;
+    }}
+
+    /* 等寬文字：指令、日誌、目錄樹 */
+    .MonoText {{
+        background-color: {c.control_bg};
+        color: {c.text_primary};
+        border: 1px solid {c.border_control};
+        border-bottom: 2px solid {c.border_strong};
+        border-radius: 4px;
+        padding: 6px 10px;
+        placeholder-text-color: {c.text_muted};
+        selection-background-color: {c.accent};
+        selection-color: {c.accent_fg};
+    }}
+    .MonoText:hover {{
+        border-color: {c.border_strong};
+    }}
+    .MonoText:focus {{
+        border-bottom-color: {c.accent};
+    }}
+    .MonoText:read-only {{
+        background-color: {c.bg_elevated};
+    }}
+    .MonoText::corner {{
+        background: transparent;
+    }}
+
+    /* 自動完成清單與查重結果的表頭 */
+    QListView#SuggestionList {{
+        background-color: {c.bg_surface};
+        color: {c.text_primary};
+        border: 1px solid {c.border_control};
+        outline: none;
+    }}
+    QListView#SuggestionList::item {{
+        padding: 6px 8px;
+        border-radius: 4px;
+    }}
+    QListView#SuggestionList::item:selected, QListView#SuggestionList::item:hover {{
+        background-color: {c.selection_bg};
+        color: {c.selection_fg};
+    }}
+    QHeaderView#ResultHeader {{
+        background-color: {c.bg_surface};
+        border: none;
+    }}
+    QHeaderView#ResultHeader::section {{
+        background-color: {c.bg_surface};
+        color: {c.text_secondary};
+        padding: 8px 12px 8px 38px;
+        border: none;
+        border-bottom: 1px solid {c.border};
+    }}
+
+    /* 捲軸與分隔線 */
+    .QScrollBar:vertical {{
+        background: transparent;
+        width: 12px;
+        margin: 2px;
+    }}
+    .QScrollBar:horizontal {{
+        background: transparent;
+        height: 12px;
+        margin: 2px;
+    }}
+    .QScrollBar::handle {{
+        background: {_alpha(c.border_strong, 0.55)};
+        border-radius: 4px;
+    }}
+    .QScrollBar::handle:vertical {{
+        min-height: 32px;
+    }}
+    .QScrollBar::handle:horizontal {{
+        min-width: 32px;
+    }}
+    .QScrollBar::handle:hover {{
+        background: {c.border_strong};
+    }}
+    .QScrollBar::sub-line, .QScrollBar::add-line {{
+        width: 0;
+        height: 0;
+    }}
+    .QScrollBar::sub-page, .QScrollBar::add-page {{
+        background: transparent;
+    }}
+    .QSplitter::handle {{
+        background-color: transparent;
+    }}
+
+    /* 主視窗的批次操作列與課程清單 */
+    QFrame#BatchBar {{
+        background-color: {c.bg_card_selected};
+        border: 1px solid {c.border};
+        border-radius: 4px;
+    }}
+    QListView#CourseListView {{
+        background-color: transparent;
+        border: none;
+        outline: none;
+    }}
+    """

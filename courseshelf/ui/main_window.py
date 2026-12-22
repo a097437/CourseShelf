@@ -7,13 +7,14 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QByteArray, QEvent, QModelIndex, QPoint, QThread, QTimer, QUrl, Qt, Signal
+import fluentqt as fluent
+from fluentqt.windowing import BackdropEffect, Window
+from PySide6.QtCore import QByteArray, QEvent, QMargins, QModelIndex, QPoint, QThread, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QCloseEvent,
     QDesktopServices,
-    QFont,
     QGuiApplication,
     QIcon,
     QKeySequence,
@@ -22,20 +23,13 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
-    QButtonGroup,
-    QComboBox,
     QDialog,
     QFileDialog,
-    QFrame,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
-    QLineEdit,
     QListView,
-    QMainWindow,
     QMenu,
-    QMessageBox,
-    QPushButton,
+    QSizePolicy,
     QSplitter,
     QStackedWidget,
     QVBoxLayout,
@@ -46,6 +40,7 @@ from courseshelf import __version__
 from courseshelf.backup import create_auto_safety_backup, export_backup_zip, import_backup_zip
 from courseshelf.db import (
     QUICK_VIEW_ALL,
+    QUICK_VIEW_EXPIRING,
     QUICK_VIEW_WISHLIST,
     CourseDatabase,
     format_spending_summary,
@@ -69,7 +64,7 @@ from courseshelf.models import (
 from courseshelf.paths import DataPaths, get_package_assets_dir
 from courseshelf.settings_store import AppSettings, SettingsStore
 from courseshelf.ui.batch_bar import BatchBar
-from courseshelf.ui.command_bar import CommandBar, FilterCombo
+from courseshelf.ui.command_bar import CommandRow, FilterCombo, FlowBar, StatusStrip
 from courseshelf.ui.course_delegate import (
     ACTION_COPY_CODE,
     ACTION_EDIT,
@@ -108,6 +103,7 @@ from courseshelf.ui.rclone_upload import (
     UploadManager,
     UploadPlanDialog,
     UploadStatusWidget,
+    stats_detail,
     show_rclone_missing,
 )
 from courseshelf.ui.batch_check_dialog import BatchCheckDialog
@@ -121,9 +117,21 @@ from courseshelf.ui.purchase_dialog import PurchaseDialog
 from courseshelf.ui.course_model import CourseListModel
 from courseshelf.ui.dialogs_misc import BackupImportModeDialog, SettingsDialog, UpdateDialog
 from courseshelf.ui.error_dialog import run_safely
+from courseshelf.ui.messages import PRIMARY, ask_text, choose, confirm, inform
+from courseshelf.ui.fluent import (
+    ButtonStyle,
+    InfoStrip,
+    Role,
+    button,
+    label,
+    menu,
+    menu_button,
+    submenu,
+    tint_icons,
+)
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.image_drop import extract_clipboard_image_bytes
-from courseshelf.ui.sidebar import SidebarPanel
+from courseshelf.ui.sidebar import QUICK_VIEW_ITEMS, SidebarPanel
 from courseshelf.ui.theme import ThemeColors, ThemeManager
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
 from courseshelf.updater import (
@@ -272,12 +280,57 @@ class _ResponsiveCourseListView(QListView):
         super().keyPressEvent(event)
 
 
-class MainWindow(QMainWindow):
-    """課程收藏簿主視窗。"""
+class _TitleBarContent(QWidget):
+    """標題列內容：左邊是程式圖示與名稱，搜尋框對齊整個視窗的正中央。"""
+
+    SEARCH_WIDTH = 400
+
+    def __init__(self, icon: QIcon, title: str, search: QWidget) -> None:
+        super().__init__()
+        self._icon = QLabel(self)
+        self._icon.setPixmap(icon.pixmap(18, 18))
+        self._title = label(title, self, Role.Caption)
+        self._search = search
+        search.setParent(self)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._place()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._place()
+
+    def _place(self) -> None:
+        h = self.height()
+        self._icon.setGeometry(20, (h - 18) // 2, 18, 18)
+        title = self._title.sizeHint()
+        self._title.setGeometry(48, (h - title.height()) // 2, title.width(), title.height())
+        left = 48 + title.width() + 16
+        width = max(120, min(self.SEARCH_WIDTH, self.width() - left - 12))
+        height = self._search.sizeHint().height()
+        # 以整個視窗的中線為準；右邊的視窗按鈕會讓標題列內容偏左，放不下時往左讓
+        middle = self.window().width() // 2 - self.mapTo(self.window(), QPoint(0, 0)).x()
+        x = max(left, min(middle - width // 2, self.width() - width - 12))
+        self._search.setGeometry(x, (h - height) // 2, width, height)
+
+
+class MainWindow(Window):
+    """課程收藏簿主視窗。
+
+    左側導覽直接放在視窗底層，中間是封面書架，右側是課程詳細面板。
+    寬度小於 `DOCK_MIN_WIDTH` 時詳細面板改為滑出的抽屜，小於 `COMPACT_BELOW` 時導覽收成圖示窄列。
+    """
 
     SEARCH_DEBOUNCE_MS = 180
-    DEFAULT_DRAWER_WIDTH = 340
-    MIN_DRAWER_WIDTH = 280
+    DEFAULT_DRAWER_WIDTH = 344
+    MIN_DRAWER_WIDTH = 300
+    DEFAULT_SIDEBAR_WIDTH = 240
+    DOCK_MIN_WIDTH = 1100
+    COMPACT_BELOW = 900
+    MIN_WINDOW_WIDTH = 760
+    TITLE_BAR_HEIGHT = 48
+    GAP = 12
 
     def __init__(
         self,
@@ -312,12 +365,13 @@ class MainWindow(QMainWindow):
         self._upload_log_dialog: UploadLogDialog | None = None
         self._batch_check_dialog: BatchCheckDialog | None = None
         self._latest_update_result: UpdateCheckResult | None = None
+        self._expiring_dismissed = False
         self._settings: AppSettings = self.settings_store.load()
 
         self._handle_version_transition_safety_backup()
 
         self.setWindowTitle(S.app_title)
-        self._fit_screen(self.screen().availableGeometry(), 1180, 760)
+        self._fit_screen(self.screen().availableGeometry(), 1440, 900)
         self._apply_window_icon()
 
         # 非同步縮圖載入器與課程資料模型
@@ -383,10 +437,11 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def _build_menus_and_actions(self) -> None:
-        menubar = self.menuBar()
+        """所有功能都收在指令列的「更多」選單，常用的另外有按鈕。"""
+        self.more_menu = menu(self)
 
         # 檔案選單
-        file_menu = menubar.addMenu(S.menu_file)
+        file_menu = submenu(self.more_menu, S.menu_file)
 
         self.act_add = QAction(S.action_add_course_menu, self)
         self.act_add.setShortcut(QKeySequence("Ctrl+N"))
@@ -431,7 +486,7 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.act_quit)
 
         # 編輯選單
-        edit_menu = menubar.addMenu(S.menu_edit)
+        edit_menu = submenu(self.more_menu, S.menu_edit)
 
         self.act_edit = QAction(S.action_edit_course, self)
         self.act_edit.setShortcut(QKeySequence("Ctrl+E"))
@@ -450,7 +505,7 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self.act_quick_paste)
 
         # 檢視選單
-        view_menu = menubar.addMenu(S.menu_view)
+        view_menu = submenu(self.more_menu, S.menu_view)
 
         view_group = QActionGroup(self)
         self.act_view_grid = QAction(S.action_view_grid, self, checkable=True)
@@ -474,12 +529,17 @@ class MainWindow(QMainWindow):
         view_menu.addSeparator()
 
         self.act_focus_search = QAction(S.action_focus_search, self)
-        self.act_focus_search.setShortcut(QKeySequence("Ctrl+F"))
+        self.act_focus_search.setShortcuts([QKeySequence("Ctrl+F"), QKeySequence("Ctrl+K")])
         self.act_focus_search.triggered.connect(self.focus_search_box)
         view_menu.addAction(self.act_focus_search)
 
+        self.act_check_all_visible = QAction(S.btn_check_all_visible, self)
+        self.act_check_all_visible.triggered.connect(self.action_check_all_visible)
+        edit_menu.addSeparator()
+        edit_menu.addAction(self.act_check_all_visible)
+
         # 工具選單
-        tools_menu = menubar.addMenu(S.menu_tools)
+        tools_menu = submenu(self.more_menu, S.menu_tools)
         self.act_batch_check = QAction(S.action_batch_check, self)
         self.act_batch_check.setShortcut(QKeySequence("Ctrl+Shift+D"))
         self.act_batch_check.triggered.connect(lambda: self.action_batch_check())
@@ -513,7 +573,7 @@ class MainWindow(QMainWindow):
         tools_menu.addAction(self.act_show_upload_log)
 
         # 說明選單
-        help_menu = menubar.addMenu(S.menu_help)
+        help_menu = submenu(self.more_menu, S.menu_help)
         self.act_check_update = QAction(S.action_check_update, self)
         self.act_check_update.triggered.connect(lambda: self.start_update_check(manual=True))
         help_menu.addAction(self.act_check_update)
@@ -522,253 +582,38 @@ class MainWindow(QMainWindow):
         self.act_about.triggered.connect(self.action_show_about)
         help_menu.addAction(self.act_about)
 
+        # 選單沒打開時，快捷鍵要靠掛在視窗上的動作才會生效
+        for m in (file_menu, edit_menu, view_menu, tools_menu, help_menu):
+            self.addActions([act for act in m.actions() if not act.shortcut().isEmpty()])
+
     def _build_central_ui(self) -> None:
-        central = QWidget(self)
-        root_layout = QVBoxLayout(central)
-        root_layout.setContentsMargins(0, 0, 0, 0)
+        self.setBackdropEffect(BackdropEffect.Solid)
+        self._build_title_bar()
+
+        root = QWidget(self)
+        root_layout = QVBoxLayout(root)
+        root_layout.setContentsMargins(0, 0, self.GAP, self.GAP)
         root_layout.setSpacing(0)
 
-        # 1. 上方工具列
-        toolbar = CommandBar(central, padding=8)
-        toolbar.setObjectName("TopToolbar")
-        tb_layout = toolbar.leading
-
-        self.search_edit = QLineEdit(toolbar)
-        self.search_edit.setPlaceholderText(S.search_short_hint)
-        self._search_icon = self.search_edit.addAction(QIcon(), QLineEdit.ActionPosition.LeadingPosition)
-        self._search_icon.setEnabled(False)
-        self.search_edit.setClearButtonEnabled(True)
-        self.search_edit.setMinimumWidth(200)
-        self.search_edit.setToolTip(S.search_placeholder)
-        self.search_edit.setAccessibleName(S.search_short_hint)
-        self.search_edit.installEventFilter(self)
-        self.search_edit.textChanged.connect(self._on_search_text_changed)
-        self.search_edit.returnPressed.connect(self.flush_search)
-        tb_layout.addWidget(self.search_edit, stretch=1)
-
-        sort_lbl = QLabel(S.sort_label, toolbar)
-        sort_lbl.setObjectName("SecondaryLabel")
-        tb_layout.addWidget(sort_lbl)
-
-        self.sort_combo = QComboBox(toolbar)
-        sort_lbl.setBuddy(self.sort_combo)
-        self.sort_combo.addItem(S.sort_recent, SortOrder.RECENT.value)
-        self.sort_combo.addItem(S.sort_instructor_az, SortOrder.INSTRUCTOR_AZ.value)
-        self.sort_combo.addItem(S.sort_title, SortOrder.TITLE.value)
-        self.sort_combo.addItem(S.sort_price_desc, SortOrder.PRICE_DESC.value)
-        self.sort_combo.addItem(S.sort_price_asc, SortOrder.PRICE_ASC.value)
-        self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
-        tb_layout.addWidget(self.sort_combo)
-
-        # 檢視切換：分段按鈕（卡片｜清單）
-        seg = QFrame(toolbar)
-        seg.setObjectName("Segmented")
-        seg_lay = QHBoxLayout(seg)
-        seg_lay.setContentsMargins(1, 1, 1, 1)
-        seg_lay.setSpacing(0)
-        self.btn_view_grid = QPushButton(S.seg_view_grid, seg)
-        self.btn_view_grid.setCheckable(True)
-        self.btn_view_grid.setChecked(True)
-        self.btn_view_grid.setToolTip(S.tooltip_view_grid)
-        self.btn_view_list = QPushButton(S.seg_view_list, seg)
-        self.btn_view_list.setCheckable(True)
-        self.btn_view_list.setToolTip(S.tooltip_view_list)
-        seg_lay.addWidget(self.btn_view_grid)
-        seg_lay.addWidget(self.btn_view_list)
-
-        self._view_btn_group = QButtonGroup(self)
-        self._view_btn_group.setExclusive(True)
-        self._view_btn_group.addButton(self.btn_view_grid)
-        self._view_btn_group.addButton(self.btn_view_list)
-        self.btn_view_grid.clicked.connect(lambda: self.set_view_mode(ViewMode.GRID))
-        self.btn_view_list.clicked.connect(lambda: self.set_view_mode(ViewMode.LIST))
-        tb_layout.addWidget(seg)
-
-        tb_layout = toolbar.trailing
-        self.btn_batch_check = QPushButton(S.btn_batch_check, toolbar)
-        self.btn_batch_check.setToolTip(S.tooltip_batch_check)
-        self.btn_batch_check.clicked.connect(lambda: self.action_batch_check())
-        tb_layout.addWidget(self.btn_batch_check)
-
-        # 複製清單下拉按鈕（選擇性一鍵複製「網址與標題」或「百度網盤與標題」）
-        self.btn_copy_list = QPushButton(S.action_copy_list_btn, toolbar)
-        self.btn_copy_list.setToolTip(S.tooltip_copy_list)
-        self.btn_copy_list.setProperty("hasMenu", True)
-        copy_menu = QMenu(self.btn_copy_list)
-        self.toolbar_act_copy_url = copy_menu.addAction(S.action_copy_url_list)
-        self.toolbar_act_copy_url.triggered.connect(self.action_copy_url_list)
-        self.toolbar_act_copy_cloud = copy_menu.addAction(S.action_copy_cloud_list)
-        self.toolbar_act_copy_cloud.triggered.connect(self.action_copy_cloud_list)
-        copy_menu.addSeparator()
-        self.toolbar_act_open_picker = copy_menu.addAction(S.action_open_copy_picker)
-        self.toolbar_act_open_picker.triggered.connect(self.action_open_copy_select_dialog)
-        copy_menu.addSeparator()
-        copy_menu.addMenu(self._build_copy_image_mode_menu(copy_menu))
-        self.btn_copy_list.setMenu(copy_menu)
-        tb_layout.addWidget(self.btn_copy_list)
-
-        # 備份下拉按鈕
-        self.btn_backup = QPushButton(S.btn_backup_menu, toolbar)
-        self.btn_backup.setProperty("hasMenu", True)
-        backup_menu = QMenu(self.btn_backup)
-        backup_menu.addAction(self.act_export)
-        backup_menu.addAction(self.act_import)
-        self.btn_backup.setMenu(backup_menu)
-        tb_layout.addWidget(self.btn_backup)
-
-        # 設定按鈕
-        self.btn_settings = QPushButton(S.btn_settings, toolbar)
-        self.btn_settings.clicked.connect(self.action_open_settings)
-        tb_layout.addWidget(self.btn_settings)
-        for command in (self.btn_batch_check, self.btn_copy_list, self.btn_backup, self.btn_settings):
-            command.setProperty("command", True)
-
-        # 右側詳細面板開關
-        self.btn_toggle_drawer = QPushButton(toolbar)
-        self.btn_toggle_drawer.setObjectName("IconButton")
-        self.btn_toggle_drawer.setCheckable(True)
-        self.btn_toggle_drawer.setChecked(True)
-        self.btn_toggle_drawer.setToolTip(S.tooltip_toggle_drawer)
-        self.btn_toggle_drawer.setAccessibleName(S.btn_toggle_drawer)
-        self.btn_toggle_drawer.clicked.connect(lambda checked: self.set_drawer_visible(checked))
-        tb_layout.addWidget(self.btn_toggle_drawer)
-        tb_layout.addStretch(1)
-
-        # 「＋ 新增課程」主要按鈕
-        self.btn_add = QPushButton(S.action_add_course, toolbar)
-        self.btn_add.setObjectName("PrimaryButton")
-        self.btn_add.setToolTip(S.tooltip_add_course)
-        self.btn_add.clicked.connect(self.action_add_course)
-        tb_layout.addWidget(self.btn_add)
-
-        root_layout.addWidget(toolbar)
-
-        # 1b. 快速狀態與屬性篩選列（下載狀態／觀看進度／字幕與素材）
-        filter_bar = CommandBar(central)
-        filter_bar.setObjectName("TopToolbar")
-        filter_bar.setProperty("filters", True)
-        fb_layout = filter_bar.leading
-
-        self.download_filter_combo = FilterCombo(filter_bar)
-        self.download_filter_combo.addItem(S.filter_download_all, "all")
-        for val, label in download_status_options():
-            self.download_filter_combo.addItem(label, val)
-        self.download_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
-        fb_layout.addWidget(self.download_filter_combo)
-
-        self.watch_filter_combo = FilterCombo(filter_bar)
-        self.watch_filter_combo.addItem(S.filter_watch_all, "all")
-        for val, label in watch_status_options():
-            self.watch_filter_combo.addItem(label, val)
-        self.watch_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
-        fb_layout.addWidget(self.watch_filter_combo)
-
-        self.attr_filter_combo = FilterCombo(filter_bar)
-        self.attr_filter_combo.addItem(S.filter_attr_all, "all")
-        self.attr_filter_combo.addItem(S.filter_attr_any_zh, "any_zh")
-        self.attr_filter_combo.addItem(S.filter_attr_has_assets, "has_assets")
-        self.attr_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
-        fb_layout.addWidget(self.attr_filter_combo)
-        fb_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
-
-        fb_layout = filter_bar.trailing
-        self.integrity_filter_combo = FilterCombo(filter_bar)
-        self.integrity_filter_combo.addItem(S.filter_integrity_all, "all")
-        for val, label in integrity_status_options():
-            self.integrity_filter_combo.addItem(label, val)
-        self.integrity_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
-        fb_layout.addWidget(self.integrity_filter_combo)
-
-        self.channel_filter_combo = FilterCombo(filter_bar)
-        self.channel_filter_combo.setMaximumWidth(220)
-        self.channel_filter_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.channel_filter_combo.addItem(S.filter_channel_all, None)
-        self.channel_filter_combo.currentIndexChanged.connect(self._on_quick_filter_changed)
-        self.channel_filter_combo.setVisible(False)
-        fb_layout.addWidget(self.channel_filter_combo)
-
-        self.btn_reset_quick_filters = QPushButton(S.sidebar_clear_tags, filter_bar)
-        self.btn_reset_quick_filters.setVisible(False)
-        self.btn_reset_quick_filters.clicked.connect(self.clear_all_filters)
-        fb_layout.addWidget(self.btn_reset_quick_filters)
-
-        fb_layout.addStretch(1)
-
-        self.btn_check_all_visible = QPushButton(S.btn_check_all_visible, filter_bar)
-        self.btn_check_all_visible.setToolTip(S.tooltip_check_all_visible)
-        self.btn_check_all_visible.clicked.connect(self.action_check_all_visible)
-        fb_layout.addWidget(self.btn_check_all_visible)
-
-        root_layout.addWidget(filter_bar)
-
-        # 1b-2. 批次操作列（有勾選時才出現）
-        self.batch_bar = BatchBar(download_status_options(), central)
-        self.batch_bar.select_all_requested.connect(self.action_check_all_visible)
-        self.batch_bar.clear_requested.connect(self.action_clear_checked)
-        self.batch_bar.status_requested.connect(self.action_batch_set_status)
-        self.batch_bar.add_tags_requested.connect(lambda: self.action_batch_add_tags())
-        self.batch_bar.ownership_requested.connect(self.action_batch_set_ownership)
-        self.batch_bar.delete_requested.connect(lambda: self.action_batch_delete())
-        self.batch_bar.folder_scan_requested.connect(self.action_scan_checked_folders)
-        self.batch_bar.folder_rename_requested.connect(lambda: self.action_rename_folders())
-        self.batch_bar.folder_upload_requested.connect(lambda: self.action_upload_courses())
-        self.batch_bar.folder_rclone_cmd_requested.connect(lambda: self.action_copy_rclone_commands())
-        self.lbl_checked_count = self.batch_bar.lbl_count
-        self.btn_clear_checked = self.batch_bar.btn_clear
-        root_layout.addWidget(self.batch_bar)
-
-        # 1c. 新版本通知橫幅（預設隱藏，背景檢查到新版且未略過時顯示）
-        self.update_banner = QFrame(central)
-        self.update_banner.setObjectName("UpdateBanner")
-        self.update_banner.setVisible(False)
-        ub_layout = QHBoxLayout(self.update_banner)
-        ub_layout.setContentsMargins(14, 7, 14, 7)
-        ub_layout.setSpacing(10)
-
-        self.update_banner_label = QLabel("", self.update_banner)
-        self.update_banner_label.setObjectName("UpdateBannerText")
-        ub_layout.addWidget(self.update_banner_label, stretch=1)
-
-        self.btn_banner_view_update = QPushButton(S.update_banner_btn_view, self.update_banner)
-        self.btn_banner_view_update.setObjectName("PrimaryButton")
-        self.btn_banner_view_update.clicked.connect(self._on_banner_view_update_clicked)
-        ub_layout.addWidget(self.btn_banner_view_update)
-
-        self.btn_banner_skip_update = QPushButton(S.update_banner_btn_skip, self.update_banner)
-        self.btn_banner_skip_update.clicked.connect(self._on_banner_skip_update_clicked)
-        ub_layout.addWidget(self.btn_banner_skip_update)
-
-        self.btn_banner_dismiss = QPushButton(S.update_banner_btn_dismiss, self.update_banner)
-        self.btn_banner_dismiss.clicked.connect(lambda: self.update_banner.setVisible(False))
-        ub_layout.addWidget(self.btn_banner_dismiss)
-
-        root_layout.addWidget(self.update_banner)
-
-        # 2. 下方主體分割區（左側導覽 ＋ 課程內容 ＋ 右側詳細面板）
-        self.splitter = QSplitter(Qt.Orientation.Horizontal, central)
+        # 左側導覽 ＋ 課程內容 ＋ 右側詳細面板
+        self.splitter = QSplitter(Qt.Orientation.Horizontal, root)
+        self.splitter.setObjectName("MainSplitter")
         self.splitter.setChildrenCollapsible(False)
-        self.splitter.setHandleWidth(1)
+        self.splitter.setHandleWidth(self.GAP)
+        root_layout.addWidget(self.splitter)
 
         self.sidebar = SidebarPanel(self.theme_manager.colors, self.splitter)
         self.sidebar.quick_view_changed.connect(self._on_nav_filter_changed)
         self.sidebar.media_label_changed.connect(self._on_nav_filter_changed)
         self.sidebar.tags_changed.connect(self._on_tag_selection_changed)
+        self.sidebar.settings_requested.connect(self.action_open_settings)
         self.tag_list = self.sidebar.tag_list
         self.btn_clear_tags = self.sidebar.btn_clear_tags
+        self.btn_settings = self.sidebar.btn_settings
         self.splitter.addWidget(self.sidebar)
 
-        # 中央內容堆疊區（首次空狀態 ／ 篩選無結果 ／ 課程卡片與清單檢視）
-        self.content_stack = QStackedWidget(self.splitter)
-        self.content_stack.setMinimumWidth(420)
-
-        self.empty_page = self._create_empty_welcome_page()
-        self.no_match_page = self._create_no_match_page()
-        self.course_view = self._create_course_list_view()
-
-        self.content_stack.addWidget(self.empty_page)
-        self.content_stack.addWidget(self.no_match_page)
-        self.content_stack.addWidget(self.course_view)
-        self.splitter.addWidget(self.content_stack)
+        self.shelf = self._build_shelf()
+        self.splitter.addWidget(self.shelf)
 
         self.drawer = DetailDrawer(self.image_store, self.theme_manager.colors, self.splitter)
         self.drawer.edit_requested.connect(self._on_drawer_edit)
@@ -782,106 +627,330 @@ class MainWindow(QMainWindow):
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setStretchFactor(2, 0)
+        # 只在使用者拖曳分隔線時記住寬度；視窗縮小時被擠壓的寬度不算
+        self.splitter.splitterMoved.connect(lambda _pos, _index: self._remember_pane_widths())
+        self._sidebar_width = self.DEFAULT_SIDEBAR_WIDTH
         self._drawer_width = self.DEFAULT_DRAWER_WIDTH
-        self.splitter.setSizes([220, 800, self._drawer_width])
+        self.setContentWidget(root)
 
-        root_layout.addWidget(self.splitter, stretch=1)
-        self.setCentralWidget(central)
-        self._apply_toolbar_icons(self.theme_manager.colors)
+        # 窄視窗：詳細面板改放進從右側滑出的抽屜，不擋住左邊的卡片
+        self._docked = True
+        self._overlay_open = False
+        self._overlay_host = QWidget()
+        overlay_layout = QVBoxLayout(self._overlay_host)
+        overlay_layout.setContentsMargins(0, 0, 0, 0)
+        self.drawer_view = fluent.DrawerView(self)
+        self.drawer_view.setEdge(fluent.DrawerView.DrawerEdge.Right)
+        self.drawer_view.setModal(False)
+        self.drawer_view.setDim(False)
+        self.drawer_view.setClosePolicy(fluent.DrawerView.CloseFlag.NoAutoClose)
+        self.drawer_view.setDrawerLength(self.DEFAULT_DRAWER_WIDTH + 16)
+        self.drawer_view.setAvailableMargins(QMargins(0, self.TITLE_BAR_HEIGHT, 0, 0))
+        self.drawer_view.setOwnedContentWidget(self._overlay_host)
+        # 等按兩下的時間過了才滑出，否則第二下會點到抽屜而不是課程卡片
+        self._overlay_timer = QTimer(self)
+        self._overlay_timer.setSingleShot(True)
+        self._overlay_timer.setInterval(QApplication.doubleClickInterval())
+        self._overlay_timer.timeout.connect(self._open_overlay)
+        self._close_overlay_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self._close_overlay_shortcut.activated.connect(self._close_overlay)
+        self._close_overlay_shortcut.setEnabled(False)
 
-        # 狀態列
         self.scan_progress = ScanProgressWidget(self)
         self.scan_progress.cancel_requested.connect(self.cancel_folder_scan)
         self.statusBar().addPermanentWidget(self.scan_progress)
         self.upload_status = UploadStatusWidget(self.upload_manager, self)
         self.upload_status.show_log_requested.connect(self.action_show_upload_log)
         self.statusBar().addPermanentWidget(self.upload_status)
-        self.status_count_label = QLabel("", self)
-        self.statusBar().addPermanentWidget(self.status_count_label)
+        self.upload_manager.queue_changed.connect(self._sync_upload_progress)
+        self.upload_manager.job_progress.connect(lambda _job: self._sync_upload_progress())
+        self._apply_icons(self.theme_manager.colors)
+
+    def statusBar(self) -> StatusStrip:  # noqa: N802 (沿用 QMainWindow 的名稱)
+        return self.status_strip
+
+    def _build_title_bar(self) -> None:
+        self.search_edit = fluent.AutoSuggestBox()
+        self.search_edit.setPlaceholderText(S.search_short_hint)
+        self.search_edit.setToolTip(S.search_placeholder)
+        self.search_edit.setAccessibleName(S.search_short_hint)
+        self.search_edit.setClearButtonAccessibleName(S.search_clear)
+        for child in self.search_edit.findChildren(fluent.Button):
+            if child is not self.search_edit.clearActionButton():
+                child.setAccessibleName(S.search_submit)
+        self.search_edit.installEventFilter(self)
+        self.search_edit.textChanged.connect(self._on_search_text_changed)
+        self.search_edit.returnPressed.connect(self.flush_search)
+        bar = self.titleBar()
+        bar.setTitleBarHeight(self.TITLE_BAR_HEIGHT)
+        bar.setContentWidget(_TitleBarContent(self.windowIcon(), S.app_title, self.search_edit))
+        names = (S.btn_window_minimize, S.btn_window_maximize, S.btn_window_close, S.btn_window_restore)
+        self.setCaptionButtonToolTips(*names)
+        self.setCaptionButtonAccessibleNames(*names)
+
+    def _build_shelf(self) -> QWidget:
+        """中間的內容表面：標題、指令、篩選、提示列、課程卡片與底部訊息。"""
+        shelf = fluent.Card(self.splitter)
+        shelf.setAppearance(fluent.Card.Appearance.Layer)
+        shelf.setMinimumWidth(420)
+        outer = QVBoxLayout(shelf)
+        outer.setContentsMargins(1, 16, 1, 1)
+        outer.setSpacing(0)
+
+        top = QVBoxLayout()
+        top.setContentsMargins(20, 0, 20, 8)
+        top.setSpacing(10)
+        top.addLayout(self._build_heading(shelf))
+        top.addWidget(self._build_command_row(shelf))
+        top.addWidget(self._build_filter_bar(shelf))
+
+        # 批次操作列（有勾選時才出現）
+        self.batch_bar = BatchBar(download_status_options(), shelf)
+        self.batch_bar.select_all_requested.connect(self.action_check_all_visible)
+        self.batch_bar.clear_requested.connect(self.action_clear_checked)
+        self.batch_bar.status_requested.connect(self.action_batch_set_status)
+        self.batch_bar.add_tags_requested.connect(lambda: self.action_batch_add_tags())
+        self.batch_bar.ownership_requested.connect(self.action_batch_set_ownership)
+        self.batch_bar.delete_requested.connect(lambda: self.action_batch_delete())
+        self.batch_bar.folder_scan_requested.connect(self.action_scan_checked_folders)
+        self.batch_bar.folder_rename_requested.connect(lambda: self.action_rename_folders())
+        self.batch_bar.folder_upload_requested.connect(lambda: self.action_upload_courses())
+        self.batch_bar.folder_rclone_cmd_requested.connect(lambda: self.action_copy_rclone_commands())
+        self.lbl_checked_count = self.batch_bar.lbl_count
+        self.btn_clear_checked = self.batch_bar.btn_clear
+        top.addWidget(self.batch_bar)
+
+        severity = fluent.InfoBar.InfoBarSeverity
+        # 來源連結快過期的提醒；關掉後這次執行不再出現
+        self.expiring_bar = InfoStrip(shelf, severity.Warning, S.btn_dismiss)
+        self.expiring_bar.setMessage(S.info_expiring_message)
+        self.btn_view_expiring = button(
+            S.info_expiring_view, self.expiring_bar, small=True,
+            on_click=lambda: self.sidebar.set_quick_view(QUICK_VIEW_EXPIRING),
+        )
+        self.expiring_bar.setActionWidget(self.btn_view_expiring)
+        self.expiring_bar.closed.connect(self._on_expiring_bar_closed)
+        top.addWidget(self.expiring_bar)
+
+        # 新版本通知（背景檢查到新版且未略過時顯示）
+        self.update_banner = InfoStrip(shelf, severity.Informational, S.btn_dismiss)
+        actions = QWidget(self.update_banner)
+        row = QHBoxLayout(actions)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        self.btn_banner_view_update = button(
+            S.update_banner_btn_view, actions, small=True, on_click=self._on_banner_view_update_clicked
+        )
+        self.btn_banner_skip_update = button(
+            S.update_banner_btn_skip, actions, small=True, style=ButtonStyle.Subtle,
+            on_click=self._on_banner_skip_update_clicked,
+        )
+        row.addWidget(self.btn_banner_view_update)
+        row.addWidget(self.btn_banner_skip_update)
+        self.update_banner.setActionWidget(actions)
+        top.addWidget(self.update_banner)
+        outer.addLayout(top)
+
+        # 首次空狀態 ／ 篩選無結果 ／ 課程卡片與清單
+        self.content_stack = QStackedWidget(shelf)
+        # 說明頁的高度不能反過來壓縮上方的指令列與提示列
+        self.content_stack.setMinimumHeight(120)
+        self.content_stack.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        self.empty_page = self._create_empty_welcome_page()
+        self.no_match_page = self._create_no_match_page()
+        self.course_view = self._create_course_list_view()
+        for page in (self.empty_page, self.no_match_page, self.course_view):
+            self.content_stack.addWidget(page)
+        middle = QHBoxLayout()
+        # 卡片自己留了外距，這裡扣掉，左緣才會對齊上方的文字與按鈕
+        inset = 20 - CourseItemDelegate.CARD_MARGIN
+        middle.setContentsMargins(inset, 0, 4, 0)
+        middle.addWidget(self.content_stack)
+        outer.addLayout(middle, 1)
+
+        self.status_strip = StatusStrip(shelf)
+        self.status_strip.setContentsMargins(20, 4, 20, 6)
+        outer.addWidget(self.status_strip)
+        return shelf
+
+    def _build_heading(self, parent: QWidget) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        texts = QVBoxLayout()
+        texts.setSpacing(0)
+        self.lbl_view_title = label(S.nav_all, parent, Role.Title)
+        self.status_count_label = label("", parent, secondary=True)
+        for lbl in (self.lbl_view_title, self.status_count_label):
+            lbl.setTextElideMode(Qt.TextElideMode.ElideRight)
+            lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            texts.addWidget(lbl)
+        row.addLayout(texts, 1)
+
+        add_menu = menu(self)
+        add_menu.addActions([self.act_add, self.act_quick_paste])
+        add_menu.addSeparator()
+        add_menu.addAction(self.act_import)
+        self.btn_add = fluent.SplitButton(S.action_add_course, parent)
+        self.btn_add.setFluentStyle(ButtonStyle.Accent)
+        self.btn_add.setIcon(make_icon("add", self.theme_manager.colors.accent_fg))
+        self.btn_add.setFluentLayout(fluent.Button.ButtonLayout.IconBefore)
+        self.btn_add.setMenu(add_menu)
+        self.btn_add.setToolTip(S.tooltip_add_course)
+        self.btn_add.clicked.connect(lambda _checked=False: self.action_add_course())
+        row.addWidget(self.btn_add, alignment=Qt.AlignmentFlag.AlignTop)
+        return row
+
+    def _build_command_row(self, parent: QWidget) -> CommandRow:
+        bar = CommandRow(parent)
+        self.command_row = bar
+        subtle = ButtonStyle.Subtle
+        self.btn_batch_check = button(
+            S.btn_batch_check, bar, icon="checklist", style=subtle, tip=S.tooltip_batch_check,
+            on_click=lambda: self.action_batch_check(),
+        )
+        bar.add_command(self.btn_batch_check)
+
+        # 複製清單（選擇「網址與標題」或「百度網盤與標題」）
+        copy_menu = menu(self)
+        self.toolbar_act_copy_url = copy_menu.addAction(S.action_copy_url_list)
+        self.toolbar_act_copy_url.triggered.connect(self.action_copy_url_list)
+        self.toolbar_act_copy_cloud = copy_menu.addAction(S.action_copy_cloud_list)
+        self.toolbar_act_copy_cloud.triggered.connect(self.action_copy_cloud_list)
+        copy_menu.addSeparator()
+        self.toolbar_act_open_picker = copy_menu.addAction(S.action_open_copy_picker)
+        self.toolbar_act_open_picker.triggered.connect(self.action_open_copy_select_dialog)
+        copy_menu.addSeparator()
+        self._build_copy_image_mode_menu(copy_menu)
+        self.btn_copy_list = menu_button(
+            S.action_copy_list_btn, bar, copy_menu, icon="copy", style=subtle, tip=S.tooltip_copy_list
+        )
+        bar.add_command(self.btn_copy_list)
+
+        backup_menu = menu(self)
+        backup_menu.addActions([self.act_export, self.act_import])
+        self.btn_backup = menu_button(S.btn_backup_menu, bar, backup_menu, icon="extract", style=subtle)
+        bar.add_command(self.btn_backup)
+
+        self.btn_check_all_visible = button(
+            S.btn_check_all_visible, bar, icon="check", style=subtle,
+            tip=S.tooltip_check_all_visible, on_click=self.action_check_all_visible,
+        )
+        bar.add_command(self.btn_check_all_visible)
+
+        self.btn_more = button("", bar, icon="more", style=subtle, tip=S.btn_more, on_click=self._popup_more_menu)
+        bar.add_fixed(self.btn_more, leading=True)
+
+        self.sort_combo = FilterCombo(bar, S.sort_name)
+        for text, order in (
+            (S.sort_recent, SortOrder.RECENT),
+            (S.sort_instructor_az, SortOrder.INSTRUCTOR_AZ),
+            (S.sort_title, SortOrder.TITLE),
+            (S.sort_price_desc, SortOrder.PRICE_DESC),
+            (S.sort_price_asc, SortOrder.PRICE_ASC),
+        ):
+            self.sort_combo.addItem(text, order.value)
+        self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
+        bar.add_fixed(self.sort_combo)
+
+        self.view_selector = fluent.SelectorBar(bar)
+        self.view_selector.setAccessibleName(S.view_mode_name)
+        for text in (S.seg_view_grid, S.seg_view_list):
+            self.view_selector.addItem(text)
+        self.view_selector.setSelectedIndex(0)
+        # SelectorBar 預設要求 520 像素寬，改成剛好放得下兩個項目
+        self.view_selector.resize(self.view_selector.sizeHint())
+        last = self.view_selector.itemGeometry(self.view_selector.itemCount() - 1)
+        self.view_selector.setFixedWidth(last.right() + 9)
+        self.view_selector.selectedIndexChanged.connect(
+            lambda index: self.set_view_mode(ViewMode.LIST if index == 1 else ViewMode.GRID)
+        )
+        bar.add_fixed(self.view_selector)
+
+        self.btn_toggle_drawer = button(
+            "", bar, icon="panel", style=subtle, tip=S.tooltip_toggle_drawer,
+            on_click=lambda: self.set_drawer_visible(not self.is_drawer_visible()),
+        )
+        self.btn_toggle_drawer.setAccessibleName(S.btn_toggle_drawer)
+        bar.add_fixed(self.btn_toggle_drawer)
+        return bar
+
+    def _build_filter_bar(self, parent: QWidget) -> FlowBar:
+        bar = FlowBar(parent)
+        self.filter_bar = bar
+
+        def combo(name: str, all_text: str, all_value, options) -> FilterCombo:
+            box = FilterCombo(bar, name)
+            box.addItem(all_text, all_value)
+            for value, text in options:
+                box.addItem(text, value)
+            box.currentIndexChanged.connect(self._on_quick_filter_changed)
+            bar.flow.addWidget(box)
+            return box
+
+        self.download_filter_combo = combo(
+            S.filter_download_name, S.filter_download_all, "all", download_status_options()
+        )
+        self.watch_filter_combo = combo(S.filter_watch_name, S.filter_watch_all, "all", watch_status_options())
+        self.attr_filter_combo = combo(
+            S.filter_attr_name, S.filter_attr_all, "all",
+            (("any_zh", S.filter_attr_any_zh), ("has_assets", S.filter_attr_has_assets)),
+        )
+        self.integrity_filter_combo = combo(
+            S.filter_integrity_name, S.filter_integrity_all, "all", integrity_status_options()
+        )
+        self.channel_filter_combo = combo(S.filter_channel_name, S.filter_channel_all, None, ())
+        self.channel_filter_combo.setVisible(False)
+
+        self.btn_reset_quick_filters = button(
+            S.sidebar_clear_tags, bar, icon="close", style=ButtonStyle.Subtle, on_click=self.clear_all_filters
+        )
+        self.btn_reset_quick_filters.setVisible(False)
+        bar.flow.addWidget(self.btn_reset_quick_filters)
+        return bar
+
+    def _popup_more_menu(self) -> None:
+        self.more_menu.popup(self.btn_more.mapToGlobal(self.btn_more.rect().bottomLeft()))
+
+    def _message_page(self, title: str, body: str, buttons: list[QWidget], icon: QWidget | None = None) -> QWidget:
+        """置中的說明頁：圖示、標題、說明與按鈕。"""
+        page = QWidget(self)
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(24, 24, 24, 24)
+        lay.setSpacing(12)
+        lay.addStretch(1)
+        if icon is not None:
+            lay.addWidget(icon, alignment=Qt.AlignmentFlag.AlignHCenter)
+        for text, role, secondary in ((title, Role.Subtitle, False), (body, Role.Body, True)):
+            lbl = label(text, page, role, secondary=secondary, wrap=True)
+            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lay.addWidget(lbl)
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        row.addStretch(1)
+        for btn in buttons:
+            row.addWidget(btn)
+        row.addStretch(1)
+        lay.addSpacing(4)
+        lay.addLayout(row)
+        lay.addStretch(1)
+        return page
 
     def _create_empty_welcome_page(self) -> QWidget:
-        page = QWidget(self)
-        outer = QVBoxLayout(page)
-        outer.addStretch(1)
-
-        row = QHBoxLayout()
-        row.addStretch(1)
-
-        card = QFrame(page)
-        card.setObjectName("CardPanel")
-        card.setMaximumWidth(540)
-        card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(24, 24, 24, 24)
-        card_layout.setSpacing(14)
-
-        self.welcome_icon = QLabel(card)
-        card_layout.addWidget(self.welcome_icon, alignment=Qt.AlignmentFlag.AlignCenter)
-        title = QLabel(S.empty_welcome_title, card)
-        t_font = QFont(title.font())
-        t_font.setPointSize(15)
-        t_font.setBold(True)
-        title.setFont(t_font)
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title.setWordWrap(True)
-        card_layout.addWidget(title)
-
-        body = QLabel(S.empty_welcome_body, card)
-        body.setObjectName("SecondaryLabel")
-        body.setWordWrap(True)
-        body.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        card_layout.addWidget(body)
-
-        btn_row = QHBoxLayout()
-        btn_row.setSpacing(12)
-        btn_row.addStretch(1)
-
-        btn_add = QPushButton(S.empty_btn_add_first, card)
-        btn_add.setObjectName("PrimaryButton")
-        btn_add.clicked.connect(self.action_add_course)
-
-        btn_import = QPushButton(S.empty_btn_import, card)
-        btn_import.clicked.connect(self.action_import_backup)
-
-        btn_row.addWidget(btn_add)
-        btn_row.addWidget(btn_import)
-        btn_row.addStretch(1)
-        card_layout.addLayout(btn_row)
-
-        row.addWidget(card)
-        row.addStretch(1)
-        outer.addLayout(row)
-        outer.addStretch(1)
-        return page
+        self.welcome_icon = QLabel(self)
+        return self._message_page(
+            S.empty_welcome_title,
+            S.empty_welcome_body,
+            [
+                button(S.empty_btn_add_first, self, style=ButtonStyle.Accent, on_click=self.action_add_course),
+                button(S.empty_btn_import, self, on_click=self.action_import_backup),
+            ],
+            self.welcome_icon,
+        )
 
     def _create_no_match_page(self) -> QWidget:
-        page = QWidget(self)
-        outer = QVBoxLayout(page)
-        outer.addStretch(1)
-
-        title = QLabel(S.no_match_title, page)
-        t_font = QFont(title.font())
-        t_font.setPointSize(13)
-        t_font.setBold(True)
-        title.setFont(t_font)
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        outer.addWidget(title)
-
-        body = QLabel(S.no_match_body, page)
-        body.setObjectName("SecondaryLabel")
-        body.setWordWrap(True)
-        body.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        outer.addWidget(body)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch(1)
-        btn_clear = QPushButton(S.no_match_clear_btn, page)
-        btn_clear.clicked.connect(self.clear_all_filters)
-        btn_row.addWidget(btn_clear)
-        btn_row.addStretch(1)
-        outer.addSpacing(8)
-        outer.addLayout(btn_row)
-        outer.addStretch(1)
-        return page
+        return self._message_page(
+            S.no_match_title, S.no_match_body, [button(S.no_match_clear_btn, self, on_click=self.clear_all_filters)]
+        )
 
     def _create_course_list_view(self) -> QListView:
         view = _ResponsiveCourseListView(self)
@@ -894,6 +963,7 @@ class MainWindow(QMainWindow):
         view.setMouseTracking(True)
         view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 
+        view.clicked.connect(lambda _index: self._on_course_clicked())
         view.doubleClicked.connect(self._on_course_double_clicked)
         view.customContextMenuRequested.connect(self._on_course_context_menu)
         view.action_triggered.connect(self._on_hover_action)
@@ -952,6 +1022,20 @@ class MainWindow(QMainWindow):
 
     refresh_sidebar = refresh_tags
 
+    def _sync_heading(self, quick_view: str, media_label: str) -> None:
+        """標題跟著左側導覽走；快過期的提醒只在還沒切到該檢視時出現。"""
+        title = next(getattr(S, attr) for key, attr, _tip in QUICK_VIEW_ITEMS if key == quick_view)
+        if media_label:
+            title = media_label if quick_view == QUICK_VIEW_ALL else S.fmt_paren.format(text=title, note=media_label)
+        self.lbl_view_title.setText(title)
+        expiring = self.sidebar.quick_count(QUICK_VIEW_EXPIRING)
+        self.expiring_bar.setTitle(S.info_expiring_title.format(count=expiring))
+        self.expiring_bar.set_open(expiring > 0 and quick_view != QUICK_VIEW_EXPIRING and not self._expiring_dismissed)
+
+    def _on_expiring_bar_closed(self) -> None:
+        self._expiring_dismissed = True
+        self.expiring_bar.hide()
+
     def _refresh_channel_filter(self) -> None:
         """購買管道下拉跟著資料更新；目前選的管道已不存在時回到「全部」。只有填過管道才顯示。"""
         combo = self.channel_filter_combo
@@ -973,8 +1057,7 @@ class MainWindow(QMainWindow):
         idx = combo.findData(current) if current is not None else 0
         combo.setCurrentIndex(max(0, idx))
         combo.blockSignals(False)
-        combo.setToolTip(combo.currentText())
-        combo.updateGeometry()
+        combo.refresh_width()
         combo.setVisible(bool(channels))
         if current is not None and idx < 0:
             QTimer.singleShot(0, self, self.refresh_courses)
@@ -1042,7 +1125,10 @@ class MainWindow(QMainWindow):
         spending_str = format_spending_summary(summary["spending_by_currency"])  # type: ignore[arg-type]
         if spending_str:
             status_parts.append(S.status_spending_part.format(spending=spending_str))
-        self.status_count_label.setText(S.fmt_status_separator.join(status_parts))
+        stats = S.fmt_status_separator.join(status_parts)
+        self.status_count_label.setText(stats)
+        self.status_count_label.setToolTip(stats)
+        self._sync_heading(quick_view, media_label)
 
         if total_count == 0:
             self.content_stack.setCurrentWidget(self.empty_page)
@@ -1082,8 +1168,7 @@ class MainWindow(QMainWindow):
             combo.blockSignals(True)
             combo.setCurrentIndex(0)
             combo.blockSignals(False)
-            combo.setToolTip(combo.currentText())
-            combo.updateGeometry()
+            combo.refresh_width()
         self.sidebar.set_quick_view(QUICK_VIEW_ALL, emit=False)
         self.sidebar.set_media_label("", emit=False)
         self.clear_tag_selection()
@@ -1093,33 +1178,108 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def is_drawer_visible(self) -> bool:
-        return not self.drawer.isHidden()
+        return not self.drawer.isHidden() if self._docked else self._overlay_open
 
     def set_drawer_visible(self, visible: bool) -> None:
-        if visible == self.is_drawer_visible():
-            self._sync_drawer_toggle_widgets(visible)
+        """顯示或收合詳細面板。固定在右側時會記住選擇；抽屜模式關掉只影響這一次。"""
+        self._overlay_timer.stop()
+        if not self._docked:
+            if visible:
+                self._settings.drawer_visible = True
+                self._open_overlay()
+            else:
+                self._close_overlay()
             return
-        if not visible:
-            sizes = self.splitter.sizes()
-            if len(sizes) == 3 and sizes[2] >= self.MIN_DRAWER_WIDTH:
-                self._drawer_width = sizes[2]
-            self.drawer.hide()
-        else:
-            self.drawer.show()
-            sizes = self.splitter.sizes()
-            if len(sizes) == 3:
-                width = max(self.MIN_DRAWER_WIDTH, self._drawer_width)
-                middle = max(self.content_stack.minimumWidth(), sizes[1] - width)
-                self.splitter.setSizes([sizes[0], middle, width])
-            self._sync_drawer()
         self._settings.drawer_visible = visible
-        self._sync_drawer_toggle_widgets(visible)
+        if visible != self.is_drawer_visible():
+            if visible:
+                self.drawer.show()
+                self._apply_pane_widths()
+                self._sync_drawer()
+            else:
+                self.drawer.hide()
+                self._apply_pane_widths()
+        self._sync_drawer_toggle_widgets()
 
-    def _sync_drawer_toggle_widgets(self, visible: bool) -> None:
-        for widget in (self.btn_toggle_drawer, self.act_toggle_drawer):
-            widget.blockSignals(True)
-            widget.setChecked(visible)
-            widget.blockSignals(False)
+    def _open_overlay(self) -> None:
+        if self._docked:
+            return
+        # DrawerView 的 isOpen() 要等動畫結束才會變，所以自己記錄開關狀態
+        self._overlay_open = True
+        self.drawer.show()
+        self._sync_drawer()  # 先換好內容再滑出
+        self.drawer_view.open()
+        self._sync_drawer_toggle_widgets()
+
+    def _close_overlay(self) -> None:
+        self._overlay_timer.stop()
+        self._overlay_open = False
+        self.drawer_view.close()
+        self._sync_drawer_toggle_widgets()
+
+    def _remember_pane_widths(self) -> None:
+        sizes = self.splitter.sizes()
+        if not self.sidebar.is_compact() and sizes[0] >= SidebarPanel.MIN_WIDTH:
+            self._sidebar_width = sizes[0]
+        if self._docked and not self.drawer.isHidden() and len(sizes) == 3 and sizes[2] >= self.MIN_DRAWER_WIDTH:
+            self._drawer_width = sizes[2]
+
+    def _apply_pane_widths(self) -> None:
+        left = SidebarPanel.COMPACT_WIDTH if self.sidebar.is_compact() else self._sidebar_width
+        right = max(self.MIN_DRAWER_WIDTH, self._drawer_width) if self._docked and not self.drawer.isHidden() else 0
+        gaps = self.GAP * (2 if right else 1)
+        middle = max(self.shelf.minimumWidth(), self.width() - self.GAP - left - right - gaps)
+        self.splitter.setSizes([left, middle, right][: self.splitter.count()])
+
+    def _apply_breakpoints(self) -> None:
+        """依視窗寬度決定詳細面板固定或滑出，以及導覽是否收成圖示窄列。"""
+        docked = self.width() >= self.DOCK_MIN_WIDTH
+        compact = self.width() < self.COMPACT_BELOW
+        if docked == self._docked and compact == self.sidebar.is_compact():
+            return
+        self.sidebar.set_compact(compact)
+        if docked != self._docked:
+            self._overlay_timer.stop()
+            self._docked = docked
+            self.drawer.set_overlay(not docked)
+            if docked:
+                self._close_overlay()
+                self.splitter.addWidget(self.drawer)
+                self.drawer.setVisible(self._settings.drawer_visible)
+            else:
+                self._overlay_host.layout().addWidget(self.drawer)
+        self._apply_pane_widths()
+        self._sync_drawer()
+        self._sync_drawer_toggle_widgets()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if hasattr(self, "drawer_view"):  # 建構途中也會收到
+            self._apply_breakpoints()
+            self._apply_pane_widths()
+
+    def _sync_drawer_toggle_widgets(self) -> None:
+        visible = self.is_drawer_visible()
+        self.act_toggle_drawer.setChecked(visible)
+        self.btn_toggle_drawer.setFluentStyle(ButtonStyle.Standard if visible else ButtonStyle.Subtle)
+        self._close_overlay_shortcut.setEnabled(visible and not self._docked)
+
+    def _on_course_clicked(self) -> None:
+        """窄視窗點課程時滑出詳細面板；使用者用按鈕關掉面板後（寬視窗的設定），不會自動滑出。"""
+        if not self._docked and self._settings.drawer_visible and not self.is_drawer_visible():
+            self._overlay_timer.start()
+
+    def _sync_upload_progress(self) -> None:
+        """把目前上傳的進度送到課程卡片與詳細面板。"""
+        job = self.upload_manager.current
+        active = job is not None and not job.dry_run
+        self.course_delegate.set_uploads({job.course_id: job.percent} if active else {})
+        self.course_view.viewport().update()
+        if active:
+            detail = " · ".join(t for t in (S.step_upload, stats_detail(job.stats)) if t)
+            self.drawer.set_upload(job.course_id, job.percent, detail)
+        else:
+            self.drawer.set_upload(None)
 
     def _sync_drawer(self) -> None:
         """讓右側面板顯示目前選取的課程（面板收合時不重建，打開時再補）。"""
@@ -1132,6 +1292,7 @@ class MainWindow(QMainWindow):
         if course is None and current is None:
             return
         self.drawer.set_course(course)
+        self._sync_upload_progress()
 
     def show_course_in_drawer(self, course_id: int) -> None:
         row = self.course_model.find_row_by_id(course_id)
@@ -1148,15 +1309,7 @@ class MainWindow(QMainWindow):
         if course is None:
             self.refresh_all()
             return
-        reply = QMessageBox.question(
-            self,
-            S.confirm_delete_title,
-            S.confirm_delete_msg.format(title=course.title),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if reply == QMessageBox.StandardButton.Yes:
-            self._perform_delete_course(course)
+        self._confirm_delete_course(course)
 
     def _edit_course_by_id(self, course_id: int) -> None:
         course = self.db.get_course(course_id)
@@ -1181,23 +1334,15 @@ class MainWindow(QMainWindow):
         elif action == ACTION_EDIT:
             self.edit_course(course)
 
-    def _apply_toolbar_icons(self, colors: ThemeColors) -> None:
+    def _apply_icons(self, colors: ThemeColors) -> None:
         self.welcome_icon.setPixmap(make_icon("library", colors.accent, 40).pixmap(40, 40))
-        self._search_icon.setIcon(make_icon("scan", colors.text_secondary))
-        self.btn_view_grid.setIcon(make_icon("grid", colors.text_secondary))
-        self.btn_view_list.setIcon(make_icon("list", colors.text_secondary))
-        self.btn_batch_check.setIcon(make_icon("checklist", colors.text_secondary))
-        self.btn_copy_list.setIcon(make_icon("copy", colors.text_secondary))
-        self.btn_backup.setIcon(make_icon("extract", colors.text_secondary))
-        self.btn_settings.setIcon(make_icon("settings", colors.text_secondary))
-        self.btn_toggle_drawer.setIcon(make_icon("panel", colors.text_secondary, 18))
+        tint_icons(self.shelf, colors)
         self.btn_add.setIcon(make_icon("add", colors.accent_fg))
 
     def set_view_mode(self, mode: ViewMode) -> None:
         self._settings.view_mode = mode.value
         is_grid = mode == ViewMode.GRID
-        self.btn_view_grid.setChecked(is_grid)
-        self.btn_view_list.setChecked(not is_grid)
+        self.view_selector.setSelectedIndex(0 if is_grid else 1)
         self.act_view_grid.setChecked(is_grid)
         self.act_view_list.setChecked(not is_grid)
 
@@ -1322,14 +1467,11 @@ class MainWindow(QMainWindow):
         course = self.get_selected_course()
         if course is None:
             return
-        reply = QMessageBox.question(
-            self,
-            S.confirm_delete_title,
-            S.confirm_delete_msg.format(title=course.title),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if reply == QMessageBox.StandardButton.Yes:
+        self._confirm_delete_course(course)
+
+    def _confirm_delete_course(self, course: Course) -> None:
+        text = S.confirm_delete_msg.format(title=course.title)
+        if confirm(self, S.confirm_delete_title, text, S.detail_btn_delete):
             self._perform_delete_course(course)
 
     def _perform_delete_course(self, course: Course) -> None:
@@ -1390,27 +1532,25 @@ class MainWindow(QMainWindow):
                     seen.add(c.id)
         return result
 
-    def _build_copy_image_mode_menu(self, parent_menu: QMenu) -> QMenu:
+    def _build_copy_image_mode_menu(self, parent_menu: QMenu) -> None:
         """「複製時附上封面圖片」子選單：三選一，選擇會記住。"""
-        menu = QMenu(S.copy_image_mode_menu, parent_menu)
-        menu.setToolTipsVisible(True)
+        mode_menu = submenu(parent_menu, S.copy_image_mode_menu)
         group = QActionGroup(self)
         group.setExclusive(True)
         self.copy_image_mode_actions: dict[CopyImageMode, QAction] = {}
         current = self._settings.get_copy_image_mode()
-        for mode, label, tip in (
+        for mode, text, tip in (
             (CopyImageMode.NONE, S.copy_image_mode_none, S.copy_image_mode_none_tip),
             (CopyImageMode.EMBED, S.copy_image_mode_embed, S.copy_image_mode_embed_tip),
             (CopyImageMode.FILES, S.copy_image_mode_files, S.copy_image_mode_files_tip),
         ):
-            act = menu.addAction(label)
+            act = mode_menu.addAction(text)
             act.setCheckable(True)
             act.setChecked(mode == current)
             act.setToolTip(tip)
             act.triggered.connect(lambda _checked=False, m=mode: self.set_copy_image_mode(m))
             group.addAction(act)
             self.copy_image_mode_actions[mode] = act
-        return menu
 
     def get_copy_image_mode(self) -> CopyImageMode:
         return self._settings.get_copy_image_mode()
@@ -1473,7 +1613,8 @@ class MainWindow(QMainWindow):
     def _on_checked_changed(self, count: int) -> None:
         has = count > 0
         self.batch_bar.set_count(count)
-        self.btn_check_all_visible.setVisible(not has)
+        self.command_row.set_available(self.btn_check_all_visible, not has)
+        self.act_check_all_visible.setEnabled(not has)
         if self.course_delegate is not None:
             self.course_delegate.set_check_mode(has)
             if hasattr(self, "course_view"):
@@ -1518,15 +1659,13 @@ class MainWindow(QMainWindow):
             return found.path
         if warn:
             if found.status == LocateStatus.DRIVE_OFFLINE:
-                QMessageBox.information(
+                inform(
                     self,
                     S.folder_drive_offline_title,
                     drive_offline_message(folder, found.volume_label or course.archive_media_label),
                 )
             else:
-                QMessageBox.warning(
-                    self, S.detail_folder_missing_title, S.detail_folder_missing_msg.format(path=folder)
-                )
+                inform(self, S.detail_folder_missing_title, S.detail_folder_missing_msg.format(path=folder))
         return ""
 
     def open_course_folder(self, course: Course) -> bool:
@@ -1789,11 +1928,8 @@ class MainWindow(QMainWindow):
             return ""
         remote = self._settings.rclone_remote.strip()
         if not is_valid_remote(remote):
-            box = QMessageBox(QMessageBox.Icon.Information, S.rclone_remote_missing_title, S.rclone_remote_missing_msg, parent=self)
-            btn_settings = box.addButton(S.rclone_missing_open_settings, QMessageBox.ButtonRole.AcceptRole)
-            box.addButton(QMessageBox.StandardButton.Close)
-            box.exec()
-            if box.clickedButton() is btn_settings:
+            title, text = S.rclone_remote_missing_title, S.rclone_remote_missing_msg
+            if choose(self, title, text, S.rclone_missing_open_settings) == PRIMARY:
                 self.action_open_settings()
             return ""
         exe = detect_rclone(self._settings.rclone_path)
@@ -1905,14 +2041,13 @@ class MainWindow(QMainWindow):
 
     def _confirm_quit_during_upload(self) -> bool:
         pending = sum(1 for j in self.upload_manager.jobs if not j.finished)
-        answer = QMessageBox.question(
+        return confirm(
             self,
             S.upload_quit_title,
             S.upload_quit_msg.format(count=pending),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+            S.upload_quit_yes,
+            cancel=S.upload_quit_no,
         )
-        return answer == QMessageBox.StandardButton.Yes
 
     def _checked_id_list(self) -> list[int]:
         return sorted(self.course_model.checked_ids)
@@ -1948,12 +2083,8 @@ class MainWindow(QMainWindow):
         if not ids:
             return 0
         if tags is None:
-            text, ok = QInputDialog.getText(
-                self,
-                S.batch_tags_title,
-                S.batch_tags_prompt.format(count=len(ids)),
-            )
-            if not ok:
+            text = ask_text(self, S.batch_tags_title, S.batch_tags_prompt.format(count=len(ids)), S.batch_tags_action)
+            if text is None:
                 return 0
             tags = parse_tags_string(text)
         if not tags:
@@ -1967,19 +2098,13 @@ class MainWindow(QMainWindow):
 
         return run_safely(self, self.paths.log_path, _do) or 0
 
-    def action_batch_delete(self, *, confirm: bool = True) -> int:
+    def action_batch_delete(self, *, ask_first: bool = True) -> int:
         ids = self._checked_id_list()
         if not ids:
             return 0
-        if confirm:
-            reply = QMessageBox.question(
-                self,
-                S.batch_delete_title,
-                S.batch_delete_msg.format(count=len(ids)),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if reply != QMessageBox.StandardButton.Yes:
+        if ask_first:
+            text = S.batch_delete_msg.format(count=len(ids))
+            if not confirm(self, S.batch_delete_title, text, S.batch_delete):
                 return 0
 
         def _do() -> int:
@@ -2064,11 +2189,7 @@ class MainWindow(QMainWindow):
             if target.suffix.lower() != ".zip":
                 target = target.with_suffix(".zip")
             count = export_backup_zip(self.db, self.image_store, target)
-            QMessageBox.information(
-                self,
-                S.export_success_title,
-                S.export_success_msg.format(count=count, path=str(target)),
-            )
+            inform(self, S.export_success_title, S.export_success_msg.format(count=count, path=str(target)))
 
         run_safely(self, self.paths.log_path, _do_export)
 
@@ -2091,14 +2212,8 @@ class MainWindow(QMainWindow):
         if chosen_mode == "replace":
             # 「全部取代」前必須再確認一次
             current_total = self.db.count_courses()
-            confirm = QMessageBox.warning(
-                self,
-                S.import_replace_confirm_title,
-                S.import_replace_confirm_msg.format(current_count=current_total),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if confirm != QMessageBox.StandardButton.Yes:
+            text = S.import_replace_confirm_msg.format(current_count=current_total)
+            if not confirm(self, S.import_replace_confirm_title, text, S.import_replace_action):
                 return
 
         def _do_import() -> None:
@@ -2125,7 +2240,7 @@ class MainWindow(QMainWindow):
                 )
             else:
                 msg = S.import_replace_success_msg.format(imported=result.imported_count)
-            QMessageBox.information(self, S.import_success_title, msg)
+            inform(self, S.import_success_title, msg)
 
         run_safely(self, self.paths.log_path, _do_import)
 
@@ -2172,38 +2287,28 @@ class MainWindow(QMainWindow):
     def _on_update_check_finished(self, result: UpdateCheckResult, manual: bool) -> None:
         if result.error_message:
             if manual:
-                reply = QMessageBox.warning(
-                    self,
-                    S.update_check_failed_title,
-                    S.update_check_failed_msg.format(error=result.error_message),
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.Yes,
-                )
-                if reply == QMessageBox.StandardButton.Yes:
+                text = S.update_check_failed_msg.format(error=result.error_message)
+                if confirm(self, S.update_check_failed_title, text, S.update_btn_open_release, safe=True):
                     QDesktopServices.openUrl(QUrl(GITHUB_RELEASES_PAGE_URL))
             return
 
         if result.has_update:
             self._latest_update_result = result
-            self.update_banner_label.setText(
+            self.update_banner.setMessage(
                 S.update_banner_text.format(
                     latest=result.latest_version,
                     current=result.current_version,
                 )
             )
             if manual:
-                self.update_banner.setVisible(True)
+                self.update_banner.set_open(True)
                 self.open_update_dialog(result)
             elif result.latest_version != self._settings.skipped_update_version:
-                self.update_banner.setVisible(True)
+                self.update_banner.set_open(True)
         else:
-            self.update_banner.setVisible(False)
+            self.update_banner.set_open(False)
             if manual:
-                QMessageBox.information(
-                    self,
-                    S.update_up_to_date_title,
-                    S.update_up_to_date_msg.format(version=__version__),
-                )
+                inform(self, S.update_up_to_date_title, S.update_up_to_date_msg.format(version=__version__))
 
     def _on_banner_view_update_clicked(self) -> None:
         if self._latest_update_result is not None:
@@ -2213,7 +2318,7 @@ class MainWindow(QMainWindow):
         if self._latest_update_result is not None:
             self._settings.skipped_update_version = self._latest_update_result.latest_version
             self._save_current_state()
-        self.update_banner.setVisible(False)
+        self.update_banner.set_open(False)
 
     def open_update_dialog(self, result: UpdateCheckResult) -> bool:
         """開啟版本更新對話框；若使用者完成一鍵下載安裝，則自動備份、關閉資料庫並啟動安裝檔。"""
@@ -2243,11 +2348,7 @@ class MainWindow(QMainWindow):
         self.close()
 
     def action_show_about(self) -> None:
-        QMessageBox.about(
-            self,
-            S.about_title,
-            S.about_body.format(version=__version__),
-        )
+        inform(self, S.about_title, S.about_body.format(version=__version__))
 
     # ------------------------------------------------------------------
     # 事件回呼
@@ -2277,10 +2378,11 @@ class MainWindow(QMainWindow):
         self.course_view.viewport().update()
         self.sidebar.set_colors(colors)
         self.drawer.set_colors(colors)
-        self._apply_toolbar_icons(colors)
+        self._apply_icons(colors)
 
     def _on_course_double_clicked(self, index: QModelIndex) -> None:
         """按兩下＝編輯（單擊只會在右側面板顯示詳細資料）。"""
+        self._overlay_timer.stop()
         course = self.course_model.course_at(index)
         if course is not None and course.id is not None:
             self._edit_course_by_id(int(course.id))
@@ -2293,24 +2395,24 @@ class MainWindow(QMainWindow):
         if course is None:
             return
 
-        menu = QMenu(self)
+        context = menu(self)
         is_checked = self.course_model.is_checked(course.id)
-        act_toggle_check = menu.addAction(
+        act_toggle_check = context.addAction(
             S.context_uncheck_course if is_checked else S.context_check_course
         )
-        menu.addSeparator()
-        act_detail = menu.addAction(S.context_open_detail)
-        act_open_url = menu.addAction(S.context_open_url)
+        context.addSeparator()
+        act_detail = context.addAction(S.context_open_detail)
+        act_open_url = context.addAction(S.context_open_url)
         act_open_url.setEnabled(is_safe_https_url(course.url))
 
-        act_open_cloud = menu.addAction(S.context_open_cloud)
+        act_open_cloud = context.addAction(S.context_open_cloud)
         act_open_cloud.setEnabled(is_safe_https_url(course.cloud_url))
 
-        act_open_folder = menu.addAction(S.context_open_local_folder)
+        act_open_folder = context.addAction(S.context_open_local_folder)
         act_open_folder.setEnabled(bool(course.local_folder.strip()))
         folder_actions: dict[QAction, str] = {}
         if course.local_folder.strip():
-            folder_menu = menu.addMenu(S.context_folder_menu)
+            folder_menu = submenu(context, S.context_folder_menu)
             for text, key in (
                 (S.context_scan_folder, FOLDER_ACTION_SCAN),
                 (S.action_rename_folders, FOLDER_ACTION_RENAME),
@@ -2332,40 +2434,40 @@ class MainWindow(QMainWindow):
 
         act_copy_passcode = None
         if course.cloud_passcode.strip():
-            act_copy_passcode = menu.addAction(
+            act_copy_passcode = context.addAction(
                 S.context_copy_passcode.format(code=course.cloud_passcode.strip())
             )
         act_copy_archive = None
         if course.archive_password.strip():
-            act_copy_archive = menu.addAction(S.context_copy_archive_pwd)
+            act_copy_archive = context.addAction(S.context_copy_archive_pwd)
 
-        act_copy_single_url = menu.addAction(S.context_copy_single_url_title)
-        act_copy_single_cloud = menu.addAction(S.context_copy_single_cloud_title)
+        act_copy_single_url = context.addAction(S.context_copy_single_url_title)
+        act_copy_single_cloud = context.addAction(S.context_copy_single_cloud_title)
 
-        menu.addSeparator()
+        context.addSeparator()
 
-        watch_menu = menu.addMenu(S.context_mark_watch)
+        watch_menu = submenu(context, S.context_mark_watch)
         watch_actions: dict[QAction, str] = {}
-        for val, label in watch_status_options():
-            a = watch_menu.addAction(label)
+        for val, text in watch_status_options():
+            a = watch_menu.addAction(text)
             a.setCheckable(True)
             a.setChecked(course.watch_status == val)
             watch_actions[a] = val
 
-        dl_menu = menu.addMenu(S.context_mark_download)
+        dl_menu = submenu(context, S.context_mark_download)
         dl_actions: dict[QAction, str] = {}
-        for val, label in download_status_options():
-            a = dl_menu.addAction(label)
+        for val, text in download_status_options():
+            a = dl_menu.addAction(text)
             a.setCheckable(True)
             a.setChecked(course.download_status == val)
             dl_actions[a] = val
 
-        menu.addSeparator()
-        act_purchase = menu.addAction(S.action_mark_purchased) if course.is_wishlist else None
-        act_edit = menu.addAction(S.context_edit)
-        act_del = menu.addAction(S.context_delete)
+        context.addSeparator()
+        act_purchase = context.addAction(S.action_mark_purchased) if course.is_wishlist else None
+        act_edit = context.addAction(S.context_edit)
+        act_del = context.addAction(S.context_delete)
 
-        chosen = menu.exec(self.course_view.viewport().mapToGlobal(pos))
+        chosen = context.exec(self.course_view.viewport().mapToGlobal(pos))
         if chosen is None:
             return
         if chosen == act_toggle_check:
@@ -2456,16 +2558,14 @@ class MainWindow(QMainWindow):
         # 2. 檢視模式
         self.set_view_mode(self._settings.get_view_mode())
 
-        # 3. 三欄寬度（舊版只有左右兩欄）與面板／導覽收合狀態
+        # 3. 導覽與詳細面板的寬度（v1.3 只存左右兩欄）、面板與導覽區段的收合狀態
         saved = self._settings.splitter_sizes or []
         if len(saved) in (2, 3):
-            sidebar_w = max(self.sidebar.minimumWidth(), int(saved[0]))
-            if len(saved) == 3 and saved[2] >= self.MIN_DRAWER_WIDTH:
-                self._drawer_width = int(saved[2])
-            middle = max(self.content_stack.minimumWidth(), int(saved[1]) - (self._drawer_width if len(saved) == 2 else 0))
-            self.splitter.setSizes([sidebar_w, middle, self._drawer_width])
+            self._sidebar_width = max(SidebarPanel.MIN_WIDTH, min(SidebarPanel.MAX_WIDTH, int(saved[0])))
+        if len(saved) == 3 and saved[2] >= self.MIN_DRAWER_WIDTH:
+            self._drawer_width = int(saved[2])
         self.sidebar.set_collapsed_sections(self._settings.collapsed_nav_sections)
-        self.set_drawer_visible(self._settings.drawer_visible)
+        self.drawer.setVisible(self._settings.drawer_visible)
 
         # 4. 視窗大小與位置（含螢幕邊界安全檢查）
         if self._settings.window_geometry_b64:
@@ -2475,13 +2575,20 @@ class MainWindow(QMainWindow):
                 self._ensure_on_visible_screen()
             except Exception:
                 pass
+        else:
+            self.move(self.screen().availableGeometry().center() - self.rect().center())
         if self._settings.window_maximized:
             self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
 
+        # 5. 依實際寬度決定版面
+        self._apply_breakpoints()
+        self._apply_pane_widths()
+        self._sync_drawer_toggle_widgets()
+
     def _fit_screen(self, avail, width: int, height: int) -> None:
-        # 以邏輯像素預留原生標題列、邊框，縮放較高時放寬最小高度。
+        # 以邏輯像素預留工作列與陰影，縮放較高時放寬最小高度。
         usable_height = max(420, avail.height() - 64)
-        self.setMinimumSize(920, min(600, usable_height))
+        self.setMinimumSize(self.MIN_WINDOW_WIDTH, min(600, usable_height))
         self.resize(min(width, avail.width() - 16), min(height, usable_height))
 
     def _ensure_on_visible_screen(self) -> None:
@@ -2491,7 +2598,7 @@ class MainWindow(QMainWindow):
         screen = QGuiApplication.screenAt(frame.center()) or self.screen()
         avail = screen.availableGeometry()
         if not avail.intersects(frame):
-            self._fit_screen(avail, 1180, 760)
+            self._fit_screen(avail, 1440, 900)
             self.move(avail.center() - self.rect().center())
         else:
             self._fit_screen(avail, self.width(), self.height())
@@ -2502,19 +2609,13 @@ class MainWindow(QMainWindow):
 
     def _save_current_state(self) -> None:
         self._settings.theme_mode = self.theme_manager.mode.value
-        self._settings.view_mode = (
-            ViewMode.GRID.value if self.btn_view_grid.isChecked() else ViewMode.LIST.value
-        )
+        self._settings.color_family = self.theme_manager.family.value
         self._settings.sort_order = self.get_current_sort_order().value
         self._settings.window_maximized = self.isMaximized()
         if not self.isMaximized():
             geom_bytes = bytes(self.saveGeometry())
             self._settings.window_geometry_b64 = base64.b64encode(geom_bytes).decode("ascii")
-        sizes = self.splitter.sizes()
-        if self.is_drawer_visible() and len(sizes) == 3 and sizes[2] >= self.MIN_DRAWER_WIDTH:
-            self._drawer_width = sizes[2]
-        self._settings.splitter_sizes = [sizes[0], sizes[1], self._drawer_width]
-        self._settings.drawer_visible = self.is_drawer_visible()
+        self._settings.splitter_sizes = [self._sidebar_width, self.splitter.sizes()[1], self._drawer_width]
         self._settings.collapsed_nav_sections = self.sidebar.collapsed_sections()
         try:
             self.settings_store.save(self._settings)

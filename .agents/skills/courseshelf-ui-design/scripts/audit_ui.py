@@ -29,7 +29,7 @@ def audit(args, data: Path, output: Path):
         COURSESHELF_DISABLE_AUTO_WEB_FETCH="1",
     )
     sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
-    from PySide6.QtCore import QPoint, Qt, qVersion
+    from PySide6.QtCore import QPoint, QRect, Qt, qVersion
     from PySide6.QtGui import QFont, QFontDatabase, QFontMetrics
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QScrollArea
@@ -80,6 +80,9 @@ def audit(args, data: Path, output: Path):
         for _ in range(3):
             app.processEvents()
 
+    def in_window(child):
+        return QRect(child.mapTo(w, QPoint(0, 0)), child.size())
+
     def capture(name, widget=w):
         settle()
         image = widget.grab()
@@ -99,7 +102,7 @@ def audit(args, data: Path, output: Path):
                     for label in labels
                     if label.isVisible() and search.geometry().intersects(label.geometry())
                 ],
-                sort_overlap=search.geometry().intersected(w.sort_combo.geometry()).width(),
+                sort_overlap=in_window(search).intersected(in_window(w.sort_combo)).width(),
                 sidebar_overflow=sidebar.horizontalScrollBar().maximum(),
                 split=w.splitter.sizes(),
                 drawer_overflow=w.drawer.scroll.horizontalScrollBar().maximum(),
@@ -191,7 +194,7 @@ def audit(args, data: Path, output: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--language", choices=["zh-TW", "en"], default="zh-TW")
-    parser.add_argument("--theme", choices=["light", "dark"], default="light")
+    parser.add_argument("--theme", choices=["light", "dark", "high_contrast"], default="light")
     parser.add_argument("--scale", type=float, choices=[1, 1.25, 1.5, 2], default=1)
     options = parser.parse_args()
     folder = Path(mkdtemp(prefix=f"CourseShelf-UI-{options.language}-{options.theme}-"))

@@ -34,7 +34,7 @@
 - `courseshelf/url_parser.py`：網址標準化、安全 `https://` 檢查與站別／講師推測邏輯。
 - `courseshelf/image_store.py`：Pillow 圖片縮放（最大 1600px）、480px 縮圖快取與無圖片色塊雜湊。
 - `courseshelf/backup.py`：`.zip` 備份匯出與匯入（合併／全部取代）。
-- `courseshelf/ui/`：PySide6 原生介面元件（禁止引入 WebView / QtWebEngine 等任何網頁元件）。
+- `courseshelf/ui/`：PySide6 與 FluentQt 原生介面元件；共用的建立函式在 `fluent.py`，工作視窗用 `work_dialog.py`，確認與提示用 `messages.py`（禁止引入 WebView / QtWebEngine 等任何網頁元件）。
 
 ## 提交 Pull Request 前的檢查清單
 
@@ -43,5 +43,5 @@
    pytest
    ```
 2. 若新增了功能或修正了錯誤，請在 `tests/` 補上對應的測試案例。
-3. 實際執行 `python -m courseshelf`，確認淺色與深色模式下排版與文字對比皆正常，且錯誤都能寫入日誌並以對話框友善提示。
+3. 實際執行 `python -m courseshelf`，確認淺色、深色與高對比模式下排版與文字對比皆正常，且錯誤都能寫入日誌並以對話框友善提示。
 4. 在 `CHANGELOG.md` 記錄你的變更摘要。
