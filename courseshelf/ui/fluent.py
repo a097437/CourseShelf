@@ -50,6 +50,31 @@ def label(
     return lbl
 
 
+class Surface(fluent.Card):
+    """主視窗的內容表面；玻璃材質時改畫半透明底，讓後面的畫面透出來。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setAppearance(fluent.Card.Appearance.Layer)
+        self._glass: tuple[QColor, QColor] | None = None
+
+    def set_glass(self, colors: ThemeColors) -> None:
+        self._glass = (QColor(colors.glass_surface), QColor(colors.border)) if colors.is_glass else None
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if self._glass is None:
+            super().paintEvent(event)
+            return
+        fill, border = self._glass
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(border, 1))
+        painter.setBrush(fill)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
+        painter.end()
+
+
 def _setup_button(
     btn: fluent.Button, icon: str, style: ButtonStyle, small: bool, tip: str, on_click: Callable | None
 ) -> None:

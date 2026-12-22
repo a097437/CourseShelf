@@ -75,6 +75,12 @@
 - **計時器一律指定綁定物件**：寫成 `QTimer.singleShot(毫秒, self, 函式)`。PySide6 6.9 不會在物件刪除後自動取消排程，觸發時會出現 `RuntimeError`。
 - **不要對 Qt 內部建立的選單呼叫 `QAction.menu()`**（例如選單列的「更多」按鈕）。PySide6 6.9 在暫時物件被回收時，會連帶刪掉真正的選單。
 - **離屏模式的中文會變方框**：FluentQt 自帶的字型不含中文，桌面版靠 Windows 補字。測試與健檢截圖用的離屏模式沒有補字，判斷畫面時要用真正的 Windows 視窗。
+- **玻璃材質**：`ThemeColors.material` 是實際套用的材質，高對比或系統不支援時一定是實色。主視窗底層由 `MainWindow.paintEvent` 疊上 `glass_window`，內容區與詳細面板用 `Surface` 疊上 `glass_surface`；課程卡片與工作視窗維持實色。
+  - 透明程度的上限（`_CLEAREST`）是實測出來的，保證最差的背景下文字仍有 4.5:1。要改就要重新量測，並更新 `tests/test_window_glass.py` 的實測值。
+  - FluentQt 的 `ListView` 在半透明視窗上會把自己的範圍清成全透明，`NavList.paintEvent` 會把底色補回去。新增清單放在主視窗時也要這樣處理。
+  - Windows 會把沒在使用的視窗玻璃換成實色，所以開著自己的對話框時用 `set_window_lit` 維持玻璃。
+  - 玻璃是 Windows 合成的，`grab()` 與離屏模式都看不到，要用真正的視窗檢查。
+- **`ClearScroll`**：FluentQt 的捲動區每次換主題都會把底色加回來，要在 `onThemeUpdated` 再清一次。
 - **圖示**：不要自己畫。在 `icons.py` 的 `ICONS` 加一筆「用途: Fluent 圖示名稱」，再用 `icon="用途"` 或 `make_icon` 取用。完整名稱在 FluentQt 內嵌的 `:/res/icons/FluentQtIcons.json`（約 2,860 種，只有線條款）。
 - **畫到一半不可拋出錯誤**：`QPainter` 還沒結束就中斷，Qt 會直接中止整個程式；先檢查參數再開始畫。
 - **無法改寫的英文**：`SelectorBar` 分頁的朗讀說明（Item 1 of 2）由 FluentQt 內部產生，沒有開放設定。`InfoBar` 的嚴重程度可以用 `setAccessibleDescription` 改寫。
@@ -88,7 +94,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 250 個測試，必須全部通過才能提交。
+- 目前共 276 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -110,6 +116,15 @@ $env:QT_QPA_PLATFORM = "offscreen"
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
 
+### 2026-12-22 · Claude Code → Codex（玻璃效果）
+
+- **已完成**：
+  - 設定新增「視窗材質」（實色、柔和玻璃、清透玻璃）與「透明程度」滑桿，存在 `settings.json` 的 `window_material` 與 `glass_transparency`。預設實色，外觀不變。
+  - 修正切換深淺色或色系後，詳細面板變成灰底的瑕疵（v1.6.0 改版時就有，獨立成一個提交）。
+- **目前狀態**：分支 `feat/window-glass`，從 `feat/fluentqt-migration`（PR #7）開出，尚未推送。276 個測試通過。
+- **尚未驗證**：Windows 關閉「透明效果」或開啟省電模式時的樣子（會改到使用者的系統設定）、Windows 10，以及跨螢幕移動。
+- **下一步**：詢問使用者要併入 PR #7，還是另外開 PR。
+
 ### 2026-12-22 · Claude Code → Codex（FluentQt 遷移・階段 5，v1.6.0 發布準備）
 
 - **已完成**：
@@ -120,8 +135,9 @@ $env:QT_QPA_PLATFORM = "offscreen"
   - 應使用者要求，把自製圖示全部換成 FluentQt 內附的 Fluent UI System Icons。
 - **目前狀態**：分支 `feat/fluentqt-migration` 已推送並開 PR，尚未合併，也沒有發布。250 個測試通過（單一行程），三組健檢都是 0；主視窗另以 100%、125%、150%、200% 縮放截圖檢查。打包後的 v1.6.0 中英文都能啟動、編輯並正常結束。用 v1.5.1 程式碼產生的課程、設定與視窗大小，新版開啟後完全沿用；把新版直接蓋在 v1.5.1 的檔案上也能啟動。
 - **已知問題（v1.4.0 就有，與本次改版無關）**：備份用「合併」匯入時，同一份備份裡共用雲端連結或額外資源連結的課程，只會匯入第一門，其餘被當成重複略過；「全部取代」不受影響。位置在 `backup.py` 的 `import_backup_zip`：每匯入一門就把連結加進比對清單。
-- **尚未驗證**：本機沒有 Inno Setup，`[InstallDelete]` 還沒實際編譯過；真正的安裝檔升級、rclone 上傳、跨螢幕縮放與螢幕閱讀器也還沒實測。
-- **下一步**：在分支手動執行 Windows 工作流程，確認安裝檔能編譯，再詢問使用者是否合併。推送 `v1.6.0` 標籤（正式發布）前要另外詢問。
+- **尚未驗證**：真正的安裝檔升級、rclone 上傳、跨螢幕縮放與螢幕閱讀器也還沒實測。
+- **安裝檔編譯**：已在分支手動執行 [Windows 工作流程](https://github.com/a097437/CourseShelf/actions/runs/50953052803)，測試、打包與 Inno Setup 編譯都成功。
+- **下一步**：詢問使用者是否合併 PR #7。推送 `v1.6.0` 標籤（正式發布）前要另外詢問。
 
 ### 2026-12-22 · Claude Code → Codex（FluentQt 遷移・階段 4）
 

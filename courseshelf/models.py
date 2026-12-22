@@ -41,6 +41,14 @@ class ColorFamily(str, Enum):
     MORANDI_OAT = "morandi_oat"
 
 
+class WindowMaterial(str, Enum):
+    """主視窗底層的材質；半透明的兩種需要 Windows 11。"""
+
+    SOLID = "solid"
+    MICA = "mica"  # 柔和玻璃：透出桌布的色調
+    ACRYLIC = "acrylic"  # 清透玻璃：透出視窗後面的畫面
+
+
 class CopyListMode(str, Enum):
     URL_AND_TITLE = "url"
     CLOUD_AND_TITLE = "cloud"

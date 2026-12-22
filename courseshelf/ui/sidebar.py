@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import fluentqt as fluent
 from PySide6.QtCore import QItemSelectionModel, QSize, Qt, Signal
-from PySide6.QtGui import QStandardItem, QStandardItemModel
+from PySide6.QtGui import QColor, QPainter, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QVBoxLayout, QWidget
 
 from courseshelf.db import (
@@ -77,6 +77,7 @@ class NavList(fluent.ListView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setAccessibleName(name)
+        self._underlay: QColor | None = None
         self.selectionModel().selectionChanged.connect(lambda *_: self.changed.emit())
 
     # ---- 內容 ----
@@ -130,6 +131,19 @@ class NavList(fluent.ListView):
             item = self._model.item(row)
             if item.data(ICON_ROLE):
                 item.setIcon(make_icon(item.data(ICON_ROLE), colors.text_primary))
+
+    def set_glass(self, colors: ThemeColors) -> None:
+        self._underlay = QColor(colors.glass_window) if colors.is_glass else None
+        self.viewport().update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        if self._underlay is not None:
+            # 半透明視窗上，FluentQt 的清單會先把自己的範圍清成全透明，要把視窗底色補回文字底下
+            painter = QPainter(self.viewport())
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOver)
+            painter.fillRect(event.rect(), self._underlay)
+            painter.end()
 
     # ---- 選取 ----
     def is_selected(self, row: int) -> bool:
@@ -318,6 +332,10 @@ class SidebarPanel(QWidget):
         for nav in self._lists:
             nav.set_colors(colors)
         tint_icons(self, colors)
+
+    def set_glass(self, colors: ThemeColors) -> None:
+        for nav in self._lists:
+            nav.set_glass(colors)
 
     def is_compact(self) -> bool:
         return self._compact

@@ -18,10 +18,10 @@ from fluentqt import Theme
 from fluentqt.foundation import apply_theme_overrides, derive_brand_overrides, reset_theme_tokens
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from courseshelf.logging_setup import get_logger
-from courseshelf.models import ColorFamily, ThemeMode
+from courseshelf.models import ColorFamily, ThemeMode, WindowMaterial
 from courseshelf.ui.cover import set_muted_covers
 
 # ----------------------------------------------------------------------
@@ -69,7 +69,69 @@ def family_accent(family: ColorFamily) -> str:
     return _FAMILIES[family].accent
 
 
-def token_overrides(family: ColorFamily) -> dict[str, dict[str, str]]:
+# ----------------------------------------------------------------------
+# 玻璃材質
+# ----------------------------------------------------------------------
+
+
+class _Tint(NamedTuple):
+    """最透明時，主題色蓋住玻璃的比例；內容底疊在視窗底上面。"""
+
+    window: float
+    surface: float
+
+
+# 清透玻璃會透出任何顏色。這些下限是在 Windows 11 上墊著黑、白與各種純色實測的：
+# 再低的話，最差的背景會讓次要文字低於 4.5:1（tests/test_window_glass.py 會用實測值檢查）
+_CLEAREST = {
+    (WindowMaterial.ACRYLIC, Theme.Light): _Tint(0.40, 0.65),
+    (WindowMaterial.ACRYLIC, Theme.Dark): _Tint(0.52, 0.35),
+    (WindowMaterial.MICA, Theme.Light): _Tint(0.0, 0.50),
+    (WindowMaterial.MICA, Theme.Dark): _Tint(0.0, 0.30),
+}
+_LEAST_CLEAR = 0.92
+# 清透玻璃上的次要文字：淺色加深、深色加亮，玻璃才能更透明
+_GLASS_TEXT_SECONDARY = {"light": "#3A3A3A", "dark": "#E6E6E6"}
+
+
+def glass_supported() -> bool:
+    """Windows 11 22H2 起才有系統提供的視窗材質。"""
+    return (
+        sys.platform == "win32"
+        and sys.getwindowsversion().build >= 22621
+        and QGuiApplication.platformName() == "windows"
+    )
+
+
+def set_caption_color(widget: QWidget, color: str | None) -> None:
+    """指定原生標題列的顏色，讓它和視窗底色看起來是同一塊畫面。
+
+    `None` 是不畫顏色：使用者在 Windows 開啟「標題列顯示強調色」時，強調色會蓋住玻璃的上緣。
+    """
+    if sys.platform != "win32" or QGuiApplication.platformName() != "windows":
+        return
+    # Windows 11 才支援；舊版會回傳錯誤，標題列維持系統顏色
+    dwmwa_caption_color, dwmwa_color_none = 35, 0xFFFFFFFE
+    c = QColor(color or "")
+    value = wintypes.DWORD(dwmwa_color_none if color is None else c.red() | c.green() << 8 | c.blue() << 16)
+    try:
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            wintypes.HWND(int(widget.winId())), dwmwa_caption_color, ctypes.byref(value), ctypes.sizeof(value)
+        )
+    except OSError:
+        pass
+
+
+def set_window_lit(widget: QWidget, lit: bool) -> None:
+    """告訴 Windows 這個視窗要不要畫成使用中的樣子；不是使用中的視窗，玻璃會變成實色。"""
+    if sys.platform == "win32" and QGuiApplication.platformName() == "windows":
+        wm_ncactivate = 0x0086
+        ctypes.windll.user32.SendMessageW(wintypes.HWND(int(widget.winId())), wm_ncactivate, int(lit), 0)
+
+
+def token_overrides(
+    family: ColorFamily, material: WindowMaterial = WindowMaterial.SOLID
+) -> dict[str, dict[str, str]]:
     """這個色系要改寫的 FluentQt 色票；高對比使用固定配色，不改寫。"""
     spec = _FAMILIES[family]
     overrides = derive_brand_overrides(spec.accent)
@@ -90,6 +152,9 @@ def token_overrides(family: ColorFamily) -> dict[str, dict[str, str]]:
             "bgLayerAlt": _over("#14FFFFFF", layer),
             "bgSolid": _over("#1E000000", canvas),
         }
+    if material == WindowMaterial.ACRYLIC:
+        for key, color in _GLASS_TEXT_SECONDARY.items():
+            overrides[key]["textSecondary"] = color
     return overrides
 
 
@@ -168,6 +233,10 @@ class ThemeColors:
     danger: str
     # 保存刻度還沒完成的段落
     step_rail: str
+    # 主視窗的材質；玻璃材質時，視窗底與內容底改用這兩個半透明色
+    material: WindowMaterial = WindowMaterial.SOLID
+    glass_window: str = ""
+    glass_surface: str = ""
 
     @property
     def is_dark(self) -> bool:
@@ -176,6 +245,22 @@ class ThemeColors:
     @property
     def is_high_contrast(self) -> bool:
         return self.theme == Theme.HighContrast
+
+    @property
+    def is_glass(self) -> bool:
+        return self.material != WindowMaterial.SOLID
+
+    def with_transparency(self, percent: int) -> ThemeColors:
+        """換算透明程度（0～100）的半透明底色；實色材質不變。"""
+        if not self.is_glass:
+            return self
+        clearest = _CLEAREST[self.material, self.theme]
+        window, surface = (_LEAST_CLEAR + (low - _LEAST_CLEAR) * percent / 100 for low in clearest)
+        return replace(
+            self,
+            glass_window=_alpha(self.bg_window, window),
+            glass_surface=_alpha(self.bg_surface, surface),
+        )
 
     def tone(self, tone: Tone) -> tuple[str, str]:
         """狀態膠囊的（底色, 文字色）。"""
@@ -213,11 +298,18 @@ def _builtin_tokens() -> dict[Theme, dict[str, str]]:
 _BUILTIN_TOKENS = _builtin_tokens()
 
 
-def theme_colors(theme: Theme, family: ColorFamily = ColorFamily.DEFAULT) -> ThemeColors:
-    """把 FluentQt 色票換算成一般 Qt 元件要用的顏色。"""
+def theme_colors(
+    theme: Theme,
+    family: ColorFamily = ColorFamily.DEFAULT,
+    material: WindowMaterial = WindowMaterial.SOLID,
+    transparency: int = 0,
+) -> ThemeColors:
+    """把 FluentQt 色票換算成一般 Qt 元件要用的顏色；高對比一律用實色。"""
     t = dict(_BUILTIN_TOKENS[theme])
-    if theme != Theme.HighContrast:
-        t |= token_overrides(family)["dark" if theme == Theme.Dark else "light"]
+    if theme == Theme.HighContrast:
+        material = WindowMaterial.SOLID
+    else:
+        t |= token_overrides(family, material)["dark" if theme == Theme.Dark else "light"]
     canvas, layer = t["bgCanvas"], t["bgLayer"]
     accent = t["accentDefault"]
     # 強調色疊在底色上的淡色塊；淺色主題再淡一點，上面的灰字才夠清楚
@@ -259,6 +351,7 @@ def theme_colors(theme: Theme, family: ColorFamily = ColorFamily.DEFAULT) -> The
         danger_bg=_over(t["systemCriticalBg"], layer),
         danger=_over(t["systemCritical"], layer),
         step_rail=_over(_alpha(t["textPrimary"], 0.16 if theme == Theme.Dark else 0.10), layer),
+        material=material,
     )
     if colors.is_high_contrast:
         # 高對比不靠底色深淺分辨狀態：選取的列整條反白，膠囊改成黑底加外框
@@ -271,7 +364,14 @@ def theme_colors(theme: Theme, family: ColorFamily = ColorFamily.DEFAULT) -> The
             accent_subtle=colors.bg_card,
             pill_bg=colors.bg_card,
         )
-    return colors
+    if material != WindowMaterial.SOLID:
+        # 底下的顏色不固定：膠囊改用不透明底，刻度軌道改成半透明，才不會剛好和背景同色
+        colors = replace(
+            colors,
+            accent_subtle=_over(colors.accent_subtle, layer),
+            step_rail=_alpha(colors.text_primary, 0.24 if theme == Theme.Dark else 0.16),
+        )
+    return colors.with_transparency(transparency)
 
 
 LIGHT_COLORS = theme_colors(Theme.Light)
@@ -334,17 +434,22 @@ class ThemeManager(QObject):
     """同步 FluentQt 主題、一般 Qt 元件的調色盤與樣式表，以及自繪卡片的顏色。"""
 
     theme_changed = Signal(object)  # 發送更新後的 ThemeColors
+    glass_changed = Signal(object)  # 只有透明程度改變，不必重新上色
 
     def __init__(
         self,
         app: QApplication,
         initial_mode: ThemeMode = ThemeMode.SYSTEM,
         initial_family: ColorFamily = ColorFamily.DEFAULT,
+        initial_material: WindowMaterial = WindowMaterial.SOLID,
+        initial_transparency: int = 0,
     ) -> None:
         super().__init__(app)
         self._app = app
         self._mode = initial_mode
         self._family = initial_family
+        self._material = initial_material
+        self._transparency = initial_transparency
         self._colors = LIGHT_COLORS
 
         if not fluentqt.initialize_resources():
@@ -367,6 +472,15 @@ class ThemeManager(QObject):
         return self._family
 
     @property
+    def material(self) -> WindowMaterial:
+        """使用者選的材質；實際套用的看 `colors.material`，高對比或系統不支援時是實色。"""
+        return self._material
+
+    @property
+    def transparency(self) -> int:
+        return self._transparency
+
+    @property
     def colors(self) -> ThemeColors:
         return self._colors
 
@@ -385,9 +499,24 @@ class ThemeManager(QObject):
         self._sync_family_tokens()
         self._apply()
 
+    def set_material(self, material: WindowMaterial) -> None:
+        self._material = material
+        self._sync_family_tokens()
+        self._apply()
+
+    def set_transparency(self, percent: int) -> None:
+        """拖動滑桿時會連續呼叫，只更新半透明底色。"""
+        self._transparency = max(0, min(100, percent))
+        global _current
+        self._colors = _current = self._colors.with_transparency(self._transparency)
+        self.glass_changed.emit(self._colors)
+
+    def _available_material(self) -> WindowMaterial:
+        return self._material if glass_supported() else WindowMaterial.SOLID
+
     def _sync_family_tokens(self) -> None:
         reset_theme_tokens()
-        apply_theme_overrides(token_overrides(self._family))
+        apply_theme_overrides(token_overrides(self._family, self._available_material()))
 
     def _on_system_scheme_changed(self) -> None:
         if self._mode == ThemeMode.SYSTEM and system_theme() != self._colors.theme:
@@ -396,7 +525,7 @@ class ThemeManager(QObject):
     def _apply(self) -> None:
         theme = system_theme() if self._mode == ThemeMode.SYSTEM else _FIXED_THEMES[self._mode]
         global _current
-        self._colors = _current = theme_colors(theme, self._family)
+        self._colors = _current = theme_colors(theme, self._family, self._available_material(), self._transparency)
         set_muted_covers(self._family != ColorFamily.DEFAULT and theme != Theme.HighContrast)
         fluentqt.set_theme(theme)
         self._app.setPalette(_build_palette(self._colors))

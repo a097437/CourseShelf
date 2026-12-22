@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 import fluentqt as fluent
-from PySide6.QtCore import QProcess, QSize, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QProcess, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import QButtonGroup, QFileDialog, QLineEdit, QSizePolicy, QVBoxLayout, QWidget
 
@@ -16,7 +16,7 @@ from courseshelf.i18n import DEFAULT_LANGUAGE, LANGUAGE_CHOICES, S, normalize_la
 from courseshelf.naming import DEFAULT_FOLDER_TEMPLATE
 from courseshelf import rclone as rclone_mod
 from courseshelf.rclone import detect_rclone, is_valid_remote, parse_listremotes, remote_name
-from courseshelf.models import ColorFamily, ThemeMode, UpdateCheckResult
+from courseshelf.models import ColorFamily, ThemeMode, UpdateCheckResult, WindowMaterial
 from courseshelf.ui.fluent import (
     ButtonStyle,
     ClearScroll,
@@ -32,7 +32,7 @@ from courseshelf.ui.fluent import (
 from courseshelf.ui.form_widgets import hbox
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.messages import confirm
-from courseshelf.ui.theme import ThemeColors, ThemeManager, Tone, family_accent
+from courseshelf.ui.theme import ThemeColors, ThemeManager, Tone, family_accent, glass_supported
 from courseshelf.ui.work_dialog import MARGIN, WorkDialog
 from courseshelf.updater import GITHUB_RELEASES_PAGE_URL, download_update_installer
 
@@ -204,8 +204,33 @@ class SettingsDialog(WorkDialog):
         self.family_combo.setCurrentIndex(self.family_combo.findData(self._theme_manager.family.value))
         self.family_combo.currentIndexChanged.connect(self._on_family_changed)
         self.card_family = self._card(group, fluent.Icons.Color, S.settings_family_label, "", self.family_combo)
-        self._theme_manager.theme_changed.connect(self._refresh_family_row)
-        self._refresh_family_row(self._theme_manager.colors)
+
+        self.material_combo = combo(
+            group,
+            [
+                (S.settings_material_solid, WindowMaterial.SOLID.value),
+                (S.settings_material_mica, WindowMaterial.MICA.value),
+                (S.settings_material_acrylic, WindowMaterial.ACRYLIC.value),
+            ],
+        )
+        self.material_combo.setCurrentIndex(self.material_combo.findData(self._theme_manager.material.value))
+        self.material_combo.currentIndexChanged.connect(
+            lambda _i: self._theme_manager.set_material(WindowMaterial(self.material_combo.currentData()))
+        )
+        self.card_material = self._card(group, fluent.Icons.Desktop, S.settings_material_label, "", self.material_combo)
+
+        self.transparency_slider = fluent.Slider(Qt.Orientation.Horizontal, group)
+        self.transparency_slider.setRange(0, 100)
+        self.transparency_slider.setSingleStep(5)
+        self.transparency_slider.setPageStep(20)
+        self.transparency_slider.setValue(self._theme_manager.transparency)
+        self.transparency_slider.valueChanged.connect(self._theme_manager.set_transparency)
+        self.card_transparency = self._card(
+            group, fluent.Icons.View, S.settings_transparency_label, "", self.transparency_slider
+        )
+        for signal in (self._theme_manager.theme_changed, self._theme_manager.glass_changed):
+            signal.connect(self._refresh_appearance_rows)
+        self._refresh_appearance_rows(self._theme_manager.colors)
 
         self.language_combo = combo(group, [(name, code) for code, name in LANGUAGE_CHOICES])
         self.language_combo.setCurrentIndex(max(0, self.language_combo.findData(normalize_language(language))))
@@ -213,7 +238,9 @@ class SettingsDialog(WorkDialog):
         self._card(
             group, fluent.Icons.World, S.settings_language_label, S.settings_language_restart, self.language_combo
         )
-        for box in (self.theme_combo, self.family_combo, self.language_combo):
+        for box in (
+            self.theme_combo, self.family_combo, self.material_combo, self.transparency_slider, self.language_combo
+        ):
             box.setMinimumWidth(220)
         return group
 
@@ -429,9 +456,27 @@ class SettingsDialog(WorkDialog):
     def _on_family_changed(self) -> None:
         self._theme_manager.set_color_family(ColorFamily(self.family_combo.currentData()))
 
-    def _refresh_family_row(self, colors: ThemeColors) -> None:
+    def _refresh_appearance_rows(self, colors: ThemeColors) -> None:
+        """高對比使用固定配色與實色底，玻璃材質還要看 Windows 版本。"""
         self.family_combo.setEnabled(not colors.is_high_contrast)
         self.card_family.setDescription(S.settings_family_high_contrast_note if colors.is_high_contrast else "")
+
+        supported = glass_supported()
+        self.material_combo.setEnabled(supported and not colors.is_high_contrast)
+        if not supported:
+            material_note = S.settings_material_unsupported
+        elif colors.is_high_contrast:
+            material_note = S.settings_material_high_contrast_note
+        else:
+            material_note = S.settings_material_desc
+        self.card_material.setDescription(material_note)
+
+        self.transparency_slider.setEnabled(colors.is_glass)
+        self.card_transparency.setDescription(
+            S.settings_transparency_desc.format(percent=self._theme_manager.transparency)
+            if colors.is_glass
+            else S.settings_transparency_off
+        )
 
     def _on_check_now_clicked(self) -> None:
         if self._on_check_update_callback is not None:

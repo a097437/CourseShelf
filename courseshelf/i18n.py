@@ -337,6 +337,16 @@ class Strings:
     settings_family_morandi_mauve: str = "莫蘭迪・藕紫"
     settings_family_morandi_oat: str = "莫蘭迪・燕麥奶茶"
     settings_family_high_contrast_note: str = "高對比模式使用固定配色，不套用主題色系。"
+    settings_material_label: str = "視窗材質"
+    settings_material_solid: str = "實色（預設）"
+    settings_material_mica: str = "柔和玻璃"
+    settings_material_acrylic: str = "清透玻璃"
+    settings_material_desc: str = "「柔和玻璃」透出桌布的色調，「清透玻璃」透出視窗後面的畫面。Windows 的「透明效果」要開啟才看得到。"
+    settings_material_unsupported: str = "玻璃效果需要 Windows 11 22H2 以上的版本，這台電腦維持實色。"
+    settings_material_high_contrast_note: str = "高對比模式固定使用實色。"
+    settings_transparency_label: str = "透明程度"
+    settings_transparency_desc: str = "{percent}%。越右邊越透明，最透明時文字仍然清楚。"
+    settings_transparency_off: str = "選擇玻璃材質後才能調整。"
     settings_update_group: str = "版本與自動更新檢查"
     settings_current_version_label: str = "目前版本：v{version}"
     settings_auto_check_checkbox: str = "啟動程式時自動在背景檢查新版本"
@@ -1073,6 +1083,16 @@ ENGLISH: dict[str, str] = {
     "settings_family_morandi_mauve": "Morandi mauve",
     "settings_family_morandi_oat": "Morandi oat",
     "settings_family_high_contrast_note": "High contrast uses fixed colors and ignores the color family.",
+    "settings_material_label": "Window material",
+    "settings_material_solid": "Solid (default)",
+    "settings_material_mica": "Soft glass",
+    "settings_material_acrylic": "Clear glass",
+    "settings_material_desc": "Soft glass picks up the wallpaper color; clear glass shows what is behind the window. Needs \"Transparency effects\" turned on in Windows.",
+    "settings_material_unsupported": "Glass needs Windows 11 22H2 or later. This PC keeps the solid look.",
+    "settings_material_high_contrast_note": "High contrast always uses a solid background.",
+    "settings_transparency_label": "Transparency",
+    "settings_transparency_desc": "{percent}%. Drag right for more glass; text stays readable even at the maximum.",
+    "settings_transparency_off": "Choose a glass material to adjust this.",
     "settings_update_group": "Version and updates",
     "settings_current_version_label": "Current version: v{version}",
     "settings_auto_check_checkbox": "Check for new versions in the background at startup",

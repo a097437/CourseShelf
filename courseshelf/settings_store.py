@@ -13,14 +13,26 @@ from courseshelf.models import (
     SortOrder,
     ThemeMode,
     ViewMode,
+    WindowMaterial,
     normalize_copy_image_mode,
 )
+
+DEFAULT_GLASS_TRANSPARENCY = 60
+
+
+def _percent(value: object, default: int) -> int:
+    try:
+        return max(0, min(100, int(value)))  # type: ignore[call-overload]
+    except (TypeError, ValueError, OverflowError):
+        return default
 
 
 @dataclass
 class AppSettings:
     theme_mode: str = ThemeMode.SYSTEM.value
     color_family: str = ColorFamily.DEFAULT.value
+    window_material: str = WindowMaterial.SOLID.value
+    glass_transparency: int = DEFAULT_GLASS_TRANSPARENCY  # 0～100，越大越透明
     view_mode: str = ViewMode.GRID.value
     sort_order: str = SortOrder.RECENT.value
     window_geometry_b64: str = ""
@@ -57,6 +69,12 @@ class AppSettings:
         except ValueError:
             return ColorFamily.DEFAULT
 
+    def get_window_material(self) -> WindowMaterial:
+        try:
+            return WindowMaterial(self.window_material)
+        except ValueError:
+            return WindowMaterial.SOLID
+
     def get_view_mode(self) -> ViewMode:
         try:
             return ViewMode(self.view_mode)
@@ -89,6 +107,8 @@ class SettingsStore:
             return AppSettings(
                 theme_mode=str(raw.get("theme_mode", ThemeMode.SYSTEM.value)),
                 color_family=str(raw.get("color_family", ColorFamily.DEFAULT.value)),
+                window_material=str(raw.get("window_material", WindowMaterial.SOLID.value)),
+                glass_transparency=_percent(raw.get("glass_transparency"), DEFAULT_GLASS_TRANSPARENCY),
                 view_mode=str(raw.get("view_mode", ViewMode.GRID.value)),
                 sort_order=str(raw.get("sort_order", SortOrder.RECENT.value)),
                 window_geometry_b64=str(raw.get("window_geometry_b64", "")),

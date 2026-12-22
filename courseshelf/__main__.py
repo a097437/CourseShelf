@@ -59,6 +59,8 @@ def main(argv: list[str] | None = None) -> int:
             app,
             initial_mode=initial_settings.get_theme_mode(),
             initial_family=initial_settings.get_color_family(),
+            initial_material=initial_settings.get_window_material(),
+            initial_transparency=initial_settings.glass_transparency,
         )
 
         # 舊資料庫升級結構前，先在 backups 內留一份原檔

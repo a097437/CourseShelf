@@ -32,7 +32,18 @@ from courseshelf.models import (
 )
 from courseshelf.ui.cover import paint_placeholder
 from courseshelf.ui.flow_layout import FlowLayout
-from courseshelf.ui.fluent import ButtonStyle, Chip, ClearScroll, Notice, Role, button, label, menu, tint_icons
+from courseshelf.ui.fluent import (
+    ButtonStyle,
+    Chip,
+    ClearScroll,
+    Notice,
+    Role,
+    Surface,
+    button,
+    label,
+    menu,
+    tint_icons,
+)
 from courseshelf.ui.messages import inform
 from courseshelf.ui.steps import STEP_COUNT, StepTrack, step_state
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors, Tone
@@ -190,7 +201,7 @@ class _Cover(QWidget):
         paint_placeholder(painter, rect, self._label, self._bg, 30)
 
 
-class DetailDrawer(fluent.Card):
+class DetailDrawer(Surface):
     """課程詳細面板：寬視窗固定在右側，窄視窗由主視窗放進滑出的抽屜（`set_overlay`）。"""
 
     edit_requested = Signal(int)
@@ -211,7 +222,6 @@ class DetailDrawer(fluent.Card):
 
     def __init__(self, image_store: ImageStore, colors: ThemeColors = LIGHT_COLORS, parent=None) -> None:
         super().__init__(parent)
-        self.setAppearance(fluent.Card.Appearance.Layer)
         self.setMinimumWidth(300)
         self._image_store = image_store
         self._colors = colors

@@ -14,10 +14,12 @@ from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QCloseEvent,
+    QColor,
     QDesktopServices,
     QGuiApplication,
     QIcon,
     QKeySequence,
+    QPainter,
     QShortcut,
 )
 from PySide6.QtWidgets import (
@@ -60,6 +62,7 @@ from courseshelf.models import (
     SortOrder,
     UpdateCheckResult,
     ViewMode,
+    WindowMaterial,
 )
 from courseshelf.paths import DataPaths, get_package_assets_dir
 from courseshelf.settings_store import AppSettings, SettingsStore
@@ -122,6 +125,7 @@ from courseshelf.ui.fluent import (
     ButtonStyle,
     InfoStrip,
     Role,
+    Surface,
     button,
     label,
     menu,
@@ -132,7 +136,7 @@ from courseshelf.ui.fluent import (
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.image_drop import extract_clipboard_image_bytes
 from courseshelf.ui.sidebar import QUICK_VIEW_ITEMS, SidebarPanel
-from courseshelf.ui.theme import ThemeColors, ThemeManager
+from courseshelf.ui.theme import ThemeColors, ThemeManager, set_caption_color, set_window_lit
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
 from courseshelf.updater import (
     GITHUB_RELEASES_PAGE_URL,
@@ -147,6 +151,13 @@ from courseshelf.url_parser import (
     looks_like_url,
     parse_cloud_share_text,
 )
+
+
+_BACKDROPS = {
+    WindowMaterial.SOLID: BackdropEffect.Solid,
+    WindowMaterial.MICA: BackdropEffect.Mica,
+    WindowMaterial.ACRYLIC: BackdropEffect.Acrylic,
+}
 
 
 class _UpdateCheckThread(QThread):
@@ -328,6 +339,7 @@ class MainWindow(Window):
     DEFAULT_SIDEBAR_WIDTH = 240
     DOCK_MIN_WIDTH = 1100
     COMPACT_BELOW = 900
+    _glass_tint: QColor | None = None  # 玻璃材質時，疊在整個視窗底層的半透明主題色
     MIN_WINDOW_WIDTH = 760
     TITLE_BAR_HEIGHT = 48
     GAP = 12
@@ -384,6 +396,8 @@ class MainWindow(Window):
         )
         self.thumb_loader.thumbnail_ready.connect(self._on_thumbnail_ready)
         self.theme_manager.theme_changed.connect(self._on_theme_colors_changed)
+        self.theme_manager.glass_changed.connect(self._apply_glass)
+        QGuiApplication.instance().applicationStateChanged.connect(self._sync_glass_lit)
 
         # 搜尋延遲計時器（Debounce）
         self._search_timer = QTimer(self)
@@ -587,7 +601,6 @@ class MainWindow(Window):
             self.addActions([act for act in m.actions() if not act.shortcut().isEmpty()])
 
     def _build_central_ui(self) -> None:
-        self.setBackdropEffect(BackdropEffect.Solid)
         self._build_title_bar()
 
         root = QWidget(self)
@@ -665,6 +678,7 @@ class MainWindow(Window):
         self.upload_manager.queue_changed.connect(self._sync_upload_progress)
         self.upload_manager.job_progress.connect(lambda _job: self._sync_upload_progress())
         self._apply_icons(self.theme_manager.colors)
+        self._apply_glass(self.theme_manager.colors)
 
     def statusBar(self) -> StatusStrip:  # noqa: N802 (沿用 QMainWindow 的名稱)
         return self.status_strip
@@ -690,8 +704,7 @@ class MainWindow(Window):
 
     def _build_shelf(self) -> QWidget:
         """中間的內容表面：標題、指令、篩選、提示列、課程卡片與底部訊息。"""
-        shelf = fluent.Card(self.splitter)
-        shelf.setAppearance(fluent.Card.Appearance.Layer)
+        shelf = Surface(self.splitter)
         shelf.setMinimumWidth(420)
         outer = QVBoxLayout(shelf)
         outer.setContentsMargins(1, 16, 1, 1)
@@ -857,6 +870,7 @@ class MainWindow(Window):
         for text in (S.seg_view_grid, S.seg_view_list):
             self.view_selector.addItem(text)
         self.view_selector.setSelectedIndex(0)
+        self.view_selector.setBackgroundVisible(False)
         # SelectorBar 預設要求 520 像素寬，改成剛好放得下兩個項目
         self.view_selector.resize(self.view_selector.sizeHint())
         last = self.view_selector.itemGeometry(self.view_selector.itemCount() - 1)
@@ -2379,6 +2393,45 @@ class MainWindow(Window):
         self.sidebar.set_colors(colors)
         self.drawer.set_colors(colors)
         self._apply_icons(colors)
+        self._apply_glass(colors)
+
+    def _apply_glass(self, colors: ThemeColors) -> None:
+        """套用視窗材質；課程卡片與工作視窗維持實色，封面和表單才看得清楚。"""
+        self._glass_tint = QColor(colors.glass_window) if colors.is_glass else None
+        effect = _BACKDROPS[colors.material]
+        if self.backdropEffect() != effect:
+            self.setBackdropEffect(effect)
+        self.sidebar.set_glass(colors)
+        self.shelf.set_glass(colors)
+        self.drawer.set_glass(colors)
+        self.update()
+        self._sync_glass_chrome()
+
+    def _sync_glass_chrome(self) -> None:
+        if self._glass_tint is not None and self.isVisible():
+            set_caption_color(self, None)
+            self._sync_glass_lit()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._sync_glass_chrome()
+
+    def _sync_glass_lit(self, *_args) -> None:
+        """Windows 會把沒在使用的視窗玻璃換成實色；開著自己的視窗（例如設定）時仍要看得到玻璃。"""
+        if self._glass_tint is not None and self.isVisible() and not self.isActiveWindow():
+            set_window_lit(self, QApplication.activeWindow() is not None)
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange:
+            QTimer.singleShot(0, self, self._sync_glass_lit)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        if self._glass_tint is not None:
+            painter = QPainter(self)
+            painter.fillRect(self.rect(), self._glass_tint)
+            painter.end()
 
     def _on_course_double_clicked(self, index: QModelIndex) -> None:
         """按兩下＝編輯（單擊只會在右側面板顯示詳細資料）。"""
@@ -2610,6 +2663,8 @@ class MainWindow(Window):
     def _save_current_state(self) -> None:
         self._settings.theme_mode = self.theme_manager.mode.value
         self._settings.color_family = self.theme_manager.family.value
+        self._settings.window_material = self.theme_manager.material.value
+        self._settings.glass_transparency = self.theme_manager.transparency
         self._settings.sort_order = self.get_current_sort_order().value
         self._settings.window_maximized = self.isMaximized()
         if not self.isMaximized():

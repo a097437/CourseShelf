@@ -5,34 +5,15 @@
 
 from __future__ import annotations
 
-import ctypes
-import sys
-
 import fluentqt as fluent
 from PySide6.QtCore import QEvent, QSize, Qt
-from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
 
 from courseshelf.ui.fluent import tint_icons
-from courseshelf.ui.theme import current_colors
-
-_DWMWA_CAPTION_COLOR = 35  # Windows 11 才支援；舊版會回傳錯誤，標題列維持系統顏色
+from courseshelf.ui.theme import current_colors, set_caption_color
 
 MARGIN = 24
-
-
-def _set_caption_color(widget: QWidget, color: str) -> None:
-    """讓原生標題列和視窗底色一致，看起來是同一塊畫面。"""
-    if sys.platform != "win32" or QGuiApplication.platformName() != "windows":
-        return
-    c = QColor(color)
-    value = ctypes.c_uint32(c.red() | c.green() << 8 | c.blue() << 16)
-    try:
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(
-            ctypes.c_void_p(int(widget.winId())), _DWMWA_CAPTION_COLOR, ctypes.byref(value), ctypes.sizeof(value)
-        )
-    except OSError:
-        pass
 
 
 class WorkDialog(QDialog):
@@ -105,4 +86,4 @@ class WorkDialog(QDialog):
             return
         self._tinted = colors
         tint_icons(self, colors)
-        _set_caption_color(self, colors.bg_window)
+        set_caption_color(self, colors.bg_window)
