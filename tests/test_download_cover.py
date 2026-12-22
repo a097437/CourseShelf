@@ -41,12 +41,12 @@ def save_dialog(monkeypatch, tmp_path):
 
 def test_download_uses_instructor_and_title_as_name(form, save_dialog, tmp_path) -> None:
     picker = form.image_picker
-    assert not picker.btn_download.isEnabled()
+    assert not picker.act_download.isEnabled()
     form.title_edit.setText("光影: 少女插畫?")
     form.instructor_edit.setText("Houkiboshi")
     data = _picture()
     picker.load_from_bytes(data)
-    picker.btn_download.click()
+    picker.act_download.trigger()
     assert save_dialog["name"] == "Houkiboshi - 光影 少女插畫.png"
     saved = tmp_path / "Houkiboshi - 光影 少女插畫.png"
     assert saved.read_bytes() == data  # 原尺寸，不縮小也不重新壓縮
@@ -55,7 +55,7 @@ def test_download_uses_instructor_and_title_as_name(form, save_dialog, tmp_path)
 
 def test_extension_follows_content_and_name_has_fallback(form, save_dialog) -> None:
     form.image_picker.load_from_bytes(_picture("JPEG"), hint_name="web_cover.png")
-    form.image_picker.btn_download.click()
+    form.image_picker.act_download.trigger()
     assert save_dialog["name"] == f"{S.placeholder_course_label}.jpg"
 
 
@@ -64,8 +64,8 @@ def test_cancel_and_failure(form, save_dialog, tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("courseshelf.ui.image_drop.inform", lambda *a: told.append(a[-1]))
     form.image_picker.load_from_bytes(_picture())
     save_dialog["cancel"] = True
-    form.image_picker.btn_download.click()
+    form.image_picker.act_download.trigger()
     assert not [p for p in tmp_path.glob("*.png")] and told == []
     save_dialog.update(cancel=False, folder=tmp_path / "不存在")
-    form.image_picker.btn_download.click()
+    form.image_picker.act_download.trigger()
     assert told and told[0].startswith(S.img_download_failed.split("{")[0])

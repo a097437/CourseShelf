@@ -108,6 +108,8 @@ def test_dialog_texts_names_and_layout(qapp, make_dialog, name, language):
     try:
         dlg = make_dialog(name)
         assert isinstance(dlg, WorkDialog) and dlg.windowTitle()
+        if name == "form":
+            dlg.resize(940, 660)  # 離屏模式的螢幕只有 800 像素寬，視窗會被縮小
         _show(qapp, dlg)
         wrong = re.compile(r"[A-Za-z]{4,}") if language != "en" else re.compile(r"[\u4e00-\u9fff]")
         allowed = {
@@ -117,11 +119,11 @@ def test_dialog_texts_names_and_layout(qapp, make_dialog, name, language):
         }
         found, unnamed, squeezed = [], [], []
         widgets, areas = [], []
-        for page in range(dlg.pages.count() if name in ("health", "settings") else 1):  # 分頁的視窗每頁都要看
+        for page in range(dlg.pages.count() if name in ("health", "settings", "form") else 1):  # 分頁的視窗每頁都要看
             if name == "health":
                 dlg.tabs.setSelectedIndex(page)
                 _show(qapp, dlg)
-            elif name == "settings":
+            elif name in ("settings", "form"):
                 dlg.nav.set_selected(page)
                 _show(qapp, dlg)
                 assert dlg.pages.currentIndex() == page

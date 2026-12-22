@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, QStandardPaths, Qt, Signal
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, QSize, QStandardPaths, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QDragEnterEvent,
@@ -19,7 +19,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QFileDialog,
-    QHBoxLayout,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -34,7 +34,7 @@ from courseshelf.image_store import (
 )
 from courseshelf.naming import sanitize_folder_name
 from courseshelf.ui.cover import paint_placeholder
-from courseshelf.ui.fluent import Role, button, label
+from courseshelf.ui.fluent import Role, button, label, menu, menu_button
 from courseshelf.ui.messages import inform
 from courseshelf.ui.theme import current_colors
 
@@ -78,17 +78,24 @@ def extract_clipboard_image_bytes() -> bytes | None:
     return None
 
 
+PREVIEW_SIZE = QSize(240, 137)  # 扣掉外框後是 16:9
+
+
 class _ImagePreviewCanvas(QWidget):
-    """16:9 預覽畫布：有圖片時繪製等比例預覽，無圖片時即時顯示講師名稱雜湊色塊與拖放提示。"""
+    """預覽畫布：有圖片時繪製等比例預覽，無圖片時即時顯示講師名稱雜湊色塊與拖放提示。"""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setMinimumSize(320, 180)
-        self.setFixedHeight(196)
+        self.setMinimumSize(200, 84)  # 螢幕較矮時縮小，把位置讓給下面的按鈕與分類
+        self.setMaximumHeight(PREVIEW_SIZE.height())
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._pixmap: QPixmap | None = None
         self._instructor: str = ""
         self._title: str = ""
         self._drag_active: bool = False
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return PREVIEW_SIZE
 
     def set_pixmap(self, pixmap: QPixmap | None) -> None:
         self._pixmap = pixmap
@@ -121,24 +128,25 @@ class _ImagePreviewCanvas(QWidget):
 
         if self._pixmap is not None and not self._pixmap.isNull():
             painter.fillRect(rect, self.palette().window())
+            ratio = self.devicePixelRatioF()  # 依螢幕縮放比例取樣，150% 時才不會模糊
             scaled = self._pixmap.scaled(
-                rect.size().toSize(),
+                (rect.size() * ratio).toSize(),
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
-            x = rect.left() + (rect.width() - scaled.width()) / 2.0
-            y = rect.top() + (rect.height() - scaled.height()) / 2.0
-            painter.drawPixmap(int(x), int(y), scaled)
+            target = QRectF(0, 0, scaled.width() / ratio, scaled.height() / ratio)
+            target.moveCenter(rect.center())
+            painter.drawPixmap(target, scaled, QRectF(scaled.rect()))
         else:
             name, bg_hex = get_placeholder_info(self._instructor, self._title)
-            top_area = QRectF(rect.left(), rect.top() + 18, rect.width(), 72)
-            paint_placeholder(painter, rect, name, bg_hex, 26, label_area=top_area)
+            hint_height = 32
+            paint_placeholder(painter, rect, name, bg_hex, 22, label_area=rect.adjusted(0, 0, 0, -hint_height))
 
             hint_font = QFont(self.font())
             hint_font.setPointSize(9)
             painter.setFont(hint_font)
             painter.setPen(QColor(255, 255, 255, 220))
-            bottom_area = QRectF(rect.left() + 12, rect.top() + 100, rect.width() - 24, 72)
+            bottom_area = QRectF(rect.left(), rect.bottom() - hint_height, rect.width(), hint_height - 8)
             painter.drawText(bottom_area, Qt.AlignmentFlag.AlignCenter, S.img_drop_hint)
 
         painter.restore()
@@ -187,31 +195,25 @@ class ImagePickerWidget(QWidget):
         self._canvas = _ImagePreviewCanvas(self)
         layout.addWidget(self._canvas)
 
-        btn_row = QHBoxLayout()
-        btn_row.setContentsMargins(0, 0, 0, 0)
-        btn_row.setSpacing(6)
-
-        self.btn_choose = button(S.img_btn_choose, self, on_click=self.choose_file_dialog)
-        self.btn_paste = button(S.img_btn_paste, self, on_click=self.paste_from_clipboard)
         self.btn_screenshot = button(S.img_btn_web_screenshot, self, on_click=self.screenshot_requested.emit)
-        self.btn_ocr = button(S.img_btn_ocr, self, on_click=self.ocr_requested.emit)
-        self.btn_download = button(S.img_btn_download, self, tip=S.img_btn_download_tip, on_click=self.download_image)
-        self.btn_remove = button(S.img_btn_remove, self, on_click=self.clear_image)
+        layout.addWidget(self.btn_screenshot)
 
-        # 兩排按鈕：英文標籤較長，擠在同一排會把編輯視窗撐出橫向捲軸
-        btn_row.addWidget(self.btn_choose)
-        btn_row.addWidget(self.btn_paste)
-        btn_row.addWidget(self.btn_remove)
-        btn_row.addStretch(1)
-        layout.addLayout(btn_row)
-        tool_row = QHBoxLayout()
-        tool_row.setContentsMargins(0, 0, 0, 0)
-        tool_row.setSpacing(6)
-        tool_row.addWidget(self.btn_screenshot)
-        tool_row.addWidget(self.btn_download)
-        tool_row.addWidget(self.btn_ocr)
-        tool_row.addStretch(1)
-        layout.addLayout(tool_row)
+        options = menu(self)
+        self.act_choose = options.addAction(S.img_btn_choose)
+        self.act_choose.triggered.connect(self.choose_file_dialog)
+        self.act_paste = options.addAction(S.img_btn_paste)
+        self.act_paste.triggered.connect(self.paste_from_clipboard)
+        options.addSeparator()
+        self.act_download = options.addAction(S.img_btn_download)
+        self.act_download.setToolTip(S.img_btn_download_tip)
+        self.act_download.triggered.connect(self.download_image)
+        self.act_ocr = options.addAction(S.img_btn_ocr)
+        self.act_ocr.triggered.connect(self.ocr_requested.emit)
+        options.addSeparator()
+        self.act_remove = options.addAction(S.img_btn_remove)
+        self.act_remove.triggered.connect(self.clear_image)
+        self.btn_options = menu_button(S.img_btn_options, self, options)
+        layout.addWidget(self.btn_options)
 
         self.status_label = label("", self, Role.Caption, secondary=True, wrap=True)
         self.status_label.hide()
@@ -220,7 +222,7 @@ class ImagePickerWidget(QWidget):
         if not enable_web_screenshot:
             self.btn_screenshot.hide()
         if not enable_image_ocr:
-            self.btn_ocr.hide()
+            self.act_ocr.setVisible(False)
 
         self._refresh_initial_preview()
 
@@ -230,7 +232,7 @@ class ImagePickerWidget(QWidget):
 
     def set_ocr_busy(self, busy: bool) -> None:
         self._ocr_busy = busy
-        self.btn_ocr.setText(S.img_btn_ocr_busy if busy else S.img_btn_ocr)
+        self.act_ocr.setText(S.img_btn_ocr_busy if busy else S.img_btn_ocr)
         self._update_buttons()
 
     def set_status_message(self, message: str) -> None:
@@ -339,6 +341,10 @@ class ImagePickerWidget(QWidget):
         self.set_status_message("")
         self._update_buttons()
 
+    def state(self) -> tuple[bytes | None, str]:
+        """目前選的圖片；和開啟時不同，就是還沒儲存的修改。"""
+        return self._pending_bytes, self._current_existing_filename
+
     def commit_changes(self) -> tuple[str, str]:
         """於使用者按下對話框「儲存」時呼叫。
 
@@ -418,6 +424,6 @@ class ImagePickerWidget(QWidget):
 
     def _update_buttons(self) -> None:
         has_img = self.has_image()
-        self.btn_remove.setEnabled(has_img)
-        self.btn_download.setEnabled(has_img)
-        self.btn_ocr.setEnabled(has_img and not self._ocr_busy)
+        self.act_remove.setEnabled(has_img)
+        self.act_download.setEnabled(has_img)
+        self.act_ocr.setEnabled(has_img and not self._ocr_busy)

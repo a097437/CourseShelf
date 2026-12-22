@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QSizePolicy,
-    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -26,9 +25,9 @@ from courseshelf.naming import DEFAULT_FOLDER_TEMPLATE
 from courseshelf import rclone as rclone_mod
 from courseshelf.rclone import detect_rclone, is_valid_remote, parse_listremotes, remote_name
 from courseshelf.models import ColorFamily, ThemeMode, UpdateCheckResult, WindowMaterial, format_size_bytes
+from courseshelf.ui.category_pages import CategoryPages
 from courseshelf.ui.fluent import (
     ButtonStyle,
-    ClearScroll,
     MarkdownText,
     Notice,
     ProgressLine,
@@ -41,9 +40,8 @@ from courseshelf.ui.fluent import (
 from courseshelf.ui.form_widgets import hbox
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.messages import confirm
-from courseshelf.ui.sidebar import NavList
 from courseshelf.ui.theme import ThemeColors, ThemeManager, Tone, family_accent, glass_supported
-from courseshelf.ui.work_dialog import MARGIN, WorkDialog
+from courseshelf.ui.work_dialog import WorkDialog
 from courseshelf.ui.cloud_drive import DriveController
 from courseshelf.updater import GITHUB_RELEASES_PAGE_URL, download_update_installer, notes_for_language
 
@@ -140,9 +138,9 @@ class SettingsDialog(WorkDialog):
         self._drive = drive if drive is not None and drive.available else None
         self.setMinimumWidth(720)
 
-        self.nav = NavList(self, name=S.settings_nav_name)
+        self.pages = CategoryPages(self, S.settings_nav_name)
+        self.nav = self.pages.nav
         self.nav.setFixedWidth(190)
-        self.pages = QStackedWidget(self)
         self._build_general_page(language)
         self._build_appearance_page()
         self._build_folder_page(folder_name_template, extractor_path)
@@ -150,11 +148,7 @@ class SettingsDialog(WorkDialog):
         self._build_about_page(auto_check_updates)
         for i in range(self.pages.count()):
             self.pages.widget(i).widget().layout().addStretch(1)  # 多的高度留在下面，不要把卡片拉高
-        self.nav.fit_to_rows()
-        self.nav.set_colors(theme_manager.colors)
-        theme_manager.theme_changed.connect(self.nav.set_colors)
-        self.nav.changed.connect(self._on_nav_changed)
-        self.nav.set_selected(max(0, self.nav.row_of(page)))
+        self.pages.show_page(page)
 
         columns = QHBoxLayout()
         columns.setSpacing(4)
@@ -167,30 +161,6 @@ class SettingsDialog(WorkDialog):
             button(S.settings_btn_close, self, style=ButtonStyle.Accent, on_click=self.accept), default=True
         )
         self.fit_to_screen(QSize(880, 620))
-
-    # ---- 分類 ----
-    def _page(self, key: str, title: str, icon: str) -> QWidget:
-        """新增一個分類。每頁各自捲動：螢幕較矮的筆電也看得到底部的按鈕。"""
-        scroll = ClearScroll(self.pages)
-        scroll.setHorizontalScrollMode(ClearScroll.ScrollMode.Disabled)
-        scroll.setWidgetResizable(True)
-        page = QWidget(scroll)
-        lay = QVBoxLayout(page)
-        lay.setContentsMargins(16, 0, MARGIN, 16)
-        lay.setSpacing(6)
-        lay.addWidget(label(title, page, Role.Subtitle))
-        lay.addSpacing(6)
-        scroll.setWidget(page)
-        self.pages.addWidget(scroll)
-        self.nav.add(title, key, icon)
-        return page
-
-    def _on_nav_changed(self) -> None:
-        row = next((r for r in range(self.nav.count()) if self.nav.is_selected(r)), -1)
-        if row >= 0:
-            self.pages.setCurrentIndex(row)
-        else:  # Ctrl＋點擊會取消選取；左邊一定要標出目前的分類
-            QTimer.singleShot(0, self, lambda: self.nav.set_selected(self.pages.currentIndex()))
 
     # ---- 各頁設定 ----
     def _card(
@@ -213,7 +183,7 @@ class SettingsDialog(WorkDialog):
         return card
 
     def _build_general_page(self, language: str) -> None:
-        page = self._page(self.PAGE_GENERAL, S.settings_general_group, "options")
+        page = self.pages.add_page(self.PAGE_GENERAL, S.settings_general_group, "options")
         self.language_combo = combo(page, [(name, code) for code, name in LANGUAGE_CHOICES])
         self.language_combo.setCurrentIndex(max(0, self.language_combo.findData(normalize_language(language))))
         self._initial_language = self.language
@@ -231,7 +201,7 @@ class SettingsDialog(WorkDialog):
         self._card(page, fluent.Icons.Folder, S.settings_data_title, S.settings_data_desc, row, wide=True)
 
     def _build_appearance_page(self) -> None:
-        page = self._page(self.PAGE_APPEARANCE, S.settings_appearance_group, "color")
+        page = self.pages.add_page(self.PAGE_APPEARANCE, S.settings_appearance_group, "color")
         self.theme_combo = combo(
             page,
             [
@@ -290,7 +260,7 @@ class SettingsDialog(WorkDialog):
             box.setMinimumWidth(220)
 
     def _build_about_page(self, auto_check: bool) -> None:
-        page = self._page(self.PAGE_ABOUT, S.settings_update_group, "info")
+        page = self.pages.add_page(self.PAGE_ABOUT, S.settings_update_group, "info")
         self.btn_check_update_now = button(S.settings_btn_check_now, page, on_click=self._on_check_now_clicked)
         version = S.settings_current_version_label.format(version=__version__)
         self._card(page, fluent.Icons.Info, version, "", self.btn_check_update_now)
@@ -299,7 +269,7 @@ class SettingsDialog(WorkDialog):
         self._card(page, fluent.Icons.Sync, S.settings_auto_check_checkbox, "", self.switch_auto_update)
 
     def _build_folder_page(self, template: str, extractor: str) -> None:
-        page = self._page(self.PAGE_FOLDER, S.settings_folder_group, "folder")
+        page = self.pages.add_page(self.PAGE_FOLDER, S.settings_folder_group, "folder")
         self.template_edit = line_edit(page, template, DEFAULT_FOLDER_TEMPLATE)
         self._card(
             page,
@@ -318,7 +288,7 @@ class SettingsDialog(WorkDialog):
         self._refresh_extractor_label()
 
     def _build_rclone_page(self, path: str, remote: str, extra_args: str) -> None:
-        page = self._page(self.PAGE_CLOUD, S.settings_rclone_group, "upload")
+        page = self.pages.add_page(self.PAGE_CLOUD, S.settings_rclone_group, "upload")
         if self._drive is not None:
             self.btn_drive = button(S.cloud_sign_in, page, on_click=self._on_drive_clicked)
             self.card_drive = self._card(page, fluent.Icons.Cloud, S.nav_section_cloud, "", self.btn_drive)

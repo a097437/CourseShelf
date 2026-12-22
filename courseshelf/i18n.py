@@ -184,7 +184,7 @@ class Strings:
     form_add_title: str = "新增課程"
     form_edit_title: str = "編輯課程"
     form_url_label: str = "課程網址："
-    form_url_placeholder: str = "貼上課程網頁網址，將自動辨識標題、繪師與封面..."
+    form_url_placeholder: str = "貼上課程網頁網址，自動帶入名稱與封面"
     form_btn_fetch_web: str = "自動辨識"
     form_btn_fetch_web_busy: str = "辨識中..."
     form_instructor_label: str = "繪師／講師："
@@ -197,7 +197,7 @@ class Strings:
     form_tags_label: str = "分類標籤："
     form_tags_placeholder: str = "以逗號分隔多個標籤，例如：插畫, 角色設計, 光影"
     form_cloud_url_label: str = "雲端連結："
-    form_cloud_url_placeholder: str = "貼上百度網盤／Google 雲端連結（可直接貼上含提取碼的整段分享文自動拆解）"
+    form_cloud_url_placeholder: str = "貼上連結，或含提取碼的整段分享文字"
     form_cloud_passcode_label: str = "提取碼："
     form_cloud_passcode_placeholder: str = "如百度 4 碼"
     form_archive_pwd_label: str = "解壓密碼："
@@ -205,7 +205,7 @@ class Strings:
     form_status_row_label: str = "下載與進度："
     form_attr_row_label: str = "字幕與素材："
     form_local_folder_label: str = "本機資料夾："
-    form_local_folder_placeholder: str = "選填：已下載課程在本機或外接硬碟的資料夾路徑"
+    form_local_folder_placeholder: str = "選填，已下載課程的資料夾位置"
     form_btn_browse_folder: str = "選擇資料夾..."
     form_notes_label: str = "筆記："
     form_notes_placeholder: str = "記錄學習進度、重點摘要、購買帳號或備註..."
@@ -236,7 +236,8 @@ class Strings:
     duplicate_url_item_no_instructor: str = "• {title}"
 
     # 圖片拖放／選擇元件
-    img_drop_hint: str = "將圖片拖曳至此處，或使用下方按鈕\n（支援 JPG、PNG、WebP、GIF）"
+    img_drop_hint: str = "可以把圖片拖到這裡"
+    img_btn_options: str = "更換與下載封面"
     img_btn_choose: str = "選擇圖片..."
     img_btn_paste: str = "從剪貼簿貼上"
     img_btn_web_screenshot: str = "擷取網頁截圖"
@@ -259,8 +260,11 @@ class Strings:
     url_invalid_scheme_msg: str = "為了保護系統安全，「開啟課程頁」只接受以 https:// 開頭的網址。"
 
     # 表單驗證與確認對話框
-    validation_title_required_title: str = "請填寫課程名稱"
-    validation_title_required_msg: str = "「課程名稱」為必填欄位，請輸入名稱後再儲存。"
+    validation_title_required: str = "請先填寫課程名稱，再按「儲存」。"
+    form_discard_title: str = "修改還沒有儲存"
+    form_discard_msg: str = "現在關閉，剛才修改的內容不會保留。"
+    form_discard_action: str = "不儲存"
+    form_discard_cancel: str = "繼續編輯"
     confirm_delete_title: str = "永久刪除課程"
     confirm_delete_msg: str = "確定要永久刪除「{title}」嗎？\n收藏紀錄與封面圖片會一起刪除，硬碟和雲端上的課程檔案不會更動。此動作無法復原。"
 
@@ -500,10 +504,11 @@ class Strings:
     status_batch_deleted: str = "已把 {count} 門課程移到回收桶"
 
     form_section_basic: str = "基本資料"
-    form_section_files: str = "雲端與檔案"
+    form_section_cloud: str = "雲端下載"
+    form_section_files: str = "檔案與備份"
     form_section_purchase: str = "購買與狀態"
-    form_section_notes: str = "筆記與封面"
-    form_section_outline: str = "課程介紹與大綱"
+    form_section_notes: str = "筆記與大綱"
+    form_nav_name: str = "課程資料分類"
     form_description_label: str = "課程介紹："
     form_description_placeholder: str = "自動辨識時會一併擷取，也可以自己貼上..."
     form_syllabus_label: str = "章節大綱："
@@ -524,7 +529,7 @@ class Strings:
     outline_overwrite_msg: str = "網頁上的內容和目前的不同。覆蓋後，原本的課程介紹與大綱會被取代。"
     outline_overwrite_action: str = "覆蓋"
     form_archive_url_label: str = "個人歸檔："
-    form_archive_url_placeholder: str = "自己備份的位置，例如 Google 雲端連結或 rclone 路徑 gdrive:課程/…"
+    form_archive_url_placeholder: str = "自己備份的位置，例如 Google 雲端連結"
     form_expires_label: str = "連結到期："
     form_date_unset: str = "未設定"
     form_btn_clear_date: str = "清除"
@@ -1277,7 +1282,7 @@ ENGLISH: dict[str, str] = {
     "form_add_title": "Add course",
     "form_edit_title": "Edit course",
     "form_url_label": "Course URL:",
-    "form_url_placeholder": "Paste the course page URL to fill in the title, artist and cover automatically...",
+    "form_url_placeholder": "Paste the course page URL to fill in details",
     "form_btn_fetch_web": "Auto-fill",
     "form_btn_fetch_web_busy": "Reading...",
     "form_instructor_label": "Artist:",
@@ -1288,17 +1293,17 @@ ENGLISH: dict[str, str] = {
     "form_title_label": "Title (required):",
     "form_title_placeholder": "Full course title",
     "form_tags_label": "Tags:",
-    "form_tags_placeholder": "Separate tags with commas, e.g. illustration, character design, lighting",
+    "form_tags_placeholder": "Separate with commas, e.g. illustration, lighting",
     "form_cloud_url_label": "Cloud link:",
-    "form_cloud_url_placeholder": "Paste a Baidu or Google Drive link (or the whole share text with its passcode)",
+    "form_cloud_url_placeholder": "Paste a link or the whole share text",
     "form_cloud_passcode_label": "Passcode:",
-    "form_cloud_passcode_placeholder": "E.g. Baidu's 4-character code",
+    "form_cloud_passcode_placeholder": "E.g. a 4-character code",
     "form_archive_pwd_label": "Archive password:",
     "form_archive_pwd_placeholder": "Password for the archive files",
     "form_status_row_label": "Download and progress:",
     "form_attr_row_label": "Subtitles and assets:",
     "form_local_folder_label": "Local folder:",
-    "form_local_folder_placeholder": "Optional: where the downloaded course is on this PC or an external drive",
+    "form_local_folder_placeholder": "Optional: the downloaded folder",
     "form_btn_browse_folder": "Choose folder...",
     "form_notes_label": "Notes:",
     "form_notes_placeholder": "Progress, key points, the account you bought it with, or other notes...",
@@ -1325,7 +1330,8 @@ ENGLISH: dict[str, str] = {
     "duplicate_cloud_warning_header": "This cloud link is already in your list (avoid buying or downloading twice):",
     "duplicate_url_item": "• {instructor} | {title}",
     "duplicate_url_item_no_instructor": "• {title}",
-    "img_drop_hint": "Drop an image here, or use the buttons below\n(JPG, PNG, WebP or GIF)",
+    "img_drop_hint": "Drop an image here",
+    "img_btn_options": "Change or save cover",
     "img_btn_choose": "Choose image...",
     "img_btn_paste": "Paste from clipboard",
     "img_btn_web_screenshot": "Take page screenshot",
@@ -1344,8 +1350,11 @@ ENGLISH: dict[str, str] = {
     "img_clipboard_empty_msg": "There's no image on the clipboard.",
     "url_invalid_scheme_title": "Can't open this URL",
     "url_invalid_scheme_msg": "To keep your PC safe, \"Open course page\" only opens URLs that start with https://.",
-    "validation_title_required_title": "Enter a course title",
-    "validation_title_required_msg": "The course title is required. Enter one before saving.",
+    "validation_title_required": "Enter a course title before saving.",
+    "form_discard_title": "Changes not saved",
+    "form_discard_msg": "If you close now, your recent changes will be lost.",
+    "form_discard_action": "Don't save",
+    "form_discard_cancel": "Keep editing",
     "confirm_delete_title": "Delete permanently?",
     "confirm_delete_msg": "Permanently delete \"{title}\"?\nThe record and its cover image are deleted. Course files on your drives and in the cloud aren't touched. This can't be undone.",
     "site_coloso_kr": "Korea",
@@ -1549,10 +1558,11 @@ ENGLISH: dict[str, str] = {
     "status_batch_updated": "Updated {count} courses",
     "status_batch_deleted": "Moved {count} courses to the recycle bin",
     "form_section_basic": "Basics",
-    "form_section_files": "Cloud & files",
+    "form_section_cloud": "Cloud download",
+    "form_section_files": "Files & backups",
     "form_section_purchase": "Purchase & status",
-    "form_section_notes": "Notes & cover",
-    "form_section_outline": "Description & syllabus",
+    "form_section_notes": "Notes & syllabus",
+    "form_nav_name": "Course detail categories",
     "form_description_label": "Description:",
     "form_description_placeholder": "Saved when the page is read. You can also paste it here...",
     "form_syllabus_label": "Syllabus:",
@@ -1573,7 +1583,7 @@ ENGLISH: dict[str, str] = {
     "outline_overwrite_msg": "The page's text is different. Replacing it overwrites the current description and syllabus.",
     "outline_overwrite_action": "Replace",
     "form_archive_url_label": "My archive:",
-    "form_archive_url_placeholder": "Where you keep your own copy, e.g. a Google Drive link or an rclone path like gdrive:Courses/…",
+    "form_archive_url_placeholder": "Your own copy, e.g. a Google Drive link",
     "form_expires_label": "Link expires:",
     "form_date_unset": "Not set",
     "form_btn_clear_date": "Clear",
@@ -2319,7 +2329,7 @@ SIMPLIFIED: dict[str, str] = {
     "form_add_title": "添加课程",
     "form_edit_title": "编辑课程",
     "form_url_label": "课程网址：",
-    "form_url_placeholder": "粘贴课程网页网址，将自动识别标题、画师与封面...",
+    "form_url_placeholder": "粘贴课程网页网址，自动填入名称与封面",
     "form_btn_fetch_web": "自动识别",
     "form_btn_fetch_web_busy": "识别中...",
     "form_instructor_label": "画师／讲师：",
@@ -2332,7 +2342,7 @@ SIMPLIFIED: dict[str, str] = {
     "form_tags_label": "分类标签：",
     "form_tags_placeholder": "以逗号分隔多个标签，例如：插画, 角色设计, 光影",
     "form_cloud_url_label": "云盘链接：",
-    "form_cloud_url_placeholder": "粘贴百度网盘／Google 云端硬盘链接（可直接粘贴含提取码的整段分享文本自动拆分）",
+    "form_cloud_url_placeholder": "粘贴链接，或含提取码的整段分享文本",
     "form_cloud_passcode_label": "提取码：",
     "form_cloud_passcode_placeholder": "如百度 4 位",
     "form_archive_pwd_label": "解压密码：",
@@ -2340,7 +2350,7 @@ SIMPLIFIED: dict[str, str] = {
     "form_status_row_label": "下载与进度：",
     "form_attr_row_label": "字幕与素材：",
     "form_local_folder_label": "本地文件夹：",
-    "form_local_folder_placeholder": "选填：已下载课程在本机或移动硬盘的文件夹路径",
+    "form_local_folder_placeholder": "选填，已下载课程的文件夹位置",
     "form_btn_browse_folder": "选择文件夹...",
     "form_notes_label": "笔记：",
     "form_notes_placeholder": "记录学习进度、重点摘要、购买账号或备注...",
@@ -2367,7 +2377,8 @@ SIMPLIFIED: dict[str, str] = {
     "duplicate_cloud_warning_header": "这组云盘下载链接已经在列表里了（防重复购买／下载）：",
     "duplicate_url_item": "• {instructor}｜{title}",
     "duplicate_url_item_no_instructor": "• {title}",
-    "img_drop_hint": "将图片拖放至此处，或使用下方按钮\n（支持 JPG、PNG、WebP、GIF）",
+    "img_drop_hint": "可以把图片拖到这里",
+    "img_btn_options": "更换与下载封面",
     "img_btn_choose": "选择图片...",
     "img_btn_paste": "从剪贴板粘贴",
     "img_btn_web_screenshot": "截取网页",
@@ -2386,8 +2397,11 @@ SIMPLIFIED: dict[str, str] = {
     "img_clipboard_empty_msg": "剪贴板中目前没有图片。",
     "url_invalid_scheme_title": "无法打开网址",
     "url_invalid_scheme_msg": "为了保护系统安全，“打开课程页”只接受以 https:// 开头的网址。",
-    "validation_title_required_title": "请填写课程名称",
-    "validation_title_required_msg": "“课程名称”为必填项，请输入名称后再保存。",
+    "validation_title_required": "请先填写课程名称，再点“保存”。",
+    "form_discard_title": "修改还没有保存",
+    "form_discard_msg": "现在关闭，刚才修改的内容不会保留。",
+    "form_discard_action": "不保存",
+    "form_discard_cancel": "继续编辑",
     "confirm_delete_title": "永久删除课程",
     "confirm_delete_msg": "确定要永久删除“{title}”吗？\n收藏记录与封面图片会一起删除，硬盘和云盘上的课程文件不会改动。此操作无法撤销。",
     "site_coloso_kr": "韩国站",
@@ -2587,10 +2601,11 @@ SIMPLIFIED: dict[str, str] = {
     "status_batch_updated": "已更新 {count} 门课程",
     "status_batch_deleted": "已把 {count} 门课程移到回收站",
     "form_section_basic": "基本信息",
-    "form_section_files": "云盘与文件",
+    "form_section_cloud": "云盘下载",
+    "form_section_files": "文件与备份",
     "form_section_purchase": "购买与状态",
-    "form_section_notes": "笔记与封面",
-    "form_section_outline": "课程介绍与大纲",
+    "form_section_notes": "笔记与大纲",
+    "form_nav_name": "课程资料分类",
     "form_description_label": "课程介绍：",
     "form_description_placeholder": "自动识别时会一并抓取，也可以手动粘贴...",
     "form_syllabus_label": "章节大纲：",
@@ -2611,7 +2626,7 @@ SIMPLIFIED: dict[str, str] = {
     "outline_overwrite_msg": "网页上的内容和当前的不同。覆盖后，原本的课程介绍与大纲会被替换。",
     "outline_overwrite_action": "覆盖",
     "form_archive_url_label": "个人归档：",
-    "form_archive_url_placeholder": "自己备份的位置，例如 Google 云端硬盘链接或 rclone 路径 gdrive:课程/…",
+    "form_archive_url_placeholder": "自己备份的位置，例如 Google 云端硬盘链接",
     "form_expires_label": "链接到期：",
     "form_date_unset": "未设置",
     "form_btn_clear_date": "清除",
