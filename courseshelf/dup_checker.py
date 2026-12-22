@@ -5,10 +5,11 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from enum import Enum
 import re
-from typing import Callable
+from typing import Callable, Iterator
 import unicodedata
 
 from courseshelf.models import Course
@@ -222,6 +223,50 @@ class CourseIndex:
             if len(short) >= 4 and short in long_:
                 dice = max(dice, 0.85)
         return dice
+
+    def similar_pairs(
+        self,
+        threshold: float,
+        other_instructor_threshold: float,
+        *,
+        progress: Callable[[int, int], None] | None = None,
+        cancel_requested: Callable[[], bool] = lambda: False,
+    ) -> Iterator[tuple[int, int, float]]:
+        """整個清單兩兩比對課名，回傳（位置, 位置, 相似度）。中途取消就提早結束。
+
+        兩門課的講師都有填、又不相同時改用較高的門檻；只有一邊有填講師時，也比對「講師＋課名」，
+        因為另一邊可能把講師寫在課名裡。
+        """
+        teachers = [normalize_name(c.instructor) for c in self.courses]
+        total = len(self.courses)
+        for i, (title, full) in enumerate(self._names):
+            if cancel_requested():
+                return
+            shared_t = self._shared_after(i, title, self._grams_title)
+            shared_f = self._shared_after(i, full, self._grams_full)
+            for j in sorted(shared_t.keys() | shared_f.keys()):
+                other_title, other_full = self._names[j]
+                n, m = self._sizes[i], self._sizes[j]
+                limit = threshold
+                if teachers[i] and teachers[j] and teachers[i] != teachers[j]:
+                    limit = other_instructor_threshold
+                score = self._score(title, n[0], other_title, m[0], shared_t[j]) if j in shared_t else 0.0
+                if bool(teachers[i]) != bool(teachers[j]) and j in shared_f:
+                    score = max(score, self._score(full, n[1], other_full, m[1], shared_f[j]))
+                if score >= limit:
+                    yield i, j, score
+            if progress is not None:
+                progress(i + 1, total)
+
+    @staticmethod
+    def _shared_after(i: int, name: str, grams: dict[str, list[int]]) -> dict[int, int]:
+        """名稱 i 和排在它後面的每門課，各有幾個共同的雙連詞。"""
+        shared: dict[int, int] = {}
+        for g in _bigrams(name):
+            members = grams.get(g, [])
+            for j in members[bisect_right(members, i) :]:
+                shared[j] = shared.get(j, 0) + 1
+        return shared
 
     def name_matches(self, name: str, *, threshold: float = SIMILAR_THRESHOLD, limit: int = MAX_MATCHES) -> list[CheckMatch]:
         q = normalize_name(name)
