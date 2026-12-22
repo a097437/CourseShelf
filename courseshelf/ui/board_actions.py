@@ -29,6 +29,7 @@ class BoardActions:
         if on_board:
             self.board.reload()
         self.content_stack.setCurrentWidget(self.board if on_board else self.course_view)
+        (self.course_delegate if on_board else self.board_delegate).forget_cards()  # 看不到的那一邊不必佔記憶體
 
     def _sync_view_controls(self) -> None:
         """看板沒有卡片與清單之分；大小拉桿則換成看板自己的範圍。"""

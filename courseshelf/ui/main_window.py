@@ -285,6 +285,8 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
             parent=self,
         )
         self.board_delegate = BoardDelegate(self.thumb_loader, colors=self.theme_manager.colors, parent=self)
+        for delegate in (self.course_delegate, self.board_delegate):
+            self.course_model.modelReset.connect(delegate.forget_cards)
         self.thumb_loader.thumbnail_ready.connect(self._on_thumbnail_ready)
         self.theme_manager.theme_changed.connect(self._on_theme_colors_changed)
         self.theme_manager.glass_changed.connect(self._apply_glass)
@@ -589,6 +591,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self.drawer.load_snapshot = self.db.get_course_snapshot
         self.drawer.load_folders = self._course_folder_names
         self.drawer.load_palette = self._palette_of
+        self.drawer.load_thumb = self.thumb_loader.request_pixmap
         self.drawer.color_requested.connect(self.color_filter.set_custom_color)
         self.drawer.rating_changed.connect(lambda cid, value: self.rate_courses([cid], value))
         self.drawer.restore_requested.connect(lambda cid: self.restore_courses([cid]))

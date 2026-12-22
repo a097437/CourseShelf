@@ -15,11 +15,14 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from collections.abc import Callable
 import html
+import math
 
 import fluentqt as fluent
-from PySide6.QtCore import QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip
 
 from courseshelf.cover_colors import parse_palette
@@ -255,6 +258,53 @@ def card_tooltip(course: Course, info: tuple[str, list[str], bool] | None) -> st
     return "<br>".join(html.escape(line) for line in lines)
 
 
+_ALIGN_LINE = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+
+
+class PictureCache:
+    """畫好的圖，太多時先丟掉最久沒用到的。"""
+
+    def __init__(self, megabytes: int) -> None:
+        self._limit = megabytes * 1024 * 1024
+        self._items: OrderedDict[tuple, tuple[object, QPixmap]] = OrderedDict()
+        self._bytes = 0
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    @staticmethod
+    def _weight(pixmap: QPixmap) -> int:
+        return pixmap.width() * pixmap.height() * 4
+
+    def get(self, key: tuple) -> QPixmap | None:
+        found = self._items.get(key)
+        if found is None:
+            return None
+        self._items.move_to_end(key)
+        return found[1]
+
+    def put(self, key: tuple, pixmap: QPixmap, owner: object = None) -> None:
+        """key 裡有 id() 時要給 owner，那個物件才不會被回收、讓別的物件拿到同一個編號。"""
+        self._items[key] = owner, pixmap
+        self._bytes += self._weight(pixmap)
+        while self._bytes > self._limit and len(self._items) > 1:
+            _key, (_owner, oldest) = self._items.popitem(last=False)
+            self._bytes -= self._weight(oldest)
+
+    def clear(self) -> None:
+        self._items.clear()
+        self._bytes = 0
+
+
+def _blit(painter: QPainter, x: float, y: float, pixmap: QPixmap) -> None:
+    """把畫好的圖原樣貼上，不縮放；x、y 是螢幕上的像素。"""
+    from_world, _ok = (painter.worldTransform().inverted()[0] * painter.deviceTransform()).inverted()
+    painter.save()
+    painter.setWorldTransform(QTransform.fromTranslate(x, y) * from_world)
+    painter.drawPixmap(0, 0, pixmap)
+    painter.restore()
+
+
 class CourseItemDelegate(QStyledItemDelegate):
     """在 QListView 中高效繪製「卡片檢視」與「清單檢視」。"""
 
@@ -290,6 +340,12 @@ class CourseItemDelegate(QStyledItemDelegate):
         self._dragged: frozenset[int] = frozenset()
         self._palettes: dict[str, str] = {}
         self._swatches: dict[str, list[QColor]] = {}
+        self._cards = PictureCache(48)  # 4K 螢幕整面都是卡片大約要 33 MB
+        self._pieces = PictureCache(12)
+        self._widths: dict[tuple[str, bool], int] = {}
+        self._changing = QTimer(self)
+        self._changing.setSingleShot(True)
+        self._changing.setInterval(200)
         self._card_size = CARD_SIZE_DEFAULT
         role = fluent.FontRole
         self._title_font = fluent.font_for_role(role.BodyStrong)
@@ -312,6 +368,13 @@ class CourseItemDelegate(QStyledItemDelegate):
         """每張封面的顏色；畫到那門課時才換算。"""
         self._palettes = palettes
         self._swatches = {}
+        self.forget_cards()
+
+    def forget_cards(self) -> None:
+        """課程資料、配色或封面顏色改變後呼叫；封面圖載入完成會自動重畫。"""
+        self._cards.clear()
+        self._pieces.clear()
+        self._widths.clear()
 
     def swatches_for(self, course: Course) -> list[QColor]:
         name = course.image_filename
@@ -320,7 +383,13 @@ class CourseItemDelegate(QStyledItemDelegate):
             self._swatches[name] = [QColor(*rgb) for rgb, _share in palette]
         return self._swatches[name]
 
+    def sizes_changing(self) -> None:
+        """大小正在連續變化：每種大小只出現一次，這段時間直接畫，不把整張卡片另外存起來。"""
+        self._changing.start()
+
     def set_card_size(self, size: int) -> None:
+        if size != self._card_size:
+            self.sizes_changing()
         self._card_size = size
 
     def list_row_height(self) -> int:
@@ -335,6 +404,7 @@ class CourseItemDelegate(QStyledItemDelegate):
 
     def set_colors(self, colors: ThemeColors) -> None:
         self._colors = colors
+        self.forget_cards()
 
     def set_view_mode(self, mode: ViewMode) -> None:
         self._view_mode = mode
@@ -461,11 +531,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         if is_dragged:
             painter.setOpacity(0.45)
         state = (is_selected, is_hovered, is_checked)
-
-        if self._view_mode == ViewMode.GRID:
-            self._paint_grid_card(painter, option.rect, course, site_label, state, expiry, info)
-        else:
-            self._paint_list_row(painter, option.rect, course, site_label, state, expiry, info)
+        self._paint_cached(painter, option.rect, course, site_label, state, expiry, info)
 
         if option.state & QStyle.StateFlag.State_HasFocus:
             rect = self._card_rect(option.rect) if self._view_mode == ViewMode.GRID else self._row_rect(option.rect)
@@ -477,6 +543,109 @@ class CourseItemDelegate(QStyledItemDelegate):
         if is_hovered:
             self._paint_hover_actions(painter, option.rect, course)
         painter.restore()
+
+    def _layout_key(self) -> tuple:
+        """除了格子大小以外，會改變卡片排版的設定。"""
+        return self._view_mode, self._card_size
+
+    @staticmethod
+    def _picture(painter: QPainter, width: float, height: float, back: QColor, draw: Callable[[QPainter], None]) -> QPixmap:
+        """照 painter 的字型與螢幕縮放另外畫一張圖。"""
+        ratio = painter.device().devicePixelRatioF()
+        pixmap = QPixmap(max(1, math.ceil(width * ratio)), max(1, math.ceil(height * ratio)))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(back)
+        inner = QPainter(pixmap)
+        try:
+            inner.setRenderHints(painter.renderHints())
+            inner.setFont(painter.font())
+            draw(inner)
+        finally:
+            inner.end()
+        pixmap.setDevicePixelRatio(1.0)
+        return pixmap
+
+    def _piece(
+        self, painter: QPainter, rect: QRectF, key: tuple, draw: Callable[[QPainter, QRectF], None],
+        back: QColor = QColor(0, 0, 0, 0),  # noqa: B008
+    ) -> None:
+        """卡片上的一小塊（文字、膠囊、星星）。內容不變就重複使用同一張小圖，拖動大小拉桿時才不必每一格重畫文字。
+
+        文字要給後面的底色 back，邊緣才會和直接畫在卡片上一樣清楚。
+        """
+        key = (*key, rect.width(), rect.height(), painter.device().devicePixelRatioF(), back.rgba())
+        pixmap = self._pieces.get(key)
+        if pixmap is None:
+            local = QRectF(0, 0, rect.width(), rect.height())
+            pixmap = self._picture(painter, rect.width(), rect.height(), back, lambda p: draw(p, local))
+            self._pieces.put(key, pixmap)
+        at = painter.deviceTransform().map(rect.topLeft())
+        _blit(painter, round(at.x()), round(at.y()), pixmap)
+
+    def _advance(self, text: str, *, title: bool = False) -> int:
+        """文字的寬度；量一次之後記著。"""
+        key = text, title
+        if key not in self._widths:
+            if len(self._widths) > 5000:
+                self._widths.clear()
+            self._widths[key] = (self._title_fm if title else self._caption_fm).horizontalAdvance(text)
+        return self._widths[key]
+
+    def _text(
+        self, painter: QPainter, left: int, top: int, width: int, text: str, color: str, back: QColor,
+        *, title: bool = False, height: int = 0,
+    ) -> None:
+        """靠左的一行文字；寬度只取文字需要的，卡片大小改變時小圖才能繼續用。"""
+        if not text:
+            return
+        font, fm = (self._title_font, self._title_fm) if title else (self._caption_font, self._caption_fm)
+        box = QRectF(left, top, min(width, self._advance(text, title=title) + 2), height or fm.height())
+
+        def draw(p: QPainter, r: QRectF) -> None:
+            p.setFont(font)
+            p.setPen(QColor(color))
+            p.drawText(r, _ALIGN_LINE, text)
+
+        self._piece(painter, box, ("text", text, title, color), draw, back)
+
+    def _pill(self, painter: QPainter, rect: QRectF, text: str, tone: Tone, icon: str) -> None:
+        def draw(p: QPainter, r: QRectF) -> None:
+            p.setFont(self._caption_font)
+            paint_chip(p, r, text, self._colors, tone, icon)
+
+        self._piece(painter, rect, ("pill", text, tone, icon), draw)
+
+    def _paint_cached(self, painter: QPainter, rect: QRect, course, site_label, state, expiry, info) -> None:
+        """貼上畫好的卡片，沒有才畫；之後 painter 的原點會對齊螢幕像素，疊在上面的按鈕才對得準。"""
+        cover = self._thumb_loader.request_pixmap(course.image_filename) if course.image_filename else None
+        grid = self._view_mode == ViewMode.GRID
+        # 卡片右邊的留白不算在內，拉動視窗時同一張圖才能繼續用
+        size = QSize(self._card_width(rect) if grid else rect.width(), rect.height())
+        key = (
+            id(course), size.width(), size.height(), painter.device().devicePixelRatioF(), *self._layout_key(), state,
+            expiry, self.upload_percent(course), cover.cacheKey() if cover is not None else 0,
+        )
+        # 縮放 125% 時格子會落在半個像素上，對齊整數位置文字才不會變糊
+        to_device = painter.deviceTransform()
+        at = to_device.map(QPointF(rect.topLeft()))
+        x, y = round(at.x()), round(at.y())
+        shift = to_device.inverted()[0].map(QPointF(x, y)) - QPointF(rect.topLeft())
+        draw = self._paint_grid_card if grid else self._paint_list_row
+        pixmap = self._cards.get(key)
+        if pixmap is None and self._changing.isActive():
+            painter.translate(shift)
+            painter.save()
+            draw(painter, QRect(rect.topLeft(), size), course, site_label, state, expiry, info)
+            painter.restore()
+            return
+        if pixmap is None:
+            pixmap = self._picture(
+                painter, size.width(), size.height(), QColor(0, 0, 0, 0),
+                lambda p: draw(p, QRect(QPoint(0, 0), size), course, site_label, state, expiry, info),
+            )
+            self._cards.put(key, pixmap, course)
+        _blit(painter, x, y, pixmap)
+        painter.translate(shift)
 
     def helpEvent(self, event, view, option, index) -> bool:  # noqa: N802
         """快捷按鈕的提示文字。"""
@@ -737,13 +906,16 @@ class CourseItemDelegate(QStyledItemDelegate):
         painter.restore()
 
     def _paint_swatches(self, painter: QPainter, x: float, top: float, colors: list[QColor]) -> None:
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setPen(QPen(QColor(self._colors.border_control), 1))
-        for n, color in enumerate(colors):
-            painter.setBrush(color)
-            painter.drawEllipse(QRectF(x + n * (self.SWATCH + self.MARK_GAP), top, self.SWATCH, self.SWATCH))
-        painter.restore()
+        border, step = QColor(self._colors.border_control), self.SWATCH + self.MARK_GAP
+
+        def draw(p: QPainter, r: QRectF) -> None:
+            p.setPen(QPen(border, 1))
+            for n, color in enumerate(colors):
+                p.setBrush(color)
+                p.drawEllipse(QRectF(r.left() + 1 + n * step, r.top() + 1, self.SWATCH, self.SWATCH))
+
+        box = QRectF(x - 1, top - 1, len(colors) * step - self.MARK_GAP + 2, self.SWATCH + 2)
+        self._piece(painter, box, ("dots", border.rgba(), *(c.rgba() for c in colors)), draw)
 
     # ------------------------------------------------------------------
     # 卡片檢視
@@ -771,30 +943,27 @@ class CourseItemDelegate(QStyledItemDelegate):
 
     def _paint_grid_card(self, painter, outer_rect, course, site_label, state, expiry, _info) -> None:
         c = self._colors
+        back = self._frame_colors(state)[0]
         self._paint_card_frame(painter, self._card_rect(outer_rect), state)
         thumb = self.thumb_rect(outer_rect)
         self._paint_rounded_cover(painter, thumb, course, radius=6, font_pt=20, badge=watch_badge_for(course))
 
         left, width = int(thumb.left()), int(thumb.width())
-        align_left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         y = int(thumb.bottom()) + 8
 
         # 課名固定佔兩行，同一列卡片的資訊才會對齊
         tfm, cfm = self._title_fm, self._caption_fm
-        painter.setFont(self._title_font)
-        painter.setPen(QColor(c.text_primary))
         for n, line in enumerate(wrap_two_lines(course.title, tfm, width)):
-            painter.drawText(QRect(left, y + n * tfm.height(), width, tfm.height()), align_left, line)
+            self._text(painter, left, y + n * tfm.height(), width, line, c.text_primary, back, title=True)
         y += 2 * tfm.height() + 4
 
-        painter.setFont(self._caption_font)
-        painter.setPen(QColor(c.text_secondary))
         meta = cfm.elidedText(self._meta_text(course, site_label), Qt.TextElideMode.ElideRight, width)
-        painter.drawText(QRect(left, y, width, cfm.height()), align_left, meta)
+        self._text(painter, left, y, width, meta, c.text_secondary, back)
         y += cfm.height() + 5
 
         # 星星（左）＋ 封面顏色（右）；卡片很窄時少畫幾個顏色
-        self._paint_stars(painter, left, y, course.rating)
+        stars = QRectF(left, y, self._marks_width(MAX_RATING, self.STAR), self.STAR)
+        self._piece(painter, stars, ("stars", course.rating), lambda p, r: self._paint_stars(p, r.x(), r.y(), course.rating))
         room = width - self._marks_width(MAX_RATING, self.STAR) - 8
         colors = self.swatches_for(course)[: max(0, (room + self.MARK_GAP) // (self.SWATCH + self.MARK_GAP))]
         colors_w = self._marks_width(len(colors), self.SWATCH)
@@ -806,17 +975,17 @@ class CourseItemDelegate(QStyledItemDelegate):
         text, tone, icon = card_pill_for(course, expiry, percent)
         pill_h = self._pill_height()
         price = format_price(course.price_amount, course.price_currency)
-        text_w = cfm.horizontalAdvance(text)
-        if icon and cfm.horizontalAdvance(price) > width - text_w - 40:
+        text_w, price_w = self._advance(text), self._advance(price)
+        if icon and price_w > width - text_w - 40:
             icon = ""
         pill_w = min(width, text_w + (34 if icon else 18))
-        paint_chip(painter, QRectF(left + width - pill_w, y, pill_w, pill_h), text, c, tone, icon)
-        price_w = cfm.horizontalAdvance(price)
-        if price and price_w <= width - pill_w - 6:
-            painter.setPen(QColor(c.text_secondary if course.is_wishlist else c.text_primary))
-            painter.drawText(QRect(left, y, price_w + 1, pill_h), align_left, price)
+        self._pill(painter, QRectF(left + width - pill_w, y, pill_w, pill_h), text, tone, icon)
+        if price_w <= width - pill_w - 6:
+            color = c.text_secondary if course.is_wishlist else c.text_primary
+            self._text(painter, left, y, width, price, color, back, height=pill_h)
         y += pill_h + 9
-        paint_steps(painter, QRectF(left, y, width, 4), step_state(course, percent), c)
+        steps = step_state(course, percent)
+        self._piece(painter, QRectF(left, y, width, 4), ("steps", steps), lambda p, r: paint_steps(p, r, steps, c))
 
     # ------------------------------------------------------------------
     # 清單檢視

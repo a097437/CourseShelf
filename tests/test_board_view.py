@@ -12,7 +12,7 @@ from courseshelf.db import QUICK_VIEW_ALL, QUICK_VIEW_BOARD, QUICK_VIEW_TRASH, Q
 from courseshelf.i18n import S
 from courseshelf.models import BOARD_SCALE_MAX, BOARD_SCALE_MIN, ColorFamily, CourseInput, DownloadStatus as D, Ownership
 from courseshelf.settings_store import SettingsStore
-from courseshelf.ui import board_view, library_actions
+from courseshelf.ui import course_delegate, library_actions
 from courseshelf.ui.board_view import LANES, lane_names, status_for_lane
 from courseshelf.ui.course_delegate import ACTION_NEXT_STEP, wrap_two_lines
 from courseshelf.ui.course_drag import course_mime
@@ -296,7 +296,8 @@ def test_text_stays_inside_the_card(win, monkeypatch, scale, title) -> None:
     course.title, course.instructor = title, "Lee"
     monkeypatch.setattr(delegate, "_paint_rounded_cover", lambda *_a, **_k: None)
     drawn, pills = [], []
-    monkeypatch.setattr(board_view, "paint_chip", lambda _p, rect, *_a: pills.append(rect.toRect()))
+    monkeypatch.setattr(course_delegate, "paint_chip", lambda _p, rect, *_a: pills.append(rect.toRect()))
+    monkeypatch.setattr(delegate, "_piece", lambda p, rect, _key, draw, _back=None: draw(p, rect))  # 不貼小圖，直接畫
 
     class Painter:
         def __getattr__(self, _name):
@@ -304,7 +305,7 @@ def test_text_stays_inside_the_card(win, monkeypatch, scale, title) -> None:
 
         def drawText(self, rect, _flags, text) -> None:  # noqa: N802
             if text:
-                drawn.append(rect)
+                drawn.append(rect.toRect())
 
     for width in (170, 240):
         drawn.clear()
@@ -457,3 +458,17 @@ def test_checked_courses_show_and_filters_apply(win) -> None:
     win.flush_search()
     assert _titles(win) == [[], [], [], ["課4"], []]
     assert win.board.lanes[0].empty.isVisible() and not win.board.lanes[3].empty.isVisible()
+
+
+def test_cards_touch_each_other_when_the_board_first_appears(make_window, add, qapp):
+    """第一次顯示時捲軸才剛出現，欄位變窄後要重新排版，否則卡片之間會多出空隙。"""
+    for n in range(12):
+        add(f"課{n}")
+    window = make_window()
+    window.sidebar.set_quick_view(QUICK_VIEW_BOARD)
+    for _ in range(3):
+        qapp.processEvents()
+    lane = window.board.lanes[0].list
+    rects = [lane.visualRect(lane.model().index(n, 0)) for n in range(12)]
+    assert lane.verticalScrollBar().maximum() > 0
+    assert [r.top() for r in rects[1:]] == [r.bottom() + 1 for r in rects[:-1]]

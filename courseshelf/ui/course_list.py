@@ -29,6 +29,7 @@ class CourseListView(QListView):
         self.can_reorder: Callable[[], bool] = lambda: False
         self._drop_row = -1
         self._own_press = False  # 按在勾選框或快捷按鈕上，不可當成拖曳卡片
+        self._laying_out = False
 
     # ---- 拖曳 ----
     def startDrag(self, _actions) -> None:  # noqa: N802
@@ -94,6 +95,14 @@ class CourseListView(QListView):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self.scheduleDelayedItemsLayout()
+        # 馬上排好，拉動視窗時每一步才只畫一次；排版途中捲軸出現會再進來一次，那次照常延後。
+        # 第一次顯示時內容區還沒出現，這時 Qt 不會通知捲軸佔掉的寬度，也要照常延後
+        if self.viewport().isVisible() and not self._laying_out:
+            if self.viewMode() == QListView.ViewMode.ListMode:  # 每一列和清單同寬，全部都要重畫
+                self.itemDelegate().sizes_changing()
+            self._laying_out = True
+            self.executeDelayedItemsLayout()
+            self._laying_out = False
 
     def wheelEvent(self, event) -> None:  # noqa: N802
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:

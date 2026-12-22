@@ -130,12 +130,16 @@ class Swatch(QAbstractButton):
 
     def __init__(self, parent: QWidget, value: str, color: str, name: str) -> None:
         super().__init__(parent)
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.set_color(value, color, name)
+
+    def set_color(self, value: str, color: str, name: str) -> None:
         self.value = value
         self.color = color
         self.setToolTip(name)
         self.setAccessibleName(name)
-        self.setFixedSize(self.SIZE, self.SIZE)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update()
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(self.SIZE, self.SIZE)

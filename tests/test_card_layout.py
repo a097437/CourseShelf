@@ -136,6 +136,10 @@ def _check(delegate, monkeypatch, outer: QRect, course, expiry, *, grid: bool) -
     monkeypatch.setattr(delegate, "_paint_swatches", lambda _p, x, top, colors: colors and region(
         "<colors>", QRectF(x, top, delegate._marks_width(len(colors), delegate.SWATCH), delegate.SWATCH)))
     monkeypatch.setattr(delegate, "_paint_checkbox", lambda _p, box, _on: region("<checkbox>", box))
+    # 平常會貼上畫好的圖；這裡直接畫，才記得到每段文字的位置
+    draw_card = delegate._paint_grid_card if grid else delegate._paint_list_row
+    monkeypatch.setattr(delegate, "_paint_cached", lambda p, *args: draw_card(p, *args))
+    monkeypatch.setattr(delegate, "_piece", lambda p, rect, _key, draw, _back=None: draw(p, rect))
     monkeypatch.setattr(delegate, "swatches_for", lambda c: [course_delegate.QColor(m) for m in MARKS] if c.image_filename else [])
 
     pills: list[str] = []

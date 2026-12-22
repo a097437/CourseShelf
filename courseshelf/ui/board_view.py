@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import fluentqt as fluent
 from PySide6.QtCore import (
-    QAbstractListModel, QEvent, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal,
+    QCoreApplication, QEvent, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal,
 )
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -43,8 +43,8 @@ from courseshelf.ui.course_delegate import (
 )
 from courseshelf.ui.course_drag import MIME_COURSES, dragged_ids
 from courseshelf.ui.course_list import CourseListView
-from courseshelf.ui.course_model import COURSE_ROLE, EXPIRY_ROLE, CourseListModel
-from courseshelf.ui.fluent import ClearScroll, Role, button, label, paint_chip, tint_icons
+from courseshelf.ui.course_model import COURSE_ROLE, EXPIRY_ROLE, CourseListModel, RowsModel
+from courseshelf.ui.fluent import ClearScroll, Role, button, label, tint_icons
 from courseshelf.ui.icons import draw_icon
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors, Tone
 
@@ -88,7 +88,7 @@ def status_for_lane(lane: int, current: str) -> str:
     return LANES[lane].statuses[0]
 
 
-class LaneModel(QAbstractListModel):
+class LaneModel(RowsModel):
     """一欄的課程：只記得是來源的第幾列，內容都向來源要。"""
 
     def __init__(self, source: CourseListModel, parent: QWidget) -> None:
@@ -99,14 +99,10 @@ class LaneModel(QAbstractListModel):
         self.facts: dict[int, tuple[int, bool]] = {}  # 第幾列: (課名的寬度, 有沒有膠囊)；拖動大小拉桿時不必每次重量
 
     def set_rows(self, rows: list[int], ids: list[int]) -> None:
-        self.beginResetModel()
         self.facts.clear()
         self._rows = rows
         self._row_by_id = {course_id: n for n, course_id in enumerate(ids)}
-        self.endResetModel()
-
-    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:  # noqa: B008, N802
-        return 0 if parent.isValid() else len(self._rows)
+        self.reset_rows(len(rows))
 
     def _source_index(self, index: QModelIndex) -> QModelIndex:
         ok = index.isValid() and index.row() < len(self._rows)
@@ -114,10 +110,6 @@ class LaneModel(QAbstractListModel):
 
     def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
         return self._source.data(self._source_index(index), role)
-
-    def flags(self, index: QModelIndex) -> Qt.ItemFlag:
-        flags = super().flags(index)
-        return flags | Qt.ItemFlag.ItemIsDragEnabled if index.isValid() else flags
 
     def course_at(self, index: QModelIndex) -> Course | None:
         return self._source.course_at(self._source_index(index))
@@ -144,8 +136,17 @@ class BoardDelegate(CourseItemDelegate):
 
     _scale = BOARD_SCALE_DEFAULT
 
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._sizes: dict[tuple[int, int, bool], QSize] = {}  # （欄寬, 課名幾行, 有沒有膠囊）: 格子大小
+
     def set_scale(self, percent: int) -> None:
         self._scale = percent
+        self._sizes.clear()
+        self.sizes_changing()
+
+    def _layout_key(self) -> tuple:
+        return (self._scale,)
 
     def _card_width(self, outer: QRect) -> int:
         return outer.width()  # 看板的卡片和欄位同寬
@@ -180,10 +181,13 @@ class BoardDelegate(CourseItemDelegate):
         view = option.widget
         width = view.viewport().width() if view is not None else 200
         title_width, has_pill = self._facts(index)
-        height = self._content_height(width, title_width) + 2 * (self.CARD_MARGIN + self.CARD_PAD)
-        if has_pill:
-            height += 7 + self._pill_height()
-        return QSize(width, height)
+        pad = 2 * (self.CARD_MARGIN + self.CARD_PAD)
+        key = width, self._title_rows(title_width, width - pad), has_pill
+        size = self._sizes.get(key)
+        if size is None:  # 每一欄可能有幾百門課，排版時每門都會問一次
+            height = self._content_height(width, title_width) + pad
+            size = self._sizes[key] = QSize(width, height + 7 + self._pill_height() if has_pill else height)
+        return size
 
     def thumb_rect(self, outer: QRect) -> QRectF:
         card = self._card_rect(outer)
@@ -228,34 +232,30 @@ class BoardDelegate(CourseItemDelegate):
 
     def _paint_grid_card(self, painter, outer_rect, course, _site_label, state, expiry, _info) -> None:
         c = self._colors
+        back = self._frame_colors(state)[0]
         card = self._card_rect(outer_rect)
         self._paint_card_frame(painter, card, state)
         thumb = self.thumb_rect(outer_rect)
         self._paint_rounded_cover(painter, thumb, course, radius=6, font_pt=18)
 
-        align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         tfm, cfm = self._title_fm, self._caption_fm
         left, right = int(card.left()) + self.CARD_PAD, int(card.right()) - self.CARD_PAD
         width, y = right - left, int(thumb.bottom()) + 8
-        painter.setFont(self._title_font)
-        painter.setPen(QColor(c.text_primary))
-        rows = self._title_rows(tfm.horizontalAdvance(course.title), width)
+        rows = self._title_rows(self._advance(course.title, title=True), width)
         for n, line in enumerate(wrap_two_lines(course.title, tfm, width)[:rows]):
-            painter.drawText(QRect(left, y + n * tfm.height(), width, tfm.height()), align, line)
+            self._text(painter, left, y + n * tfm.height(), width, line, c.text_primary, back, title=True)
         y += rows * tfm.height() + 3
 
-        painter.setFont(self._caption_font)
-        painter.setPen(QColor(c.text_secondary))
         name = course.instructor.strip() or S.card_no_instructor
         meta = f"{name} · {format_size_bytes(course.folder_size_bytes)}" if course.folder_size_bytes else name
-        painter.drawText(QRect(left, y, width, cfm.height()), align, cfm.elidedText(meta, Qt.TextElideMode.ElideRight, width))
+        meta = cfm.elidedText(meta, Qt.TextElideMode.ElideRight, width)
+        self._text(painter, left, y, width, meta, c.text_secondary, back)
 
         if pill := self.pill_for(course, expiry, self.upload_percent(course)):
             text, tone, icon = pill
-            wide = min(width, cfm.horizontalAdvance(text) + (34 if icon else 18))
+            wide = min(width, self._advance(text) + (34 if icon else 18))
             height = self._pill_height()
-            top = card.bottom() - self.CARD_PAD - height
-            paint_chip(painter, QRectF(left, top, wide, height), text, c, tone, icon)
+            self._pill(painter, QRectF(left, card.bottom() - self.CARD_PAD - height, wide, height), text, tone, icon)
 
 
 class _LaneList(CourseListView):
@@ -620,9 +620,13 @@ class BoardView(QWidget):
         ]
         self._delegate.set_scale(percent)
         self._scale = percent
+        for lane in self.lanes:
+            lane.list.scheduleDelayedItemsLayout()
         self._fit_lanes()
+        # 欄位先變成新的寬度，每一欄只排版一次；寬度沒變的那幾欄在下面排
+        QCoreApplication.sendEvent(self.scroll, QEvent(QEvent.Type.LayoutRequest))
         for lane, top in zip(self.lanes, tops):
-            lane.list.doItemsLayout()
+            lane.list.executeDelayedItemsLayout()
             if top is not None and top.isValid():  # 原本在最上面的課程留在最上面
                 lane.list.scrollTo(top, lane.list.ScrollHint.PositionAtTop)
 
