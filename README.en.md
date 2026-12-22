@@ -37,6 +37,7 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
   - **Batch duplicate check and wishlist**: paste a seller's list to see what you already own, likely duplicates (matching across Traditional/Simplified Chinese, full/half width and URL variants), wishlist items and what you don't own yet. Mark a wishlist course as purchased in one step.
 - **Backup steps**: every course card shows five steps (download, extract, upload, archive, two copies), so you can see what isn't backed up yet.
 - **Themes and colors**: light, dark, high contrast or follow the system, plus five muted Morandi color families. Pick them in Settings → Appearance; they apply right away.
+- **Page images**: list the images on a course page with their real sizes, then download the ones you check or use one as the cover.
 - **Glass effect**: switch the window to soft glass (wallpaper tint) or clear glass (shows what is behind it), with a transparency slider. Needs Windows 11 22H2 or later.
 - **English or Traditional Chinese UI**: switch the language in Settings → Appearance; it applies after a restart.
 

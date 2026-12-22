@@ -29,6 +29,7 @@
 | `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
 | `courseshelf/rclone.py` | Rclone 上傳 |
 | `courseshelf/url_parser.py`、`web_fetcher.py`、`image_ocr.py` | 網址辨識、網頁擷取、Windows 離線 OCR |
+| `courseshelf/page_images.py` | 找出課程網頁裡的圖片、下載最大版本、存檔（視窗在 `ui/page_images_dialog.py`） |
 | `courseshelf/updater.py` | 檢查 GitHub 新版與下載安裝檔 |
 | `courseshelf/settings_store.py` | `settings.json`（`AppSettings`） |
 | `courseshelf/ui/theme.py` | **所有介面配色**：FluentQt 色票加上使用者選的主題色系（`ColorFamily`），換算成 `ThemeColors`，再套到調色盤、樣式表與自繪卡片 |
@@ -94,7 +95,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 276 個測試，必須全部通過才能提交。
+- 目前共 302 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -115,6 +116,16 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-22 · Claude Code → Codex（挑選網頁圖片）
+
+- **已完成**：
+  - 新增／編輯課程的封面區多了「挑選網頁圖片」：列出網頁圖片與實際尺寸，勾選後下載到資料夾，或選一張當封面。
+  - 使用者指定的門檻是 1440 × 500（`page_images.py` 的 `MIN_LONG_SIDE`、`MIN_SHORT_SIDE`），直式用同樣的長短邊標準。較小的圖要勾選「包含較小的圖片」才能選。**不放大圖片**，只存網站提供的原始檔案。
+  - 修正無頭瀏覽器：有些電腦的 Edge 會立刻結束又沒有輸出，現在會改試 Chrome（`find_headless_browsers`）。
+- **目前狀態**：分支 `feat/window-glass`，尚未推送。302 個測試通過；以 Coloso 課程頁與分類頁實測，打包後的程式也能開啟新視窗。
+- **已知限制**：封面存檔時仍會縮到最寬 1600 像素（`image_store.py` 原有行為），下載到資料夾的檔案不受影響。需要登入的網頁讀不到圖片。
+- **下一步**：詢問使用者要併入 PR #7，還是另外開 PR。
 
 ### 2026-12-22 · Claude Code → Codex（玻璃效果）
 

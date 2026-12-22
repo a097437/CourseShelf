@@ -155,6 +155,7 @@ class ImagePickerWidget(QWidget):
     """封裝圖片選取、拖放、剪貼簿貼上、網頁截圖與圖片離線 OCR 請求，並支援按下「儲存」時才正式寫入與清除舊檔。"""
 
     screenshot_requested = Signal()
+    page_images_requested = Signal()
     ocr_requested = Signal()
     user_image_loaded = Signal(bytes)
 
@@ -191,6 +192,9 @@ class ImagePickerWidget(QWidget):
         self.btn_choose = button(S.img_btn_choose, self, on_click=self.choose_file_dialog)
         self.btn_paste = button(S.img_btn_paste, self, on_click=self.paste_from_clipboard)
         self.btn_screenshot = button(S.img_btn_web_screenshot, self, on_click=self.screenshot_requested.emit)
+        self.btn_page_images = button(
+            S.img_btn_page_images, self, tip=S.img_btn_page_images_tip, on_click=self.page_images_requested.emit
+        )
         self.btn_ocr = button(S.img_btn_ocr, self, on_click=self.ocr_requested.emit)
         self.btn_remove = button(S.img_btn_remove, self, on_click=self.clear_image)
 
@@ -203,6 +207,7 @@ class ImagePickerWidget(QWidget):
         tool_row = QHBoxLayout()
         tool_row.setContentsMargins(0, 0, 0, 0)
         tool_row.setSpacing(6)
+        tool_row.addWidget(self.btn_page_images)
         tool_row.addWidget(self.btn_screenshot)
         tool_row.addWidget(self.btn_ocr)
         tool_row.addStretch(1)
@@ -214,6 +219,7 @@ class ImagePickerWidget(QWidget):
 
         if not enable_web_screenshot:
             self.btn_screenshot.hide()
+            self.btn_page_images.hide()
         if not enable_image_ocr:
             self.btn_ocr.hide()
 
