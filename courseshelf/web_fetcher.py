@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from PIL import Image, UnidentifiedImageError
@@ -950,7 +950,8 @@ def _fetch_url_bytes(url: str, *, max_bytes: int, timeout: float, referer: str =
     }
     if referer:
         headers["Referer"] = referer
-    req = Request(url, headers=headers)
+    # 網址裡的中文、韓文要先編碼，否則連線會直接失敗；已經編碼過的 % 不動
+    req = Request(quote(url, safe="%/:=&?~#+!$,;'@()*[]"), headers=headers)
     with urlopen(req, timeout=timeout) as resp:
         charset = resp.headers.get_content_charset() or "utf-8"
         data = resp.read(max_bytes)
@@ -978,8 +979,11 @@ def download_valid_image_bytes(image_url: str, *, referer: str = "", timeout: fl
         return None
 
 
-def find_headless_browser() -> Path | None:
-    """尋找本機 Windows 內建 Microsoft Edge 或 Google Chrome 執行檔。"""
+def find_headless_browsers() -> list[Path]:
+    """本機可用的 Microsoft Edge 與 Google Chrome，依嘗試順序排列。
+
+    有些電腦的 Edge 在無頭模式會立刻結束又沒有任何輸出，所以要能換下一個試。
+    """
     candidates: list[Path] = []
     pf_x86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
     pf = os.environ.get("ProgramFiles", r"C:\Program Files")
@@ -997,15 +1001,10 @@ def find_headless_browser() -> Path | None:
         candidates.append(Path(local_app) / "Google" / "Chrome" / "Application" / "chrome.exe")
         candidates.append(Path(local_app) / "Microsoft" / "Edge" / "Application" / "msedge.exe")
 
-    for path in candidates:
-        if path.is_file():
-            return path
-
-    for exe_name in ("msedge", "chrome", "chromium"):
-        found = shutil.which(exe_name)
-        if found:
-            return Path(found)
-    return None
+    found = [path for path in dict.fromkeys(candidates) if path.is_file()]
+    if found:
+        return found
+    return [Path(exe) for name in ("msedge", "chrome", "chromium") if (exe := shutil.which(name))]
 
 
 # ---------------------------------------------------------------------------
@@ -1138,6 +1137,8 @@ def _capture_screenshot_via_cdp(
             try:
                 targets: list[dict[str, object]] = []
                 while time.monotonic() < deadline:
+                    if proc.poll() is not None:
+                        return None  # 瀏覽器一開就結束，等下去也不會有回應
                     try:
                         with urlopen(f"http://127.0.0.1:{port}/json/list", timeout=1.0) as resp:
                             loaded = json.loads(resp.read().decode("utf-8", errors="replace"))
@@ -1327,29 +1328,30 @@ def capture_webpage_screenshot_bytes(
     """以本機 Edge / Chrome 無頭模式拍攝乾淨的 1280×720 課程主視覺截圖（自動去除頂部導覽列與彈窗遮罩）。"""
     if not _is_http_url(url):
         return None
-    browser = find_headless_browser()
-    if browser is None:
-        return None
-
-    shot = _capture_screenshot_via_cdp(
-        browser,
-        url,
-        remove_top_header=remove_top_header,
-        timeout=timeout,
-    )
-    if shot is not None:
-        return shot
-    return _capture_screenshot_via_cli(browser, url, timeout=timeout)
+    for browser in find_headless_browsers():
+        shot = _capture_screenshot_via_cdp(
+            browser,
+            url,
+            remove_top_header=remove_top_header,
+            timeout=timeout,
+        ) or _capture_screenshot_via_cli(browser, url, timeout=timeout)
+        if shot is not None:
+            return shot
+    return None
 
 
 def dump_rendered_dom_via_browser(url: str, *, timeout: float = 12.0) -> str:
     """當靜態 HTTP 無法取得標題（SPA 動態網站或 403）時，以無頭瀏覽器取得渲染後 DOM。"""
     if not _is_http_url(url):
         return ""
-    browser = find_headless_browser()
-    if browser is None:
-        return ""
+    for browser in find_headless_browsers():
+        html_text = _dump_dom(browser, url, timeout=timeout)
+        if html_text:
+            return html_text
+    return ""
 
+
+def _dump_dom(browser: Path, url: str, *, timeout: float) -> str:
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         with tempfile.TemporaryDirectory(prefix="courseshelf_dom_") as tmpdir:
