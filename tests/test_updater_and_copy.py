@@ -240,11 +240,11 @@ def test_version_comparison_and_github_release_checker(monkeypatch, tmp_path: Pa
     assert fallback_res.installer_name == "CourseShelf-Setup-1.4.0.exe"
 
 
-def test_auto_update_banner_one_click_upgrade_and_data_preservation(
+def test_update_popup_one_click_upgrade_and_data_preservation(
     qapp: QApplication,
     tmp_path: Path,
 ) -> None:
-    """端對端驗證：背景更新通知、一鍵升級前自動備份、關閉資料庫啟動安裝檔，以及升級後資料與圖片 100% 保留。"""
+    """端對端驗證：啟動時跳出更新視窗、一鍵升級前自動備份、關閉資料庫啟動安裝檔，以及升級後資料與圖片 100% 保留。"""
     app_data_dir = tmp_path / "roaming_courseshelf"
     paths = DataPaths.create(app_data_dir)
     db = CourseDatabase(paths.db_path)
@@ -306,28 +306,29 @@ def test_auto_update_banner_one_click_upgrade_and_data_preservation(
     win.show()
     qapp.processEvents()
 
-    # 1. 背景自動檢查完成後，應顯示非阻斷式更新橫幅
-    win.start_update_check(manual=False)
-    _wait_until(lambda: win.update_banner.isVisible())
-    assert "9.9.0" in win.update_banner.message()
+    # 1. 背景自動檢查完成後直接跳出更新視窗，按「立即更新」就下載並啟動安裝檔
+    shown: list[str] = []
 
-    # 2. 開啟更新對話框並執行「一鍵下載並安裝更新」
-    def _trigger_one_click_install() -> None:
+    def _click_update_when_shown() -> None:
         modal = qapp.activeModalWidget()
-        assert isinstance(modal, UpdateDialog)
+        if not isinstance(modal, UpdateDialog):
+            QTimer.singleShot(20, _click_update_when_shown)
+            return
+        shown.append(modal.lbl_latest.text())
         modal.btn_install_now.click()
 
-    QTimer.singleShot(40, _trigger_one_click_install)
-    upgraded = win.open_update_dialog(fake_update)
-    assert upgraded is True
+    QTimer.singleShot(20, _click_update_when_shown)
+    win.start_update_check(manual=False)
+    _wait_until(lambda: bool(launched_installers))
+    assert len(shown) == 1 and "9.9.0" in shown[0]
     assert launched_installers == [fake_installer_file]
     assert db._closed is True
 
-    # 3. 驗證更新前已在 %APPDATA%\CourseShelf\backups 自動產生完整保險備份 ZIP
+    # 2. 驗證更新前已在 %APPDATA%\CourseShelf\backups 自動產生完整保險備份 ZIP
     auto_backups = list(paths.backups_dir.glob("auto-before-update-*.zip"))
     assert len(auto_backups) == 1
 
-    # 4. 模擬新版安裝完成後重新啟動開啟同一個資料夾：所有課程、圖片、雲端密碼與筆記必須 100% 完整保留！
+    # 3. 模擬新版安裝完成後重新啟動開啟同一個資料夾：所有課程、圖片、雲端密碼與筆記必須 100% 完整保留！
     db_after = CourseDatabase(paths.db_path)
     img_store_after = ImageStore(paths.images_dir)
     courses_after = db_after.list_courses()

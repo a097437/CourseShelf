@@ -360,9 +360,6 @@ class Strings:
     settings_btn_close: str = "完成"
 
     # 版本檢查與一鍵升級
-    update_banner_text: str = "發現新版本 v{latest}（目前 v{current}）— 更新後現有課程與封面資料將完整保留"
-    update_banner_btn_view: str = "檢視更新／一鍵升級..."
-    update_banner_btn_skip: str = "略過此版"
     update_checking_status: str = "正在連線檢查 GitHub 最新版本..."
     update_up_to_date_title: str = "已是最新版本"
     update_up_to_date_msg: str = "您目前使用的已經是最新版本（v{version}）！"
@@ -371,16 +368,16 @@ class Strings:
         "目前無法連線至 GitHub 檢查最新版本：\n{error}\n\n"
         "是否要直接用瀏覽器開啟 GitHub Releases 頁面查看？"
     )
-    update_dialog_title: str = "發現新版本 v{latest}"
-    update_dialog_header: str = "課程收藏簿有新版本可供升級！"
-    update_dialog_versions: str = "目前版本：v{current}   →   最新版本：v{latest}"
-    update_dialog_safety_note: str = (
-        "資料安全保護：升級前系統會先在您的資料夾自動建立完整備份 ZIP（含課程清單與封面圖片），"
-        "安裝新版後所有個人資料皆會原封不動保留。"
-    )
-    update_dialog_notes_label: str = "更新說明："
-    update_dialog_notes_empty: str = "（此版本未附詳細更新說明，可點選下方按鈕前往 GitHub 查看。）"
-    update_btn_install_now: str = "一鍵下載並安裝更新"
+    update_dialog_title: str = "軟體更新"
+    update_dialog_header: str = "發現新版本 v{latest}"
+    update_dialog_current: str = "目前使用的是 v{current}"
+    update_dialog_safety_note: str = "更新前會先自動備份課程與封面，更新後所有資料都會保留。"
+    update_dialog_notes_label: str = "更新內容"
+    update_dialog_notes_empty: str = "這個版本沒有附上更新內容，可以到 GitHub 查看。"
+    update_btn_install_now: str = "立即更新"
+    update_btn_skip: str = "略過此版"
+    update_btn_skip_tip: str = "不再提醒這一版，等到有更新的版本才會再通知"
+    update_skipped_status: str = "已略過 v{latest}。之後想更新，可以從「更多 → 說明」檢查最新版本"
     update_btn_open_release: str = "前往 GitHub 下載頁"
     update_btn_later: str = "稍後再說"
     update_progress_backup: str = "正在建立更新前自動保護備份..."
@@ -790,7 +787,6 @@ class Strings:
     btn_window_restore: str = "還原"
     btn_window_close: str = "關閉"
     btn_dismiss: str = "關閉提示"
-    severity_info: str = "提示"
     severity_warning: str = "警告"
     search_clear: str = "清除搜尋文字"
     field_clear: str = "清除文字"
@@ -1221,21 +1217,21 @@ ENGLISH: dict[str, str] = {
     "settings_auto_check_checkbox": "Check for new versions in the background at startup",
     "settings_btn_check_now": "Check for updates now",
     "settings_btn_close": "Done",
-    "update_banner_text": "Version v{latest} is available (you have v{current}). Your courses and covers are kept when you update",
-    "update_banner_btn_view": "View update / install...",
-    "update_banner_btn_skip": "Skip this version",
     "update_checking_status": "Checking GitHub for the latest version...",
     "update_up_to_date_title": "You're up to date",
     "update_up_to_date_msg": "You already have the latest version (v{version}).",
     "update_check_failed_title": "Couldn't check for updates",
     "update_check_failed_msg": "Couldn't reach GitHub to check for the latest version:\n{error}\n\nOpen the GitHub Releases page in your browser instead?",
-    "update_dialog_title": "Version v{latest} is available",
-    "update_dialog_header": "A new version of CourseShelf is available",
-    "update_dialog_versions": "Current: v{current}   →   Latest: v{latest}",
-    "update_dialog_safety_note": "Your data is safe: before updating, a full backup ZIP (courses and covers) is saved in your data folder, and all your data is kept after installing.",
-    "update_dialog_notes_label": "What's new:",
-    "update_dialog_notes_empty": "(This version has no release notes. Use the button below to see it on GitHub.)",
-    "update_btn_install_now": "Download and install",
+    "update_dialog_title": "Software update",
+    "update_dialog_header": "Version v{latest} is available",
+    "update_dialog_current": "You have v{current}",
+    "update_dialog_safety_note": "Your courses and covers are backed up before updating, and all your data is kept.",
+    "update_dialog_notes_label": "What's new",
+    "update_dialog_notes_empty": "This version has no release notes. You can see it on GitHub.",
+    "update_btn_install_now": "Update now",
+    "update_btn_skip": "Skip this version",
+    "update_btn_skip_tip": "Don't remind me about this version; notify me when a newer one is out",
+    "update_skipped_status": "Skipped v{latest}. To update later, check for updates from More → Help",
     "update_btn_open_release": "Open GitHub download page",
     "update_btn_later": "Later",
     "update_progress_backup": "Saving a safety backup before updating...",
@@ -1627,7 +1623,6 @@ ENGLISH: dict[str, str] = {
     "btn_window_restore": "Restore",
     "btn_window_close": "Close",
     "btn_dismiss": "Dismiss",
-    "severity_info": "Information",
     "severity_warning": "Warning",
     "search_clear": "Clear search",
     "field_clear": "Clear text",

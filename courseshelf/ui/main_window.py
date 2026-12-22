@@ -336,6 +336,7 @@ class MainWindow(Window):
     """
 
     SEARCH_DEBOUNCE_MS = 180
+    UPDATE_PROMPT_RETRY_MS = 1000
     DEFAULT_DRAWER_WIDTH = 344
     MIN_DRAWER_WIDTH = 300
     DEFAULT_SIDEBAR_WIDTH = 240
@@ -379,7 +380,7 @@ class MainWindow(Window):
         self._upload_log_dialog: UploadLogDialog | None = None
         self._batch_check_dialog: BatchCheckDialog | None = None
         self._health_dialog: HealthDialog | None = None
-        self._latest_update_result: UpdateCheckResult | None = None
+        self._pending_update: UpdateCheckResult | None = None  # 啟動時查到、還沒跳出視窗的新版本
         self._expiring_dismissed = False
         self._settings: AppSettings = self.settings_store.load()
 
@@ -740,9 +741,8 @@ class MainWindow(Window):
         self.btn_clear_checked = self.batch_bar.btn_clear
         top.addWidget(self.batch_bar)
 
-        severity = fluent.InfoBar.InfoBarSeverity
         # 來源連結快過期的提醒；關掉後這次執行不再出現
-        self.expiring_bar = InfoStrip(shelf, severity.Warning, S.btn_dismiss)
+        self.expiring_bar = InfoStrip(shelf, S.btn_dismiss)
         self.expiring_bar.setMessage(S.info_expiring_message)
         self.btn_view_expiring = button(
             S.info_expiring_view, self.expiring_bar, small=True,
@@ -751,24 +751,6 @@ class MainWindow(Window):
         self.expiring_bar.setActionWidget(self.btn_view_expiring)
         self.expiring_bar.closed.connect(self._on_expiring_bar_closed)
         top.addWidget(self.expiring_bar)
-
-        # 新版本通知（背景檢查到新版且未略過時顯示）
-        self.update_banner = InfoStrip(shelf, severity.Informational, S.btn_dismiss)
-        actions = QWidget(self.update_banner)
-        row = QHBoxLayout(actions)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
-        self.btn_banner_view_update = button(
-            S.update_banner_btn_view, actions, small=True, on_click=self._on_banner_view_update_clicked
-        )
-        self.btn_banner_skip_update = button(
-            S.update_banner_btn_skip, actions, small=True, style=ButtonStyle.Subtle,
-            on_click=self._on_banner_skip_update_clicked,
-        )
-        row.addWidget(self.btn_banner_view_update)
-        row.addWidget(self.btn_banner_skip_update)
-        self.update_banner.setActionWidget(actions)
-        top.addWidget(self.update_banner)
         outer.addLayout(top)
 
         # 首次空狀態 ／ 篩選無結果 ／ 課程卡片與清單
@@ -2355,35 +2337,27 @@ class MainWindow(Window):
             return
 
         if result.has_update:
-            self._latest_update_result = result
-            self.update_banner.setMessage(
-                S.update_banner_text.format(
-                    latest=result.latest_version,
-                    current=result.current_version,
-                )
-            )
             if manual:
-                self.update_banner.set_open(True)
                 self.open_update_dialog(result)
             elif result.latest_version != self._settings.skipped_update_version:
-                self.update_banner.set_open(True)
-        else:
-            self.update_banner.set_open(False)
-            if manual:
-                inform(self, S.update_up_to_date_title, S.update_up_to_date_msg.format(version=__version__))
+                self._pending_update = result
+                self._show_pending_update()
+        elif manual:
+            inform(self, S.update_up_to_date_title, S.update_up_to_date_msg.format(version=__version__))
 
-    def _on_banner_view_update_clicked(self) -> None:
-        if self._latest_update_result is not None:
-            self.open_update_dialog(self._latest_update_result)
-
-    def _on_banner_skip_update_clicked(self) -> None:
-        if self._latest_update_result is not None:
-            self._settings.skipped_update_version = self._latest_update_result.latest_version
-            self._save_current_state()
-        self.update_banner.set_open(False)
+    def _show_pending_update(self) -> None:
+        """跳出新版本視窗；正在填表單、開著選單或視窗縮到工作列時先等著，不打斷使用者。"""
+        if self._pending_update is None:
+            return
+        busy = QApplication.activeModalWidget() or QApplication.activePopupWidget()
+        if busy or not self.isVisible() or self.isMinimized():
+            QTimer.singleShot(self.UPDATE_PROMPT_RETRY_MS, self, self._show_pending_update)
+            return
+        self.open_update_dialog(self._pending_update)
 
     def open_update_dialog(self, result: UpdateCheckResult) -> bool:
-        """開啟版本更新對話框；若使用者完成一鍵下載安裝，則自動備份、關閉資料庫並啟動安裝檔。"""
+        """開啟新版本視窗；若使用者完成下載，則自動備份、關閉資料庫並啟動安裝檔。"""
+        self._pending_update = None
         dlg = UpdateDialog(
             result,
             pre_update_backup_fn=lambda: create_auto_safety_backup(
@@ -2399,6 +2373,10 @@ class MainWindow(Window):
         if dlg.exec() == UpdateDialog.DialogCode.Accepted and dlg.downloaded_installer_path is not None:
             self._apply_downloaded_installer_and_quit(dlg.downloaded_installer_path)
             return True
+        if dlg.skipped:
+            self._settings.skipped_update_version = result.latest_version
+            self._save_current_state()
+            self.statusBar().showMessage(S.update_skipped_status.format(latest=result.latest_version), 8000)
         return False
 
     def _apply_downloaded_installer_and_quit(self, installer_path: Path) -> None:
