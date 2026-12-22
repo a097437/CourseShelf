@@ -5,17 +5,20 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 
 import fluentqt as fluent
-from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen, QStandardItem, QStandardItemModel
+from PySide6.QtCore import QRectF, QSize, Qt, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QPainter, QPen, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
+    QAbstractScrollArea,
+    QAbstractSlider,
     QCompleter,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QMenu,
     QPlainTextEdit,
+    QScrollBar,
     QSizePolicy,
     QWidget,
 )
@@ -237,6 +240,44 @@ class MonoText(QPlainTextEdit):
             self.setMaximumBlockCount(max_lines)
 
 
+class MarkdownText(fluent.MarkdownView):
+    """排版好的 Markdown，內容太長會捲動。只有 https 連結點了會用瀏覽器打開，圖片不會下載。"""
+
+    _SCROLL_KEYS = {
+        Qt.Key.Key_Up: QAbstractSlider.SliderAction.SliderSingleStepSub,
+        Qt.Key.Key_Down: QAbstractSlider.SliderAction.SliderSingleStepAdd,
+        Qt.Key.Key_PageUp: QAbstractSlider.SliderAction.SliderPageStepSub,
+        Qt.Key.Key_PageDown: QAbstractSlider.SliderAction.SliderPageStepAdd,
+        Qt.Key.Key_Home: QAbstractSlider.SliderAction.SliderToMinimum,
+        Qt.Key.Key_End: QAbstractSlider.SliderAction.SliderToMaximum,
+    }
+
+    def __init__(self, parent: QWidget, text: str, name: str) -> None:
+        super().__init__(parent)
+        self.setMarkdown(text)
+        self.setAccessibleName(name)
+        self.setAccessibleDescription(self.plainText())
+        # FluentQt 的 MarkdownView 不接收鍵盤焦點，只能用滑鼠捲動
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.linkActivated.connect(self._open_link)
+
+    @staticmethod
+    def _open_link(url: QUrl) -> None:
+        if url.scheme() == "https":
+            QDesktopServices.openUrl(url)
+
+    def scroll_bar(self) -> QScrollBar:
+        return self.findChild(QAbstractScrollArea).verticalScrollBar()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        action = self._SCROLL_KEYS.get(event.key())
+        if action is None:
+            super().keyPressEvent(event)
+            return
+        self.scroll_bar().triggerAction(action)
+        event.accept()
+
+
 class ProgressLine(fluent.ProgressBar):
     """寬度跟著版面走的進度條（FluentQt 預設固定寬度）。"""
 
@@ -396,15 +437,14 @@ def paint_chip(
 
 
 class InfoStrip(fluent.InfoBar):
-    """寬度跟著版面走的提示列（FluentQt 預設固定 600 像素）。"""
+    """寬度跟著版面走的黃色提示列（FluentQt 預設固定 600 像素）。"""
 
-    def __init__(self, parent: QWidget, severity: fluent.InfoBar.InfoBarSeverity, close_name: str) -> None:
+    def __init__(self, parent: QWidget, close_name: str) -> None:
         super().__init__(parent)
-        self.setSeverity(severity)
+        self.setSeverity(fluent.InfoBar.InfoBarSeverity.Warning)
         self.setCloseButtonAccessibleName(close_name)
         # FluentQt 會用英文朗讀嚴重程度
-        warning = severity == fluent.InfoBar.InfoBarSeverity.Warning
-        self.setAccessibleDescription(S.severity_warning if warning else S.severity_info)
+        self.setAccessibleDescription(S.severity_warning)
         policy = self.sizePolicy()
         policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
         self.setSizePolicy(policy)

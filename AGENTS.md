@@ -65,6 +65,7 @@
 - **不使用 `QMessageBox`、`QInputDialog`**：一律用 `ui/messages.py`，按鈕寫具體動作（「刪除」「取消」），不寫「是／否」。會損失資料的動作不可設 `safe=True`，焦點才會停在取消。
 - **`ContentDialog` 不可直接給上層視窗**：給了就會畫在那個視窗裡面，小視窗會切到內容，外層關掉或沒顯示時 `exec()` 不會結束。`MessageDialog` 固定用獨立視窗，再設定擁有者並置中。
 - **等寬與大量文字用 `MonoText`**（`QPlainTextEdit`）：指令、日誌、目錄樹、查重清單。FluentQt 的 `TextEdit` 載入兩萬行要一秒以上，這是刻意的例外。
+- **Markdown 用 `MarkdownText`**（FluentQt 的 `MarkdownView`）：更新視窗的更新內容。巢狀清單會攤平成同一層；`findChild(fluent.ScrollView)` 找不到它裡面的捲動區，要用 `QAbstractScrollArea`。
 - **勾選清單用 `Grid`**（`DataGrid`）：FluentQt 的 `ListView` 不會畫勾選框。`TreeView` 自帶的表頭套不到樣式表，要換成一般 `QHeaderView`。
 - **`SettingCard` 的說明會換行**：高度預設固定成單行，要把卡片與群組的尺寸政策改成依寬度決定高度（見 `SettingsDialog`）。
 - **不要對 FluentQt 內部子元件呼叫 `metaObject()`**：會隨機當掉，只用 `findChildren`。
@@ -96,7 +97,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 381 個測試，必須全部通過才能提交。
+- 目前共 389 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -106,6 +107,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 - 本機打包：`.\.venv\Scripts\python.exe -m PyInstaller CourseShelf.spec --noconfirm --clean`（輸出在 `dist/`，已被 `.gitignore` 排除）。
 - 正式發布：推送 `v*` 標籤（例如 `v1.4.1`）會觸發 `.github/workflows/release.yml`：跑測試 → 打包 → Inno Setup 安裝檔 → 建立 GitHub Release。**已安裝的使用者會收到更新通知，推送標籤前一定要先問使用者。**
 - 發布前：更新版本號（三處）與 `CHANGELOG.md`。
+- GitHub 發布說明由 `scripts/release_notes.py` 從 `CHANGELOG.md` 取出該版內容，程式的更新視窗會直接顯示，所以要寫成使用者看得懂的文字。該版沒有內容時，發布流程會停止。
 
 ## Git 慣例
 
@@ -117,6 +119,17 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-22 · Claude Code → Codex（v1.7.1：更新提示改成跳出視窗）
+
+- **已完成**：
+  - 移除主視窗上方的新版本橫條。啟動時查到新版本，就直接跳出 `UpdateDialog`，內有版本號、排版好的更新內容、「立即更新」「稍後再說」「略過此版」。
+  - 使用者正在用其他視窗、開著選單或把主視窗縮到工作列時，每秒再看一次，等結束才跳（`MainWindow._show_pending_update`）。
+  - 視窗會自己跳出來，所以**沒有預設按鈕**，焦點在更新內容上，正在打字時按到 Enter 不會開始更新。不要加回 `default=True`。
+  - 發布流程改用 `CHANGELOG.md` 當發布說明，取代 GitHub 自動產生的英文清單。
+- **發布**：使用者已同意推送、合併並發布，結果以 [v1.7.1 發布頁](https://github.com/a097437/CourseShelf/releases/tag/v1.7.1) 為準。
+- **尚未驗證**：真的跳出視窗要等 v1.7.1 之後再有新版本；目前只用替代的更新資料測過。
+- **下一步**：沒有進行中的工作。橫條寫在已安裝的舊版裡，使用者要先更新到含這項修改的版本，再下一次有新版時才會看到新視窗。
 
 ### 2026-12-22 · Claude Code → Codex（v1.7.0：資料庫健檢與大綱快照）
 

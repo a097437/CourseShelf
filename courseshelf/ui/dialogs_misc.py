@@ -20,6 +20,7 @@ from courseshelf.models import ColorFamily, ThemeMode, UpdateCheckResult, Window
 from courseshelf.ui.fluent import (
     ButtonStyle,
     ClearScroll,
+    MarkdownText,
     Notice,
     ProgressLine,
     Role,
@@ -27,7 +28,6 @@ from courseshelf.ui.fluent import (
     combo,
     label,
     line_edit,
-    text_box,
 )
 from courseshelf.ui.form_widgets import hbox
 from courseshelf.ui.icons import make_icon
@@ -512,7 +512,7 @@ class _UpdateDownloadThread(QThread):
 
 
 class UpdateDialog(WorkDialog):
-    """顯示最新版本資訊、更新日誌、資料安全保護說明與一鍵下載安裝流程。"""
+    """發現新版本時跳出：版本號、更新內容，以及立即更新、稍後再說、略過此版。"""
 
     def __init__(
         self,
@@ -522,29 +522,37 @@ class UpdateDialog(WorkDialog):
         download_fn: Callable[..., Path] = download_update_installer,
         parent=None,
     ) -> None:
-        super().__init__(S.update_dialog_title.format(latest=update_info.latest_version), parent)
+        super().__init__(S.update_dialog_title, parent)
         self.update_info = update_info
         self._pre_update_backup_fn = pre_update_backup_fn
         self._download_fn = download_fn
         self._download_thread: _UpdateDownloadThread | None = None
         self.downloaded_installer_path: Path | None = None
         self.created_backup_path: Path | None = None
+        self.skipped = False
 
         self.setMinimumSize(560, 420)
         self.fit_to_screen(QSize(620, 560))
 
-        self.body.addWidget(label(S.update_dialog_header, self, Role.BodyLargeStrong, wrap=True))
-        versions = S.update_dialog_versions.format(
-            current=update_info.current_version, latest=update_info.latest_version
+        titles = QVBoxLayout()
+        titles.setSpacing(2)
+        self.lbl_latest = label(
+            S.update_dialog_header.format(latest=update_info.latest_version), self, Role.Subtitle, wrap=True
         )
-        self.body.addWidget(label(versions, self, secondary=True))
-        self.body.addWidget(Notice(self, Tone.ACCENT, S.update_dialog_safety_note))
+        titles.addWidget(self.lbl_latest)
+        titles.addWidget(label(S.update_dialog_current.format(current=update_info.current_version), self, secondary=True))
+        self.body.addLayout(titles)
 
-        self.body.addWidget(label(S.update_dialog_notes_label, self, Role.BodyStrong))
-        self.notes_view = text_box(self, read_only=True)
-        self.notes_view.setPlainText(update_info.release_notes.strip() or S.update_dialog_notes_empty)
-        self.notes_view.setAccessibleName(S.update_dialog_notes_label.rstrip("：: "))
+        self.btn_open_release = button(
+            S.update_btn_open_release, self, icon="open", style=ButtonStyle.Subtle, small=True,
+            on_click=self._open_release_page,
+        )
+        notes_label = label(S.update_dialog_notes_label, self, Role.BodyStrong)
+        self.body.addLayout(hbox((notes_label, 1), self.btn_open_release))
+        notes = update_info.release_notes.strip() or S.update_dialog_notes_empty
+        self.notes_view = MarkdownText(self, notes, S.update_dialog_notes_label)
         self.body.addWidget(self.notes_view, 1)
+        self.body.addWidget(Notice(self, Tone.ACCENT, S.update_dialog_safety_note))
 
         # 下載進度區（點擊一鍵更新後顯示）
         self.progress_label = label("", self, Role.Caption, secondary=True, wrap=True)
@@ -554,26 +562,31 @@ class UpdateDialog(WorkDialog):
         self.progress_bar.hide()
         self.body.addWidget(self.progress_bar)
 
-        self.btn_open_release = button(S.update_btn_open_release, self, icon="open", on_click=self._open_release_page)
-        self.add_side_action(self.btn_open_release)
+        self.btn_skip = button(S.update_btn_skip, self, tip=S.update_btn_skip_tip, on_click=self._on_skip)
+        self.add_side_action(self.btn_skip)
         self.btn_later = button(S.update_btn_later, self, on_click=self.reject)
         self.btn_install_now = button(
             S.update_btn_install_now, self, style=ButtonStyle.Accent, on_click=self.start_download_and_install
         )
         self.btn_install_now.setEnabled(bool(update_info.installer_url.strip()))
         self.add_action(self.btn_later)
-        self.add_action(self.btn_install_now, default=True)
+        # 不設成預設按鈕：視窗會自己跳出來，使用者可能正在打字，按到 Enter 不該就開始更新
+        self.add_action(self.btn_install_now)
+        self.notes_view.setFocus()
+
+    def _on_skip(self) -> None:
+        self.skipped = True
+        self.reject()
 
     def _open_release_page(self) -> None:
         url = self.update_info.release_url.strip() or GITHUB_RELEASES_PAGE_URL
         QDesktopServices.openUrl(QUrl(url))
 
     def start_download_and_install(self) -> None:
-        if self._download_thread is not None and self._download_thread.isRunning():
+        if self._is_downloading():
             return
 
-        self.btn_install_now.setEnabled(False)
-        self.btn_later.setEnabled(False)
+        self._set_choices_enabled(False)
         self.progress_label.setVisible(True)
         self.progress_bar.setVisible(True)
         self.progress_bar.setIsIndeterminate(True)
@@ -599,6 +612,14 @@ class UpdateDialog(WorkDialog):
         thread.download_finished.connect(self._on_download_finished)
         self._download_thread = thread
         thread.start()
+
+    def _is_downloading(self) -> bool:
+        return self._download_thread is not None and self._download_thread.isRunning()
+
+    def _set_choices_enabled(self, enabled: bool) -> None:
+        self.btn_install_now.setEnabled(enabled and bool(self.update_info.installer_url.strip()))
+        self.btn_later.setEnabled(enabled)
+        self.btn_skip.setEnabled(enabled)
 
     def _on_download_progress(self, downloaded_bytes: int, total_bytes: int) -> None:
         dl_mb = downloaded_bytes / (1024 * 1024)
@@ -629,8 +650,7 @@ class UpdateDialog(WorkDialog):
             self.accept()
             return
 
-        self.btn_install_now.setEnabled(bool(self.update_info.installer_url.strip()))
-        self.btn_later.setEnabled(True)
+        self._set_choices_enabled(True)
         self.progress_bar.setVisible(False)
         self.progress_label.setVisible(False)
 
@@ -638,8 +658,13 @@ class UpdateDialog(WorkDialog):
         if confirm(self, S.update_download_failed_title, text, S.update_btn_open_release, safe=True):
             self._open_release_page()
 
+    def reject(self) -> None:
+        # 按 Esc 不會經過 closeEvent，下載到一半也不能關
+        if not self._is_downloading():
+            super().reject()
+
     def closeEvent(self, event: QCloseEvent) -> None:
-        if self._download_thread is not None and self._download_thread.isRunning():
+        if self._is_downloading():
             event.ignore()
             return
         super().closeEvent(event)
