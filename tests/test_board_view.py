@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtTest import QTest
 
@@ -13,8 +13,9 @@ from courseshelf.models import CourseInput, DownloadStatus as D, Ownership, View
 from courseshelf.settings_store import SettingsStore
 from courseshelf.ui import library_actions
 from courseshelf.ui.board_view import LANES, lane_names, status_for_lane
-from courseshelf.ui.course_delegate import ACTION_NEXT_STEP
+from courseshelf.ui.course_delegate import ACTION_NEXT_STEP, wrap_two_lines
 from courseshelf.ui.course_drag import course_mime
+from courseshelf.ui.fluent import menu
 from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.theme import ThemeManager
 
@@ -167,6 +168,82 @@ def test_arrow_keys_cross_lanes(win) -> None:
     assert win.get_selected_course().title == "課2"
 
 
+@pytest.mark.parametrize("title, room, first", [
+    ("光影與色彩敘事：數位插畫", "光影與色彩敘事", "光影與色彩敘"),  # 冒號不放在行首
+    ("電影感調色：DaVinci 實務", "電影感調色：Da", "電影感調色："),  # 單字不拆開
+    ("Learning Blender basics", "Learning Blen", "Learning"),
+    ("Supercalifragilistic", "Supercal", "Supercal"),
+])
+def test_titles_break_at_sensible_places(title, room, first) -> None:
+    class Metrics:  # 離屏模式沒有中文字型，改用固定字寬
+        def horizontalAdvance(self, text: str) -> int:  # noqa: N802
+            return 10 * len(text)
+
+        def elidedText(self, text: str, *_args) -> str:  # noqa: N802
+            return text
+
+    line, rest = wrap_two_lines(title, Metrics(), 10 * len(room))
+    assert line == first and rest
+
+
+def test_keyboard_moves_the_course(win) -> None:
+    win.show_course_in_drawer(_id(win, "課2"))
+    win.board.focus_list()
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    QTest.keyClick(win.board.lanes[1].list, Qt.Key.Key_Right, ctrl)
+    assert _status(win, "課2") == D.PENDING_UPLOAD.value and win.board.lanes[2].list.hasFocus()
+    for lane in (2, 1, 0):  # 到最左邊就停住
+        QTest.keyClick(win.board.lanes[lane].list, Qt.Key.Key_Left, ctrl)
+    assert _status(win, "課2") == D.NOT_DOWNLOADED.value
+
+
+def test_check_a_whole_lane(qapp, win) -> None:
+    win.course_model.set_checked(_id(win, "課4"), True)
+    context = menu(win)
+    win._add_lane_actions(context, 0)
+    check, uncheck = context.actions()
+    assert check.isEnabled() and not uncheck.isEnabled()
+    check.trigger()
+    assert win.course_model.checked_ids == {_id(win, t) for t in ("課0", "課1", "課4")}
+    context = menu(win)
+    win._add_lane_actions(context, 0)
+    check, uncheck = context.actions()
+    assert not check.isEnabled()
+    uncheck.trigger()
+    assert win.course_model.checked_ids == {_id(win, "課4")}
+
+
+@pytest.mark.parametrize("width", [1100, 1300, 1440, 1700])
+def test_all_lanes_fit_and_panel_docks_only_when_there_is_room(qapp, win, width) -> None:
+    win.resize(width, 800)
+    for _ in range(20):
+        qapp.processEvents()
+    assert win.board.scroll.horizontalScrollBar().maximum() == 0
+    assert win._docked is (width >= win.BOARD_DOCK_MIN_WIDTH)
+    win.set_view_mode(ViewMode.GRID)
+    assert win._docked
+
+
+def test_cards_grow_only_when_there_is_something_to_say(qapp, win) -> None:
+    def height(lane: int) -> int:
+        view = win.board.lanes[lane].list
+        view.executeDelayedItemsLayout()
+        return view.visualRect(view.model().index(0, 0)).height()
+
+    plain = height(2)
+    win.board.set_uploads({_id(win, "課3"): 40})
+    assert height(2) > plain
+    win.board.set_uploads({})
+    assert height(2) == plain
+    course = win.db.get_course(_id(win, "課3"))
+    for wide in (126, 150, 240):  # 按鈕不會超出卡片
+        rect = QRect(0, 0, wide, 120)
+        rects = win.board_delegate.hover_action_rects(rect, course)
+        assert rects and all(rect.contains(r) for _a, r in rects) and rects[0][0] == ACTION_NEXT_STEP
+        box = win.board_delegate.checkbox_hit_rect(rect)
+        assert not any(box.intersects(r.adjusted(-2, -2, 2, 2)) for _a, r in rects)
+
+
 def test_next_step_button_and_real_drag(qapp, win, monkeypatch) -> None:
     view = win.board.lanes[1].list
     rect = view.visualRect(view.model().index(0, 0))
@@ -190,9 +267,9 @@ def test_next_step_button_and_real_drag(qapp, win, monkeypatch) -> None:
 def test_trash_uses_cards_and_mode_is_saved(win, temp_paths) -> None:
     win.move_to_trash([_id(win, "課0")])
     win.sidebar.set_quick_view(QUICK_VIEW_TRASH)
-    assert win.content_stack.currentWidget() is win.course_view and win.card_slider.isEnabled()
+    assert win.content_stack.currentWidget() is win.course_view and win.card_slider.isVisible()
     win.sidebar.set_quick_view(QUICK_VIEW_ALL)
-    assert win.content_stack.currentWidget() is win.board and not win.card_slider.isEnabled()
+    assert win.content_stack.currentWidget() is win.board and win.card_slider.isHidden()
     win.close()
     assert SettingsStore(temp_paths.settings_path).load().get_view_mode() == ViewMode.BOARD
 

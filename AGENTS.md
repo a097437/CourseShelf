@@ -32,6 +32,7 @@
 | `courseshelf/library_stats.py`、`ui/stats_dialog.py` | 資料庫統計：前者只計算數字，後者是視窗與橫條圖 `BarChart` |
 | `courseshelf/ui/library_actions.py` | `MainWindow` 的一部分（mixin）：排序、資料夾、評分、回收桶、統計與重新載入 |
 | `courseshelf/ui/filter_picker.py`、`ui/star_rating.py`、`ui/course_drag.py`、`ui/background.py` | 可複選的篩選與自訂顏色、評分星星、拖曳課程、背景工作的共用基底 |
+| `courseshelf/ui/course_list.py`、`ui/board_view.py`、`ui/board_actions.py` | 卡片、清單與看板共用的清單元件；流程看板的五欄；`MainWindow` 的一部分（mixin）：看板的切換、選取同步、移動與復原 |
 | `courseshelf/ui/editable_title.py`、`ui/stats_summary.py` | 點一下就能改名稱的標題、側欄的統計摘要 |
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
 | `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
@@ -95,6 +96,7 @@
 - **窄視窗的詳細面板**：小於 1100 像素時移進 `DrawerView`。它的 `isOpen()` 要等動畫結束才會變，判斷開關要用 `is_drawer_visible()`。
 - **PySide6 綁定的缺口**：`ListView`、`DataGrid` 的 `setSelectionMode` 會出現 `NameError`，要寫成 `QAbstractItemView.setSelectionMode(清單, 模式)`；`FluentMenu.addMenu("文字")` 會得到一般 `QMenu`，子選單一律用 `fluent.submenu()`。
 - **課程清單上方固定兩排**：`CommandRow` 是標題與指令，`ViewRow` 是篩選與檢視方式。新增篩選用 `FilterCombo`（可複選的用 `MultiFilter`）並加進 `filter_menu`，沒有選條件時不顯示，不要再把每個篩選都攤在畫面上。`FilterCombo` 是下拉按鈕，方法名稱沿用 `QComboBox`。
+- **流程看板不另外保存資料**：分欄只看 `download_status`，目前選取的課程以 `course_view`（隱藏時也一樣）為準，看板只是跟著標示。新增會影響卡片外觀的狀態時，`course_delegate` 與 `board_delegate` 都要更新。
 - **不使用 FluentQt 的 `CommandBar`**：它會留下重複的隱藏按鈕與英文名稱，改用自製的 `CommandRow`。
 - **FluentQt 自帶英文文字**（視窗按鈕、清除搜尋、關閉提示等）：新增元件時要把提示與朗讀名稱換成 `S` 裡的文字，測試會檢查。
 - **快速檢視的名稱用 `sidebar.quick_name()` 取得**：使用者可以自己改名（存在 `settings.json` 的 `view_names`），不要直接讀 `S.nav_*` 當標題。
@@ -137,7 +139,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 581 個測試，必須全部通過才能提交。
+- 目前共 607 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -165,9 +167,10 @@ $env:QT_QPA_PLATFORM = "offscreen"
 
 - **已完成**：左側新增「Google 雲端硬碟」，在瀏覽器登入後列出雲端資料夾，把課程拖過去就在背景上傳。也能從右鍵、批次列、「更多 → 工具」與詳細面板上傳；設定的「雲端上傳」頁可以登入與登出。資料庫結構與備份格式沒有更動。
 - **使用者的決定**：看不懂 rclone，選擇在程式裡線上登入。rclone 保留為進階選項。百度網盤這次不做：官方介面只能傳到固定的資料夾，還要實名審核。
-- **目前狀態**：分支 `feat/google-drive`，版本仍為 v1.9.5，尚未推送。581 個測試通過，打包後的程式能啟動並顯示登入按鈕。使用者已在 Google Cloud 建立專案與登入代碼，並用真實帳號登入、拖曳上傳成功（含 40 MB 的檔案）。
+- **目前狀態**：分支 `feat/google-drive`，版本仍為 v1.9.5，尚未推送。607 個測試通過，打包後的程式能啟動並顯示登入按鈕。使用者已在 Google Cloud 建立專案與登入代碼，並用真實帳號登入、拖曳上傳成功（含 40 MB 的檔案）。
 - **拖曳修正**：使用者實測時發現卡片拖不動，從 v1.9.0 就有，已發布的版本也受影響；已在這個分支修好。
 - **編輯課程視窗**：應使用者要求改成分類顯示，並依 `ui-ux-pro-max` 的表單檢查項目，把必填提醒放到欄位旁、關閉前先問要不要放棄修改。
+- **流程看板**：應使用者要求，把方案 B 做成第三種檢視（`ViewMode.BOARD`，`ui/board_view.py` 與 `ui/board_actions.py`）。沒有做概念稿裡的彩色比例條與傳輸佇列：比例改放在各欄標題下，傳輸進度沿用原本的進度列。
 - **複製封面圖片**：應使用者要求加入，課程右鍵、詳細面板、編輯視窗與 Ctrl+Shift+C 都走 `image_drop.copy_image_to_clipboard`。讀不出圖片時不可動到剪貼簿。
 - **沒有本機資料夾的課程**：應使用者要求，上傳時會請使用者當場選，記到課程裡再接著上傳（`CloudActions._pick_folders`）。外接硬碟沒接上的課程只提醒接上，不可改選，以免蓋掉原本的位置。
 - **尚未驗證**：挑選現有的雲端資料夾，以及上傳中斷後接著傳，目前只用本機的模擬伺服器測過。

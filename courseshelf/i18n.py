@@ -887,7 +887,7 @@ class Strings:
     board_hint_extract: str = "下一步：解壓與整理"
     board_hint_upload: str = "下一步：上傳到雲端"
     board_hint_cloud: str = "下一步：備份到硬碟"
-    board_hint_archive: str = "硬碟 {drive} 門 · 雙備份 {dual} 門"
+    board_hint_archive: str = "硬碟 {drive} · 雙備份 {dual}"
     board_lane_tip: str = "{name}：{count} 門，占 {percent}%"
     board_empty: str = "把課程拖到這裡"
     board_wishlist: str = "願望清單 {count} 門"
@@ -896,6 +896,8 @@ class Strings:
     board_moved_many: str = "已把 {count} 門課移到「{lane}」"
     board_undo: str = "復原移動"
     board_undone: str = "已復原到原本的狀態"
+    board_check_lane: str = "勾選這一欄的 {count} 門課"
+    board_uncheck_lane: str = "取消勾選這一欄"
     step_accessible: str = "保存流程：已完成 {done}／{total} 步，目前「{name}」"
     drawer_section_steps: str = "保存流程"
     drawer_step_of: str = "第 {step} 步 · 共 {total} 步"
@@ -1970,6 +1972,8 @@ ENGLISH: dict[str, str] = {
     "board_moved_many": "Moved {count} courses to \"{lane}\"",
     "board_undo": "Undo move",
     "board_undone": "Moved back",
+    "board_check_lane": "Check all {count} in this column",
+    "board_uncheck_lane": "Uncheck this column",
     "step_accessible": "Backup steps: {done} of {total} done, now {name}",
     "drawer_section_steps": "Backup steps",
     "drawer_step_of": "Step {step} of {total}",
@@ -3028,7 +3032,7 @@ SIMPLIFIED: dict[str, str] = {
     "board_hint_extract": "下一步：解压与整理",
     "board_hint_upload": "下一步：上传到云盘",
     "board_hint_cloud": "下一步：备份到硬盘",
-    "board_hint_archive": "硬盘 {drive} 门 · 双备份 {dual} 门",
+    "board_hint_archive": "硬盘 {drive} · 双备份 {dual}",
     "board_lane_tip": "{name}：{count} 门，占 {percent}%",
     "board_empty": "把课程拖到这里",
     "board_wishlist": "心愿单 {count} 门",
@@ -3037,6 +3041,8 @@ SIMPLIFIED: dict[str, str] = {
     "board_moved_many": "已把 {count} 门课移到“{lane}”",
     "board_undo": "撤销移动",
     "board_undone": "已恢复到原来的状态",
+    "board_check_lane": "勾选这一栏的 {count} 门课",
+    "board_uncheck_lane": "取消勾选这一栏",
     "step_accessible": "保存流程：已完成 {done}／{total} 步，当前“{name}”",
     "drawer_section_steps": "保存流程",
     "drawer_step_of": "第 {step} 步 · 共 {total} 步",

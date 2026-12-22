@@ -82,6 +82,9 @@ _K_ATTR = "attr"
 _K_TAG = "tag"
 
 
+_NOT_AT_LINE_START = frozenset("：，。、；！？）」』】》〉…:,.;!?)")
+
+
 def wrap_two_lines(text: str, fm: QFontMetrics, max_width: int) -> tuple[str, str]:
     """將多行文字壓成最多兩行顯示，超出第二行寬度時自動加上省略號。"""
     if max_width <= 10 or not text.strip():
@@ -109,12 +112,17 @@ def wrap_two_lines(text: str, fm: QFontMetrics, max_width: int) -> tuple[str, st
         else:
             hi = mid - 1
 
-    # 英文標題優先在單字間折行，連續中文與過長的單字仍可在字元間折行。
+    # 標點不放在行首，前一個字一起移到下一行
+    if split_idx > 1 and full_joined[split_idx : split_idx + 1] in _NOT_AT_LINE_START:
+        split_idx -= 1
+    # 英文單字不拆開，連續中文與過長的單字仍可在字元間折行
     boundary = full_joined[split_idx - 1:split_idx + 1]
     if boundary.isascii() and boundary.isalnum():
-        space = full_joined.rfind(" ", 0, split_idx)
-        if space > 0:
-            split_idx = space
+        start = split_idx
+        while start > 0 and full_joined[start - 1].isascii() and full_joined[start - 1].isalnum():
+            start -= 1
+        if start > 0:
+            split_idx = start
     line1 = full_joined[:split_idx].rstrip()
     rest = full_joined[split_idx:].lstrip()
     line2 = fm.elidedText(rest, Qt.TextElideMode.ElideRight, max_width) if rest else ""
@@ -265,6 +273,7 @@ class CourseItemDelegate(QStyledItemDelegate):
     CHECKBOX_SIZE = 22
     ACTION_SIZE = 24
     ACTION_GAP = 2
+    ACTIONS_ON_COVER = True
 
     def __init__(
         self,
@@ -292,6 +301,9 @@ class CourseItemDelegate(QStyledItemDelegate):
     def set_uploads(self, uploads: dict[int, int]) -> None:
         """正在上傳的課程與百分比。"""
         self._uploads = dict(uploads)
+
+    def uploading_ids(self) -> set[int]:
+        return set(self._uploads)
 
     def set_dragged(self, ids: list[int]) -> None:
         """正在拖曳的課程會畫淡一點。"""
@@ -518,7 +530,7 @@ class CourseItemDelegate(QStyledItemDelegate):
 
     def _paint_hover_actions(self, painter: QPainter, outer_rect: QRect, course: Course) -> None:
         c = self._colors
-        on_image = self._view_mode == ViewMode.GRID
+        on_image = self.ACTIONS_ON_COVER and self._view_mode == ViewMode.GRID
         painter.save()
         for action, rect in self.hover_action_rects(outer_rect, course):
             hot = self._hover_pos is not None and rect.adjusted(-2, -2, 2, 2).contains(self._hover_pos)

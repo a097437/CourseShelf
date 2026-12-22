@@ -83,7 +83,7 @@ from courseshelf.settings_store import AppSettings, SettingsStore
 from courseshelf.ui.batch_bar import BatchBar
 from courseshelf.ui.command_bar import CommandRow, FilterCombo, FlowBar, StatusStrip, ViewRow
 from courseshelf.ui.cloud_actions import CloudActions
-from courseshelf.ui.board_view import BoardDelegate, BoardView
+from courseshelf.ui.board_view import BoardDelegate, BoardView, lane_of
 from courseshelf.ui.course_delegate import (
     ACTION_NEXT_STEP,
     ACTION_COPY_CODE,
@@ -258,6 +258,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
     MIN_DRAWER_WIDTH = 300
     DEFAULT_SIDEBAR_WIDTH = 240
     DOCK_MIN_WIDTH = 1100
+    BOARD_DOCK_MIN_WIDTH = 1430  # 看板的五欄和詳細面板都放得下
     COMPACT_BELOW = 900
     _glass_tint: QColor | None = None  # 玻璃材質時，疊在整個視窗底層的半透明主題色
     MIN_WINDOW_WIDTH = 760
@@ -1059,6 +1060,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
             self._connect_course_list(lane.list)
         board.course_selected.connect(self._select_in_model)
         board.move_requested.connect(self.move_to_lane)
+        board.lane_menu_requested.connect(self._popup_lane_menu)
         board.undo_requested.connect(self.undo_board_move)
         board.wishlist_requested.connect(lambda: self.sidebar.set_quick_view(QUICK_VIEW_WISHLIST))
         return board
@@ -1378,7 +1380,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
 
     def _apply_breakpoints(self) -> None:
         """依視窗寬度決定詳細面板固定或滑出，以及導覽是否收成圖示窄列。"""
-        docked = self.width() >= self.DOCK_MIN_WIDTH
+        docked = self.width() >= (self.BOARD_DOCK_MIN_WIDTH if self.shows_board() else self.DOCK_MIN_WIDTH)
         compact = self.width() < self.COMPACT_BELOW
         if docked == self._docked and compact == self.sidebar.is_compact():
             return
@@ -1418,8 +1420,9 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         """把目前上傳的進度送到課程卡片與詳細面板。"""
         job = self.upload_manager.current
         active = job is not None and not job.dry_run
-        for delegate in (self.course_delegate, self.board_delegate):
-            delegate.set_uploads({job.course_id: job.percent} if active else {})
+        uploads = {job.course_id: job.percent} if active else {}
+        self.course_delegate.set_uploads(uploads)
+        self.board.set_uploads(uploads)
         self.repaint_courses()
         if active:
             detail = " · ".join(t for t in (S.step_upload, stats_detail(job.stats)) if t)
@@ -2633,6 +2636,8 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         act_toggle_check = context.addAction(
             S.context_uncheck_course if is_checked else S.context_check_course
         )
+        if self.shows_board():
+            self._add_lane_actions(context, lane_of(course))
         context.addSeparator()
         act_detail = context.addAction(S.context_open_detail)
         act_open_url = context.addAction(S.context_open_url)

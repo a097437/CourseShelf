@@ -33,7 +33,7 @@ from courseshelf.ui.course_delegate import (
 )
 from courseshelf.ui.course_drag import MIME_COURSES, dragged_ids
 from courseshelf.ui.course_list import CourseListView
-from courseshelf.ui.course_model import CourseListModel
+from courseshelf.ui.course_model import COURSE_ROLE, EXPIRY_ROLE, CourseListModel
 from courseshelf.ui.fluent import ButtonStyle, ClearScroll, Role, button, label, paint_chip, tint_icons
 from courseshelf.ui.icons import draw_icon
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors, Tone
@@ -113,26 +113,69 @@ class LaneModel(QAbstractListModel):
     def toggle_checked(self, course_id: int | None) -> bool:
         return self._source.toggle_checked(course_id)
 
+    def course_ids(self) -> list[int]:
+        return list(self._row_by_id)
+
     def find_row_by_id(self, course_id: int) -> int:
         return self._row_by_id.get(course_id, -1)
 
 
 class BoardDelegate(CourseItemDelegate):
-    """看板的小卡片：左邊小封面，右邊課名與講師，下面是大小與需要注意的事。"""
+    """看板的小卡片：小封面、課名、講師與大小；有需要注意的事才多一行膠囊。"""
 
     CARD_MARGIN = 4
     CARD_PAD = 9
     COVER = 46
+    CHECKBOX_SIZE = 18
+    ACTIONS_ON_COVER = False
 
-    def sizeHint(self, option: QStyleOptionViewItem, _index: QModelIndex) -> QSize:  # noqa: N802
-        text = 2 * self._title_fm.height() + 2 + self._caption_fm.height()
-        height = max(self.COVER, text) + 7 + self._pill_height() + 2 * (self.CARD_MARGIN + self.CARD_PAD)
+    COVER_SMALL = 34
+    STACK_BELOW = 190  # 卡片比這個窄時，課名改成佔滿整行，封面移到下面
+
+    def _is_stacked(self, outer: QRect) -> bool:
+        return outer.width() < self.STACK_BELOW
+
+    def _text_height(self, stacked: bool) -> int:
+        """膠囊以上的高度。"""
+        title, line = 2 * self._title_fm.height(), self._caption_fm.height()
+        if stacked:
+            return title + 5 + max(self.COVER_SMALL, 2 * line)
+        return max(self.COVER, title + 2 + line)
+
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:  # noqa: N802
+        """沒有需要注意的事就不留膠囊那一行，同樣的高度能看到更多課程。"""
         view = option.widget
-        return QSize(view.viewport().width() if view is not None else 200, height)
+        width = view.viewport().width() if view is not None else 200
+        height = self._text_height(width < self.STACK_BELOW) + 2 * (self.CARD_MARGIN + self.CARD_PAD)
+        course = index.data(COURSE_ROLE)
+        if course is not None and self.pill_for(course, index.data(EXPIRY_ROLE), self.upload_percent(course)):
+            height += 7 + self._pill_height()
+        return QSize(width, height)
 
     def thumb_rect(self, outer: QRect) -> QRectF:
         card = self._card_rect(outer)
-        return QRectF(card.left() + self.CARD_PAD, card.top() + self.CARD_PAD, self.COVER, self.COVER)
+        x, y = card.left() + self.CARD_PAD, card.top() + self.CARD_PAD
+        if self._is_stacked(outer):
+            return QRectF(x, y + 2 * self._title_fm.height() + 5, self.COVER_SMALL, self.COVER_SMALL)
+        return QRectF(x, y, self.COVER, self.COVER)
+
+    def checkbox_rect(self, outer_rect: QRect) -> QRect:
+        """封面很小，勾選框貼著左上角，才看得到後面的圖。"""
+        thumb = self.thumb_rect(outer_rect)
+        return QRect(int(thumb.left()) + 2, int(thumb.top()) + 2, self.CHECKBOX_SIZE, self.CHECKBOX_SIZE)
+
+    def checkbox_hit_rect(self, outer_rect: QRect) -> QRect:
+        return self.checkbox_rect(outer_rect).adjusted(-5, -5, 5, 5)
+
+    def hover_action_rects(self, outer_rect: QRect, course: Course) -> list[tuple[str, QRect]]:
+        """欄位很窄時，放不下的按鈕從最後面開始省略（按兩下也能編輯）。"""
+        actions = self.actions_for(course)
+        step = self.ACTION_SIZE + self.ACTION_GAP
+        right, top = self._actions_origin(outer_rect)
+        room = right - self.checkbox_hit_rect(outer_rect).right() - 4  # 不可以蓋到勾選框
+        actions = actions[: max(1, (room + self.ACTION_GAP) // step)]
+        left = right - len(actions) * step + self.ACTION_GAP
+        return [(a, QRect(left + n * step, top, self.ACTION_SIZE, self.ACTION_SIZE)) for n, a in enumerate(actions)]
 
     def actions_for(self, course: Course) -> list[str]:
         first = [ACTION_NEXT_STEP] if lane_of(course) < ARCHIVE_LANE else []
@@ -166,51 +209,60 @@ class BoardDelegate(CourseItemDelegate):
         card = self._card_rect(outer_rect)
         self._paint_card_frame(painter, card, state)
         thumb = self.thumb_rect(outer_rect)
-        self._paint_rounded_cover(painter, thumb, course, radius=5, font_pt=10)
+        stacked = self._is_stacked(outer_rect)
+        self._paint_rounded_cover(painter, thumb, course, radius=5, font_pt=8 if stacked else 10)
 
         align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        elide = Qt.TextElideMode.ElideRight
         tfm, cfm = self._title_fm, self._caption_fm
-        left = int(thumb.right()) + 9
-        width = int(card.right()) - self.CARD_PAD - left
-        y = int(thumb.top()) - 2
+        edge, beside = int(card.left()) + self.CARD_PAD, int(thumb.right()) + 9
+        right = int(card.right()) - self.CARD_PAD
+        left = edge if stacked else beside
+        y = int(card.top()) + self.CARD_PAD - (0 if stacked else 2)
         painter.setFont(self._title_font)
         painter.setPen(QColor(c.text_primary))
-        for n, line in enumerate(wrap_two_lines(course.title, tfm, width)):
-            painter.drawText(QRect(left, y + n * tfm.height(), width, tfm.height()), align, line)
-        y += 2 * tfm.height() + 2
+        for n, line in enumerate(wrap_two_lines(course.title, tfm, right - left)):
+            painter.drawText(QRect(left, y + n * tfm.height(), right - left, tfm.height()), align, line)
+
         painter.setFont(self._caption_font)
         painter.setPen(QColor(c.text_secondary))
         name = course.instructor.strip() or S.card_no_instructor
-        painter.drawText(
-            QRect(left, y, width, cfm.height()), align, cfm.elidedText(name, Qt.TextElideMode.ElideRight, width)
-        )
+        size = format_size_bytes(course.folder_size_bytes) if course.folder_size_bytes else ""
+        if stacked:
+            lines = [name, size] if size else [name]
+            y = int(thumb.center().y() - len(lines) * cfm.height() / 2)
+        else:
+            lines = [f"{name} · {size}" if size else name]
+            y += 2 * tfm.height() + 2
+        for n, line in enumerate(lines):
+            area = QRect(beside, y + n * cfm.height(), right - beside, cfm.height())
+            painter.drawText(area, align, cfm.elidedText(line, elide, area.width()))
 
-        height = self._pill_height()
-        x, room = int(thumb.left()), int(card.width()) - 2 * self.CARD_PAD
-        top = int(card.bottom()) - self.CARD_PAD - height
-        percent = self.upload_percent(course)
-        if pill := self.pill_for(course, expiry, percent):
+        if pill := self.pill_for(course, expiry, self.upload_percent(course)):
             text, tone, icon = pill
-            wide = min(room, cfm.horizontalAdvance(text) + (34 if icon else 18))
-            paint_chip(painter, QRectF(x, top, wide, height), text, c, tone, icon)
-            x, room = x + wide + 8, room - wide - 8
-        if course.folder_size_bytes and room > 30:
-            painter.setPen(QColor(c.text_secondary))
-            size = cfm.elidedText(format_size_bytes(course.folder_size_bytes), Qt.TextElideMode.ElideRight, room)
-            painter.drawText(QRect(x, top, room, height), align, size)
+            wide = min(right - edge, cfm.horizontalAdvance(text) + (34 if icon else 18))
+            height = self._pill_height()
+            top = card.bottom() - self.CARD_PAD - height
+            paint_chip(painter, QRectF(edge, top, wide, height), text, c, tone, icon)
 
 
 class _LaneList(CourseListView):
-    """一欄裡的課程；左右鍵換到隔壁欄。"""
+    """一欄裡的課程；左右鍵換到隔壁欄，加上 Ctrl 就是把課程移過去。"""
 
     lane_step = Signal(int)
+    move_step = Signal(int)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         step = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}.get(event.key())
-        if step and event.modifiers() in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier):
-            self.lane_step.emit(step)
-            event.accept()
-            return
+        if step:
+            mods = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+            for wanted, signal in (
+                (Qt.KeyboardModifier.NoModifier, self.lane_step), (Qt.KeyboardModifier.ControlModifier, self.move_step),
+            ):
+                if mods == wanted:
+                    signal.emit(step)
+                    event.accept()
+                    return
         super().keyPressEvent(event)
 
 
@@ -300,12 +352,12 @@ class LaneWidget(QFrame):
         view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        view.setUniformItemSizes(True)
         view.setMouseTracking(True)
         view.setDragEnabled(True)
         view.setAcceptDrops(False)  # 放下由整欄處理
         view.viewport().setAcceptDrops(False)
         view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.empty = label(S.board_empty, self, Role.Caption, secondary=True, wrap=True)
         self.empty.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         self.empty.setContentsMargins(12, 20, 12, 0)
@@ -384,8 +436,9 @@ class BoardView(QWidget):
     move_requested = Signal(list, int)  # 課程編號, 第幾欄
     undo_requested = Signal()
     wishlist_requested = Signal()
+    lane_menu_requested = Signal(int, QPoint)  # 第幾欄, 螢幕位置
 
-    LANE_MIN = 184
+    LANE_MIN = 150
     GAP = 8
     EDGE = 56  # 拖到離左右邊緣這麼近時自動捲動
     UNDO_MS = 12000
@@ -393,6 +446,7 @@ class BoardView(QWidget):
     def __init__(self, source: CourseListModel, delegate: BoardDelegate, parent: QWidget) -> None:
         super().__init__(parent)
         self._source = source
+        self._delegate = delegate
         self._syncing = False
         self.scroll = ClearScroll(self)
         self.scroll.setWidgetResizable(True)
@@ -411,6 +465,10 @@ class BoardView(QWidget):
             lane.courses_dropped.connect(lambda ids, n=n: self.move_requested.emit(ids, n))
             lane.list.selectionModel().selectionChanged.connect(lambda *_a, n=n: self._on_lane_selection(n))
             lane.list.lane_step.connect(lambda step, n=n: self._step_from(n, step))
+            lane.list.move_step.connect(lambda step, n=n: self._move_from(n, step))
+            lane.header.customContextMenuRequested.connect(
+                lambda pos, n=n: self.lane_menu_requested.emit(n, self.lanes[n].header.mapToGlobal(pos))
+            )
             row.addWidget(lane, 1)
             self.lanes.append(lane)
         self.scroll.setWidget(body)
@@ -472,6 +530,22 @@ class BoardView(QWidget):
         self.btn_wishlist.setToolTip(S.board_wishlist_tip)
         self.btn_wishlist.setVisible(wishes > 0)
 
+    @classmethod
+    def full_width(cls) -> int:
+        """五欄都看得到所需的寬度。"""
+        return len(LANES) * cls.LANE_MIN + (len(LANES) - 1) * cls.GAP + CourseItemDelegate.CARD_MARGIN + 12
+
+    def lane_ids(self, n: int) -> list[int]:
+        return self.lanes[n].model.course_ids()
+
+    def set_uploads(self, uploads: dict[int, int]) -> None:
+        """上傳開始或結束時，卡片會多一行或少一行。"""
+        changed = self._delegate.uploading_ids() != set(uploads)
+        self._delegate.set_uploads(uploads)
+        if changed:
+            for lane in self.lanes:
+                lane.list.scheduleDelayedItemsLayout()
+
     def repaint_cards(self) -> None:
         for lane in self.lanes:
             lane.list.viewport().update()
@@ -532,6 +606,12 @@ class BoardView(QWidget):
                 self.scroll.ensureWidgetVisible(self.lanes[n], 0, 0)
                 return
             n += step
+
+    def _move_from(self, n: int, step: int) -> None:
+        course = self.lanes[n].model.course_at(self.lanes[n].list.currentIndex())
+        if course is not None and 0 <= n + step < len(self.lanes):
+            self.move_requested.emit([int(course.id)], n + step)
+            self.focus_list()
 
     def focus_list(self) -> None:
         lanes = [lane for lane in self.lanes if lane.model.rowCount()]

@@ -25,7 +25,8 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 - **Download Status, Watch Progress & Course Attributes**:
   - Download status is a processing pipeline: `Not downloaded` → `Downloading` → `To unpack` → `To upload` → `In my cloud` / `On archive drive` / `Cloud + drive backup`. Watch progress (`Not started`, `Watching`, `Finished`) and file integrity are tracked too.
   - Tag subtitle availability (Traditional Chinese, Simplified Chinese, AI/Machine Chinese, Foreign, None) and bundled assets (brushes/project files).
-- **Card Grid & List Views, Multi-Tag Filtering & Full `.zip` Backups**:
+- **Card, List & Board Views, Multi-Tag Filtering & Full `.zip` Backups**:
+  - The board sorts courses into five columns: To download, To extract, To upload, In cloud and Archived. Drag a course to another column to change its status; moves can be undone.
   - Smooth scrolling with 480px asynchronous thumbnail caching and debounced search.
   - Export/import `.zip` backups (`data.json` + `images/`) with Merge (deduplicates by course URL and cloud URL) and Replace All modes, fully backward-compatible with v1 backups.
 
@@ -58,6 +59,8 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 | `Ctrl+F` / `Ctrl+K` | Focus the search bar |
 | `Ctrl+E` | Edit the selected course |
 | `Ctrl+Shift+C` | Copy the selected course's cover image |
+| `Ctrl+Z` | Undo a move on the board |
+| `Ctrl+←` / `Ctrl+→` | Move the course to the next column on the board |
 | `Ctrl+I` | Show or hide the detail panel |
 | `Ctrl+Shift+D` | Open the batch duplicate check |
 | `Ctrl+A` | Select every course on the page |
