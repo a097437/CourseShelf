@@ -35,7 +35,7 @@
 | `courseshelf/ui/course_list.py`、`ui/board_view.py`、`ui/board_actions.py` | 卡片、清單與看板共用的清單元件；流程看板的五欄；`MainWindow` 的一部分（mixin）：看板的切換、選取同步、移動與復原 |
 | `courseshelf/ui/editable_title.py`、`ui/stats_summary.py` | 點一下就能改名稱的標題、側欄的統計摘要 |
 | `courseshelf/ui/title_bar.py` | 主視窗頂部：置中的搜尋框、右上角的圓形按鈕，以及把視窗按鈕畫成圓形的 `RoundCaptionButtons` |
-| `courseshelf/ui/window_corners.py` | 主視窗的大圓角：擦掉四角、畫細邊框、讓圓弧邊緣仍可拖曳改變大小 |
+| `courseshelf/ui/window_corners.py`、`ui/glass_plate.py` | 主視窗的大圓角：前者擦掉四角、畫細邊框、讓圓弧邊緣仍可拖曳改變大小；後者是玻璃材質用的圓角底板 |
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
 | `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
 | `courseshelf/rclone.py` | Rclone 上傳 |
@@ -98,7 +98,12 @@
 - **頂部沒有自己的底色**：頂部、導覽與課程區共用視窗底色，只有詳細面板是 `Surface`，不要在課程區再加底色或外框。
 - **頂部的圓形按鈕**：對整個資料庫做事的功能放頂部（`MainWindow.title_buttons`，由左往右收起，最後一個一定是「更多」），對課程清單做事的放 `CommandRow`。拆出來的功能在「更多」裡也要保留。
 - **視窗按鈕只換畫面**：FluentQt 會把縮小、放大、關閉的位置與大小改回原樣，所以用事件篩選器重畫，不要改它們的尺寸。放大按鈕的滑鼠狀態要讀 `interactionState()`。
-- **大圓角只用在實色**：Windows 內建的圓角固定 8 像素。`RoundCorners` 關掉系統外框與陰影（保留陰影時，角落會露出使用者的系統強調色），再把四角擦成透明。玻璃一律畫滿方形，`SetWindowRgn` 也裁不動；用 Windows.UI.Composition 可以裁圓角，但會蓋住 Qt 的內容。新增會移到最上層的元件時，要呼叫 `corners.stay_above()`。
+- **主視窗的大圓角**：Windows 內建的圓角固定 8 像素。`RoundCorners` 關掉系統外框與陰影（保留陰影時，角落會露出使用者的系統強調色），再把四角擦成透明。新增會移到最上層的元件時，要呼叫 `corners.stay_above()`。
+- **玻璃的圓角底板**：系統的玻璃一律畫滿方形，`SetWindowRgn` 也裁不動，所以 `GlassPlate` 用 Windows.UI.Composition 畫一片圓角玻璃，放在主視窗正後方。不能畫在主視窗裡，會蓋住 Qt 的內容。
+  - 底板靠主視窗的 `WM_WINDOWPOSCHANGED` 馬上跟上位置、大小與前後順序；切換虛擬桌面沒有訊息，另外聽 `EVENT_OBJECT_CLOAKED`。不要改用計時器或 `moveEvent`，拖曳時會慢半拍。
+  - 「透明效果」關閉、省電模式、遠端桌面或建立失敗時，`RoundCorners` 會退回系統的玻璃與小圓角（`plate_supported`、`recheck`）。
+  - 底板的顏色 `_PLATE_TINT` 不可調得更透明，否則文字對比不夠（`PLATE_OVER` 是實測值）。
+  - 改動後要設 `QT_QPA_PLATFORM=windows` 跑 `tests/test_window_corners.py`，離屏模式不會建立真正的底板。
 - **窄視窗的詳細面板**：小於 1100 像素時移進 `DrawerView`。它的 `isOpen()` 要等動畫結束才會變，判斷開關要用 `is_drawer_visible()`。
 - **PySide6 綁定的缺口**：`ListView`、`DataGrid` 的 `setSelectionMode` 會出現 `NameError`，要寫成 `QAbstractItemView.setSelectionMode(清單, 模式)`；`FluentMenu.addMenu("文字")` 會得到一般 `QMenu`，子選單一律用 `fluent.submenu()`。
 - **課程清單上方固定兩排**：`CommandRow` 是標題與指令，`ViewRow` 是篩選與檢視方式。新增篩選用 `FilterCombo`（可複選的用 `MultiFilter`）並加進 `filter_menu`，沒有選條件時不顯示，不要再把每個篩選都攤在畫面上。`FilterCombo` 是下拉按鈕，方法名稱沿用 `QComboBox`。
@@ -131,7 +136,7 @@
   - 透明程度的上限（`_CLEAREST`）是實測出來的，保證最差的背景下文字仍有 4.5:1。要改就要重新量測，並更新 `tests/test_window_glass.py` 的實測值。
   - FluentQt 的 `ListView` 在半透明視窗上會把自己的範圍清成全透明，`NavList.paintEvent` 會把底色補回去。新增清單放在主視窗時也要這樣處理。
   - 標題列也會把自己擦成全透明，由 `TitleBarUnderlay` 補回底色，否則頂部會變成獨立的一條。
-  - Windows 會把沒在使用的視窗玻璃換成實色，所以開著自己的對話框時用 `set_window_lit` 維持玻璃。
+  - 用系統的玻璃時，Windows 會把沒在使用的視窗換成實色，所以開著自己的對話框時用 `set_window_lit` 維持玻璃。
   - 玻璃是 Windows 合成的，`grab()` 與離屏模式都看不到，要用真正的視窗檢查。
 - **`ClearScroll`**：FluentQt 的捲動區每次換主題都會把底色加回來，要在 `onThemeUpdated` 再清一次。
 - **圖示**：不要自己畫。在 `icons.py` 的 `ICONS` 加一筆「用途: Fluent 圖示名稱」，再用 `icon="用途"` 或 `make_icon` 取用。完整名稱在 FluentQt 內嵌的 `:/res/icons/FluentQtIcons.json`（約 2,860 種，只有線條款）。
@@ -150,7 +155,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 705 個測試，必須全部通過才能提交。
+- 目前共 721 個測試（離屏模式會略過 1 個需要真正視窗的），必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -178,10 +183,11 @@ $env:QT_QPA_PLATFORM = "offscreen"
 
 - **已完成**：左側新增「Google 雲端硬碟」，在瀏覽器登入後列出雲端資料夾，把課程拖過去就在背景上傳。也能從右鍵、批次列、「更多 → 工具」與詳細面板上傳；設定的「雲端上傳」頁可以登入與登出。資料庫結構與備份格式沒有更動。
 - **使用者的決定**：看不懂 rclone，選擇在程式裡線上登入。rclone 保留為進階選項。百度網盤這次不做：官方介面只能傳到固定的資料夾，還要實名審核。
-- **目前狀態**：分支 `feat/google-drive`，版本仍為 v1.9.5，尚未推送。705 個測試通過，打包後的程式能啟動並顯示登入按鈕。使用者已在 Google Cloud 建立專案與登入代碼，並用真實帳號登入、拖曳上傳成功（含 40 MB 的檔案）。
+- **目前狀態**：分支 `feat/google-drive`，版本仍為 v1.9.5，尚未推送。721 個測試通過，打包後的程式能啟動並顯示登入按鈕。使用者已在 Google Cloud 建立專案與登入代碼，並用真實帳號登入、拖曳上傳成功（含 40 MB 的檔案）。
 - **拖曳修正**：使用者實測時發現卡片拖不動，從 v1.9.0 就有，已發布的版本也受影響；已在這個分支修好。
 - **編輯課程視窗**：應使用者要求改成分類顯示，並依 `ui-ux-pro-max` 的表單檢查項目，把必填提醒放到欄位旁、關閉前先問要不要放棄修改。
 - **流程看板**：應使用者要求，把方案 B 做成左側「快速檢視」的一項（`QUICK_VIEW_BOARD`，`ui/board_view.py` 與 `ui/board_actions.py`）。使用者看過後要求移到快速檢視、放大卡片、加回概念稿的彩色進度條，並讓側欄可以收合（Ctrl+B）。沒有做概念稿的傳輸佇列，傳輸進度沿用原本的進度列。
+- **頂部與大圓角**：應使用者要求，頂部融入背景、「更多」移上去並拆出五個按鈕，視窗四角改成大圓角。使用者看過實色版後，要求玻璃也要有，所以加了圓角底板 `GlassPlate`；已知限制是工作列縮圖裡的玻璃會比較暗。
 - **複製封面圖片**：應使用者要求加入，課程右鍵、詳細面板、編輯視窗與 Ctrl+Shift+C 都走 `image_drop.copy_image_to_clipboard`。讀不出圖片時不可動到剪貼簿。
 - **沒有本機資料夾的課程**：應使用者要求，上傳時會請使用者當場選，記到課程裡再接著上傳（`CloudActions._pick_folders`）。外接硬碟沒接上的課程只提醒接上，不可改選，以免蓋掉原本的位置。
 - **尚未驗證**：挑選現有的雲端資料夾，以及上傳中斷後接著傳，目前只用本機的模擬伺服器測過。

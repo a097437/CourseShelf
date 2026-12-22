@@ -31,6 +31,12 @@ ACRYLIC_OVER = {
     Theme.Dark: "#383838 #919191 #646464 #ff0707 #00b700 #2828ff #989800 #01a9a7 #db03e2 #545454".split(),
 }
 
+# 主視窗的玻璃底板（ui/glass_plate.py）在黑、白、灰、紅、綠、藍、黃、青、洋紅上的實際顏色（2026-12-23 量測）
+PLATE_OVER = {
+    Theme.Light: "#8a8a8a #ffffff #c5c5c5 #ff8a8a #8aff8a #8a8aff #ffff8a #8affff #ff8aff".split(),
+    Theme.Dark: "#090909 #909090 #4d4d4d #900909 #099009 #090990 #909009 #099090 #900990".split(),
+}
+
 
 def _over(top: str, base: str) -> str:
     return theme._over(top, base)
@@ -77,7 +83,7 @@ def make_window(qapp, tmp_path):
 @pytest.mark.parametrize("mode", [Theme.Light, Theme.Dark])
 def test_text_stays_readable_at_maximum_transparency(qapp, mode, family) -> None:
     c = theme_colors(mode, family, WindowMaterial.ACRYLIC, 100)
-    for behind in ACRYLIC_OVER[mode]:
+    for behind in ACRYLIC_OVER[mode] + PLATE_OVER[mode]:
         window = _over(c.glass_window, behind)
         row = _over(c.subtle_hover, window)
         surface = _over(c.glass_surface, window)  # 右側詳細面板；中間的課程清單直接放在視窗底色上
@@ -93,6 +99,22 @@ def test_text_stays_readable_at_maximum_transparency(qapp, mode, family) -> None
         }
         low = {name: round(_contrast(*pair), 2) for name, pair in pairs.items() if _contrast(*pair) < 4.5}
         assert low == {}, f"{mode.name} {family.value} 背景 {behind}"
+
+
+@pytest.mark.parametrize("family", list(ColorFamily))
+@pytest.mark.parametrize("mode", [Theme.Light, Theme.Dark])
+def test_wallpaper_glass_stays_readable(qapp, mode, family) -> None:
+    """柔和玻璃的底板：桌布最暗與最亮時，文字仍然清楚。"""
+    c = theme_colors(mode, family, WindowMaterial.MICA, 100)
+    red, green, blue, opacity = c.plate_tint
+    plate = QColor(red, green, blue, round(opacity * 255)).name(QColor.NameFormat.HexArgb)
+    for wallpaper in ("#000000", "#ffffff"):
+        window = _over(c.glass_window, _over(plate, wallpaper))
+        surface = _over(c.glass_surface, window)
+        row = _over(c.subtle_hover, window)
+        pairs = ((c.text_primary, row), (c.text_secondary, row), (c.text_secondary, window),
+                 (c.text_secondary, surface), (c.text_accent, surface))
+        assert [round(_contrast(*pair), 2) for pair in pairs if _contrast(*pair) < 4.5] == [], wallpaper
 
 
 @pytest.mark.parametrize("material", [WindowMaterial.MICA, WindowMaterial.ACRYLIC])

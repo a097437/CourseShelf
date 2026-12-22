@@ -2575,7 +2575,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self.sidebar.set_glass(colors)
         self.drawer.set_glass(colors)
         self.title_underlay.set_tint(self._glass_tint)
-        self.corners.set_enabled(not colors.is_glass)
+        self.corners.set_look(colors)
         self.update()
         self._sync_glass_chrome()
 
@@ -2591,6 +2591,8 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
 
     def _sync_glass_lit(self, *_args) -> None:
         """Windows 會把沒在使用的視窗玻璃換成實色；開著自己的視窗（例如設定）時仍要看得到玻璃。"""
+        if self.corners.has_plate():
+            return  # 自己的玻璃底板不受影響
         if self._glass_tint is not None and self.isVisible() and not self.isActiveWindow():
             set_window_lit(self, QApplication.activeWindow() is not None)
 
@@ -2599,6 +2601,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         if event.type() == QEvent.Type.ActivationChange:
             QTimer.singleShot(0, self, self._sync_glass_lit)
             if self.isActiveWindow():
+                self.corners.recheck()
                 self.drive.refresh(force=False)  # 在網頁上改過的資料夾，切回來就會更新
         elif event.type() == QEvent.Type.WindowStateChange:
             self.corners.sync()

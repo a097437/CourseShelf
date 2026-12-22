@@ -1,14 +1,20 @@
-"""主視窗的大圓角：只用在實色、沒有最大化的視窗，而且圓弧邊緣仍可拖曳改變大小。"""
+"""主視窗的大圓角：沒有最大化時才有，玻璃材質靠後面的底板，而且圓弧邊緣仍可拖曳改變大小。"""
 
+import ctypes
+from ctypes import wintypes
+
+from fluentqt import Theme
 import pytest
 from PySide6.QtCore import QEvent, QPoint, Qt
-from PySide6.QtGui import QImage, QRegion
+from PySide6.QtGui import QGuiApplication, QImage, QRegion
+from PySide6.QtWidgets import QWidget
 
-from courseshelf.models import CourseInput, ThemeMode
+from courseshelf.models import ColorFamily, CourseInput, ThemeMode, WindowMaterial
 from courseshelf.settings_store import SettingsStore
 from courseshelf.ui import window_corners
+from courseshelf.ui.glass_plate import make_plate
 from courseshelf.ui.main_window import MainWindow
-from courseshelf.ui.theme import ThemeManager
+from courseshelf.ui.theme import ThemeManager, theme_colors
 from courseshelf.ui.window_corners import GRIP, RADIUS, RoundCorners, corner_at
 
 
@@ -55,9 +61,120 @@ def test_corners_are_cut_only_when_not_maximized(qapp, win) -> None:
     assert _alphas(win) == [0, 0, 0, 0]
 
 
-def test_glass_keeps_the_system_corners(qapp, win) -> None:
-    win.corners.set_enabled(False)
-    assert not win.corners.is_round() and _alphas(win) == [255] * 4
+class _FakePlate:
+    """只記下被呼叫的內容，不建立真正的視窗。"""
+
+    def __init__(self) -> None:
+        self.looks, self.alive = [], True
+
+    def set_look(self, _tint, *, wallpaper: bool) -> None:
+        self.looks.append(wallpaper)
+
+    def follow(self) -> None:
+        pass
+
+    def destroy(self) -> None:
+        self.alive = False
+
+
+@pytest.fixture
+def plates(monkeypatch):
+    """`supported` 是 Windows 能不能提供模糊畫面，`working` 是底板做不做得出來。"""
+    state = {"supported": True, "working": True, "made": []}
+
+    def make(*_args):
+        state["made"].append(_FakePlate() if state["working"] else None)
+        return state["made"][-1]
+
+    monkeypatch.setattr(window_corners, "plate_supported", lambda: state["supported"])
+    monkeypatch.setattr(window_corners, "make_plate", make)
+    return state
+
+
+@pytest.fixture
+def glass_win(win, plates, monkeypatch):
+    def apply_frame(corners) -> None:
+        corners._sync_plate()
+        corners._watch(True)
+
+    monkeypatch.setattr(RoundCorners, "_apply_frame", apply_frame)
+    return win
+
+
+def _look(material: WindowMaterial):
+    return theme_colors(Theme.Light, ColorFamily.DEFAULT, material, 60)
+
+
+def test_glass_is_round_with_a_plate_behind(glass_win, plates) -> None:
+    corners = glass_win.corners
+    corners.set_look(_look(WindowMaterial.ACRYLIC))
+    corners.set_look(_look(WindowMaterial.MICA))
+    [plate] = plates["made"]
+    assert corners.has_plate() and corners.is_round() and _alphas(glass_win) == [0, 0, 0, 0]
+    assert plate.looks == [False, True]  # 柔和玻璃只透出桌布
+    corners.set_look(_look(WindowMaterial.SOLID))
+    assert not plate.alive and not corners.has_plate() and corners.is_round()
+
+
+def test_plate_goes_away_when_the_window_closes(qapp, glass_win, plates) -> None:
+    glass_win.corners.set_look(_look(WindowMaterial.ACRYLIC))
+    glass_win.close()
+    assert not plates["made"][0].alive
+
+
+def test_glass_falls_back_to_the_system_corners(glass_win, plates) -> None:
+    """Windows 的「透明效果」關閉時改用系統的玻璃與小圓角，打開後會自己換回來。"""
+    corners = glass_win.corners
+    plates["supported"] = False
+    corners.set_look(_look(WindowMaterial.ACRYLIC))
+    assert not corners.is_round() and _alphas(glass_win) == [255] * 4
+    plates["supported"] = True
+    corners.recheck()
+    assert corners.is_round() and corners.has_plate()
+    plates["supported"] = False
+    corners.recheck()
+    assert not corners.is_round() and not plates["made"][0].alive
+
+
+def test_broken_plate_is_not_retried(glass_win, plates) -> None:
+    plates["working"] = False
+    glass_win.corners.set_look(_look(WindowMaterial.ACRYLIC))
+    glass_win.corners.recheck()
+    glass_win.corners.set_look(_look(WindowMaterial.MICA))
+    assert plates["made"] == [None]
+    assert not glass_win.corners.is_round() and _alphas(glass_win) == [255] * 4
+
+
+def test_real_plate_stays_right_behind_its_window(qapp) -> None:
+    """離屏模式沒有真正的視窗；用 QT_QPA_PLATFORM=windows 執行時才會檢查。"""
+    if QGuiApplication.platformName() != "windows":
+        pytest.skip("需要真正的 Windows 視窗")
+    owner = QWidget()
+    owner.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    owner.setGeometry(200, 200, 300, 200)
+    owner.show()
+    plate = make_plate(int(owner.winId()), RADIUS)
+    assert plate is not None
+    plate.set_look((255, 255, 255, 0.5), wallpaper=False)
+    user32 = ctypes.windll.user32
+
+    def rect(hwnd) -> tuple:
+        box = wintypes.RECT()
+        user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(box))
+        return box.left, box.top, box.right, box.bottom
+
+    for size in ((300, 200), (420, 260)):
+        owner.resize(*size)
+        owner.move(owner.x() + 20, owner.y() + 10)
+        _settle(qapp)
+        plate.follow()
+        assert user32.IsWindowVisible(wintypes.HWND(plate.hwnd)) and rect(plate.hwnd) == rect(int(owner.winId()))
+    owner.hide()
+    plate.follow()
+    assert not user32.IsWindowVisible(wintypes.HWND(plate.hwnd))
+    hwnd = plate.hwnd
+    plate.destroy()
+    assert not user32.IsWindow(wintypes.HWND(hwnd))
 
 
 def test_drawer_does_not_cover_the_corners(qapp, win) -> None:

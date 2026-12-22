@@ -103,8 +103,18 @@ _CLEAREST = {
     (WindowMaterial.MICA, Theme.Dark): _Tint(0.0, 0.30),
 }
 _LEAST_CLEAR = 0.92
-# 清透玻璃上的次要文字：淺色加深、深色加亮，玻璃才能更透明
+# 玻璃上的次要文字：淺色加深、深色加亮，玻璃才能更透明
 _GLASS_TEXT_SECONDARY = {"light": "#3A3A3A", "dark": "#E6E6E6"}
+
+
+# 玻璃底板疊在模糊畫面上的顏色（紅、綠、藍、不透明度）。後面是全黑或全白時，
+# 看到的顏色不會超出系統玻璃實測的範圍（清透玻璃：淺色最暗 #898989，深色最亮 #919191），文字對比才有保證
+_PLATE_TINT = {
+    (WindowMaterial.ACRYLIC, Theme.Light): (255, 255, 255, 0.54),
+    (WindowMaterial.ACRYLIC, Theme.Dark): (20, 20, 20, 0.47),
+    (WindowMaterial.MICA, Theme.Light): (243, 243, 243, 0.80),
+    (WindowMaterial.MICA, Theme.Dark): (32, 32, 32, 0.80),
+}
 
 
 def glass_supported() -> bool:
@@ -165,7 +175,7 @@ def token_overrides(
             "bgLayerAlt": _over("#14FFFFFF", layer),
             "bgSolid": _over("#1E000000", canvas),
         }
-    if material == WindowMaterial.ACRYLIC:
+    if material != WindowMaterial.SOLID:
         for key, color in _GLASS_TEXT_SECONDARY.items():
             overrides[key]["textSecondary"] = color
     return overrides
@@ -264,6 +274,10 @@ class ThemeColors:
     @property
     def is_glass(self) -> bool:
         return self.material != WindowMaterial.SOLID
+
+    @property
+    def plate_tint(self) -> tuple[int, int, int, float]:
+        return _PLATE_TINT[self.material, self.theme]
 
     def with_transparency(self, percent: int) -> ThemeColors:
         """換算透明程度（0～100）的半透明底色；實色材質不變。"""

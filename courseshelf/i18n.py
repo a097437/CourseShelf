@@ -360,7 +360,7 @@ class Strings:
     settings_material_solid: str = "實色（預設）"
     settings_material_mica: str = "柔和玻璃"
     settings_material_acrylic: str = "清透玻璃"
-    settings_material_desc: str = "「柔和玻璃」透出桌布的色調，「清透玻璃」透出視窗後面的畫面，Windows 的「透明效果」要開啟才看得到。實色的視窗四角較圓；玻璃由 Windows 繪製，維持小圓角。"
+    settings_material_desc: str = "「柔和玻璃」透出桌布的色調，「清透玻璃」透出視窗後面的畫面，Windows 的「透明效果」要開啟才看得到。"
     settings_material_unsupported: str = "玻璃效果需要 Windows 11 22H2 以上的版本，這台電腦維持實色。"
     settings_material_high_contrast_note: str = "高對比模式固定使用實色。"
     settings_transparency_label: str = "透明程度"
@@ -1459,7 +1459,7 @@ ENGLISH: dict[str, str] = {
     "settings_material_solid": "Solid (default)",
     "settings_material_mica": "Soft glass",
     "settings_material_acrylic": "Clear glass",
-    "settings_material_desc": "Soft glass picks up the wallpaper color; clear glass shows what is behind the window. Both need \"Transparency effects\" turned on in Windows. Solid windows have rounder corners; Windows draws glass with small ones.",
+    "settings_material_desc": "Soft glass picks up the wallpaper color; clear glass shows what is behind the window. Both need \"Transparency effects\" turned on in Windows.",
     "settings_material_unsupported": "Glass needs Windows 11 22H2 or later. This PC keeps the solid look.",
     "settings_material_high_contrast_note": "High contrast always uses a solid background.",
     "settings_transparency_label": "Transparency",
@@ -2542,7 +2542,7 @@ SIMPLIFIED: dict[str, str] = {
     "settings_material_solid": "纯色（默认）",
     "settings_material_mica": "柔和玻璃",
     "settings_material_acrylic": "清透玻璃",
-    "settings_material_desc": "“柔和玻璃”透出壁纸的色调，“清透玻璃”透出窗口后面的画面，需要打开 Windows 的“透明效果”才能看到。纯色窗口的四角更圆；玻璃由 Windows 绘制，保持小圆角。",
+    "settings_material_desc": "“柔和玻璃”透出壁纸的色调，“清透玻璃”透出窗口后面的画面，需要打开 Windows 的“透明效果”才能看到。",
     "settings_material_unsupported": "玻璃效果需要 Windows 11 22H2 或更高版本，这台电脑保持纯色。",
     "settings_material_high_contrast_note": "高对比度模式固定使用纯色。",
     "settings_transparency_label": "透明程度",
