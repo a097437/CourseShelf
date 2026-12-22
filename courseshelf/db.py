@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 from typing import Callable, Iterable
 
+from courseshelf.hanzi import glob_pattern, has_variants
 from courseshelf.i18n import S
 from courseshelf.models import (
     CLOUD_ARCHIVED_STATUSES,
@@ -1007,52 +1008,49 @@ class CourseDatabase:
 
         keyword = search.strip()
         if keyword:
-            # 跳脫 LIKE 萬用字元，讓搜尋「100%」或「a_b」時是字面比對
-            like_pattern = f"%{_escape_like(keyword)}%"
+            # 有繁簡寫法的字改用 GLOB，一次比對各種寫法；其他維持 LIKE，長文字才用得到全文索引
+            use_glob = has_variants(keyword)
+            # 跳脫萬用字元，讓搜尋「100%」或「a_b」時是字面比對
+            pattern = glob_pattern(keyword) if use_glob else f"%{_escape_like(keyword)}%"
+            match = "GLOB ?" if use_glob else "LIKE ? ESCAPE '\\'"
             text_columns = (
                 "c.title", "c.instructor", "c.notes", "c.url", "c.cloud_url", "c.local_folder",
                 "c.archive_url", "c.purchase_channel", "c.archive_media_label",
             )
-            parts = [f"{col} LIKE ? ESCAPE '\\'" for col in text_columns]
-            params.extend([like_pattern] * len(text_columns))
+            parts = [f"{col} {match}" for col in text_columns]
+            params.extend([pattern] * len(text_columns))
             parts.append(
-                """EXISTS (
+                f"""EXISTS (
                     SELECT 1
                     FROM course_tags ct_s
                     JOIN tags t_s ON t_s.id = ct_s.tag_id
-                    WHERE ct_s.course_id = c.id AND t_s.name LIKE ? ESCAPE '\\'
+                    WHERE ct_s.course_id = c.id AND t_s.name {match}
                 )"""
             )
             parts.append(
-                """EXISTS (
+                f"""EXISTS (
                     SELECT 1 FROM course_resources r_s
                     WHERE r_s.course_id = c.id
-                      AND (r_s.label LIKE ? ESCAPE '\\' OR r_s.url LIKE ? ESCAPE '\\')
+                      AND (r_s.label {match} OR r_s.url {match})
                 )"""
             )
-            params.extend([like_pattern] * 3)
+            params.extend([pattern] * 3)
             if search_snapshots:
-                if self._has_snapshot_fts:
-                    parts.append(
-                        "c.id IN (SELECT rowid FROM folder_snapshot_fts "
-                        "WHERE tree_text LIKE ? ESCAPE '\\')"
-                    )
-                else:
-                    parts.append(
-                        "c.id IN (SELECT course_id FROM course_folder_snapshots "
-                        "WHERE tree_text LIKE ? ESCAPE '\\')"
-                    )
-                params.append(like_pattern)
+                source = (
+                    "SELECT rowid FROM folder_snapshot_fts"
+                    if self._has_snapshot_fts and not use_glob
+                    else "SELECT course_id FROM course_folder_snapshots"
+                )
+                parts.append(f"c.id IN ({source} WHERE tree_text {match})")
+                params.append(pattern)
             if search_outlines:
                 source = (
                     "SELECT rowid FROM course_web_snapshot_fts"
-                    if self._has_outline_fts
+                    if self._has_outline_fts and not use_glob
                     else "SELECT course_id FROM course_web_snapshots"
                 )
-                parts.append(
-                    f"c.id IN ({source} WHERE description LIKE ? ESCAPE '\\' OR syllabus LIKE ? ESCAPE '\\')"
-                )
-                params.extend([like_pattern] * 2)
+                parts.append(f"c.id IN ({source} WHERE description {match} OR syllabus {match})")
+                params.extend([pattern] * 2)
             where_clauses.append("(" + " OR ".join(parts) + ")")
 
         view = (quick_view or QUICK_VIEW_ALL).strip()

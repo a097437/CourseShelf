@@ -6,6 +6,7 @@ from PySide6.QtCore import QModelIndex, QSize, Qt
 from PySide6.QtGui import QStandardItem
 from PySide6.QtWidgets import QAbstractItemView
 
+from courseshelf.hanzi import fold
 from courseshelf.i18n import S
 from courseshelf.models import CopyImageMode, CopyListMode, Course
 from courseshelf.ui.command_bar import FlowBar
@@ -34,9 +35,7 @@ def _course_name(course: Course) -> str:
 
 
 def _search_blob(course: Course) -> str:
-    return " ".join(
-        [course.title, course.instructor, " ".join(course.tags), course.notes, course.url]
-    ).lower()
+    return fold(" ".join([course.title, course.instructor, " ".join(course.tags), course.notes, course.url]))
 
 
 class CopySelectDialog(WorkDialog):
@@ -159,7 +158,7 @@ class CopySelectDialog(WorkDialog):
         )
 
     def _apply_filter(self, text: str) -> None:
-        keywords = [k for k in text.lower().split() if k]
+        keywords = [k for k in fold(text).split() if k]
         for item in self._items():
             blob = self._blobs.get(item.data(_ID_ROLE), "")
             self.table.setRowHidden(item.row(), bool(keywords) and not all(k in blob for k in keywords))

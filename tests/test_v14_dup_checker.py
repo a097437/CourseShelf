@@ -257,7 +257,7 @@ def test_mark_purchased_from_drawer_dialog(qapp: QApplication, tmp_path: Path) -
         assert win.action_mark_purchased(wish.id) is None  # 已購買就不再彈窗
         # 新的購買管道出現在篩選下拉
         combo = win.channel_filter_combo
-        assert combo.isVisibleTo(win)
+        assert combo.options_menu.menuAction().isVisible()
         data = [combo.itemData(i) for i in range(combo.count())]
         assert data[0] is None and data[-1] == "" and sorted(data[1:-1]) == sorted(["官方", "團購"])
     finally:
@@ -274,7 +274,7 @@ def test_integrity_and_channel_filters(qapp: QApplication, tmp_path: Path) -> No
         win.refresh_all()
         shown = lambda: sorted(win.course_model.course_at(win.course_model.index(r, 0)).title  # noqa: E731
                                for r in range(win.course_model.rowCount()))
-        assert not win.channel_filter_combo.isHidden()
+        assert win.channel_filter_combo.options_menu.menuAction().isVisible()
 
         win.integrity_filter_combo.setCurrentIndex(win.integrity_filter_combo.findData("ongoing"))
         assert shown() == ["待補"] and win.btn_reset_quick_filters.isVisibleTo(win)

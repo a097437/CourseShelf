@@ -99,7 +99,7 @@ def _show(app: QApplication, widget: QWidget) -> None:
 # ---------------------------------------------------------------- 所有視窗共通
 
 
-@pytest.mark.parametrize("language", ["zh-TW", "en"])
+@pytest.mark.parametrize("language", ["zh-TW", "zh-CN", "en"])
 @pytest.mark.parametrize("name", DIALOGS)
 def test_dialog_texts_names_and_layout(qapp, make_dialog, name, language):
     """每個視窗：沒有另一種語言的內建文字、按鈕都有名稱且沒被壓縮、內容不會橫向捲動。"""
@@ -109,7 +109,7 @@ def test_dialog_texts_names_and_layout(qapp, make_dialog, name, language):
         dlg = make_dialog(name)
         assert isinstance(dlg, WorkDialog) and dlg.windowTitle()
         _show(qapp, dlg)
-        wrong = re.compile(r"[A-Za-z]{4,}") if language == "zh-TW" else re.compile(r"[\u4e00-\u9fff]")
+        wrong = re.compile(r"[A-Za-z]{4,}") if language != "en" else re.compile(r"[\u4e00-\u9fff]")
         allowed = {
             "CourseShelf", "Rclone", "rclone", "GitHub", "Google", "gdrive", "Language", "English", "Courses", "copy",
             "Word", "OneNote", "Gmail", "Notion", "Zip", "backups", "courses", "images", "transfers", "bwlimit",
@@ -117,10 +117,14 @@ def test_dialog_texts_names_and_layout(qapp, make_dialog, name, language):
         }
         found, unnamed, squeezed = [], [], []
         widgets, areas = [], []
-        for page in range(dlg.pages.count() if name == "health" else 1):  # 健檢視窗分三頁，每頁都要看
+        for page in range(dlg.pages.count() if name in ("health", "settings") else 1):  # 分頁的視窗每頁都要看
             if name == "health":
                 dlg.tabs.setSelectedIndex(page)
                 _show(qapp, dlg)
+            elif name == "settings":
+                dlg.nav.set_selected(page)
+                _show(qapp, dlg)
+                assert dlg.pages.currentIndex() == page
             widgets += [w for w in dlg.findChildren(QWidget) if w.isVisible()]
             areas += [
                 a.horizontalScrollBar().maximum() for a in dlg.findChildren(fluentqt.ScrollView) if a.isVisible()
@@ -349,10 +353,12 @@ def test_settings_cards_grow_with_wrapped_text(qapp, make_dialog):
     dlg = make_dialog("settings")
     _show(qapp, dlg)
     dlg.resize(dlg.minimumWidth(), dlg.height())
-    for _ in range(4):
-        qapp.processEvents()
-    for card in dlg.findChildren(fluentqt.SettingCard):
-        assert card.height() >= card.heightForWidth(card.width()), card.title()
+    for page in range(dlg.pages.count()):
+        dlg.nav.set_selected(page)
+        for _ in range(4):
+            qapp.processEvents()
+        for card in dlg.pages.currentWidget().findChildren(fluentqt.SettingCard):
+            assert card.height() >= card.heightForWidth(card.width()), card.title()
 
 
 def test_settings_family_switch_updates_open_dialog(qapp, theme, make_dialog):

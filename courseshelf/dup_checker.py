@@ -12,6 +12,7 @@ import re
 from typing import Callable, Iterator
 import unicodedata
 
+from courseshelf.hanzi import fold
 from courseshelf.models import Course
 from courseshelf.url_parser import normalize_cloud_url_for_compare, normalize_url_for_compare
 
@@ -124,37 +125,12 @@ def parse_check_lines(text: str) -> list[CheckQuery]:
 # 名稱正規化與相似度
 # ----------------------------------------------------------------------
 
-# 常見於課程名稱的簡繁對照（簡體在前）。比對時一律轉成簡體，賣家清單常用簡體、收藏常用繁體也能對上。
-_S2T_PAIRS = (
-    "课課 画畫 绘繪 进進 阶階 学學 础礎 实實 战戰 设設 计計 场場 动動 观觀 颜顏 级級 体體 构構 图圖 线線 涂塗 风風 写寫 质質 头頭 发發 发髮 "
-    "饰飾 机機 创創 视視 频頻 讲講 师師 习習 练練 专專 业業 综綜 译譯 软軟 术術 艺藝 结結 灯燈 层層 笔筆 数數 码碼 应應 从從 开開 门門 "
-    "选選 简簡 单單 张張 侧側 势勢 态態 绪緒 气氣 围圍 筑築 宝寶 属屬 肤膚 织織 兽獸 龙龍 鸟鳥 马馬 鱼魚 猫貓 树樹 叶葉 云雲 电電 脑腦 "
-    "游遊 戏戲 产產 广廣 韩韓 国國 欧歐 东東 时時 间間 长長 达達 节節 带帶 赠贈 买買 卖賣 价價 钱錢 号號 网網 盘盤 链鏈 载載 压壓 缩縮 "
-    "历歷 读讀 书書 记記 认認 识識 这這 个個 们們 为為 与與 对對 将將 还還 没沒 会會 后後 里裡 么麼 来來 过過 说說 话話 见見 现現 际際 "
-    "无無 尽盡 极極 华華 丽麗 梦夢 骑騎 枪槍 剑劍 弹彈 车車 舰艦 飞飛 轮輪 换換 变變 状狀 阴陰 调調 补補 雕雕 众眾 亚亞 场場 环環 "
-    "传傳 统統 现現 资資 讯訊 汉漢 语語 词詞 声聲 乐樂 剧劇 摄攝 镜鏡 胶膠 贴貼 册冊 页頁 键鍵 鼠鼠 标標 签簽 组組 织織 连連 续續 "
-    "辑輯 剪剪 辅輔 导導 测測 试試 题題 类類 别別 种種 广廣 总總 览覽 纹紋 质質 炼煉 铅鉛 钢鋼 铁鐵 银銀 铜銅 锐銳 锋鋒 齿齒 "
-    "妆妝 庄莊 发髮 须鬚 胡鬍 脸臉 颈頸 肩肩 臂臂 腰腰 脚腳 迹跡 闪閃 烁爍 晕暈 渐漸 叠疊 扩擴 缘緣 净淨 浅淺 浓濃 湿濕 润潤 "
-    "边邊 虚虛 质質 场場 剧劇 饭飯 吃吃 盖蓋 帘簾 窗窗 墙牆 厅廳 楼樓 园園 宫宮 庙廟 塔塔 桥橋 岛島 岩岩 沙沙 冰冰 雾霧 雷雷 "
-    "伞傘 灵靈 怀懷 恋戀 爱愛 亲親 宠寵 战戰 枪槍 炮砲 军軍 帅帥 赛賽 队隊 员員 务務 购購 费費 优優 惠惠 双雙 两兩 万萬 亿億 制製 范範 板闆 只隻 台臺 干幹 后後 准準 系係 系繫 "
-)
-
-
-def _build_t2s() -> dict[int, str]:
-    table: dict[int, str] = {}
-    for pair in _S2T_PAIRS.split():
-        if len(pair) == 2 and pair[0] != pair[1]:
-            table[ord(pair[1])] = pair[0]
-    return table
-
-
-_T2S = _build_t2s()
 _NOISE_RE = re.compile(r"[\s\W_]+", re.UNICODE)
 
 
 def normalize_name(text: str) -> str:
-    """全形轉半形、轉小寫、繁轉簡（常用字）、去掉空白與標點，只留文字。"""
-    text = unicodedata.normalize("NFKC", text or "").casefold().translate(_T2S)
+    """全形轉半形、轉小寫、繁轉簡、去掉空白與標點，只留文字。"""
+    text = fold(unicodedata.normalize("NFKC", text or ""))
     return _NOISE_RE.sub("", text)
 
 

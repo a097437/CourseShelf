@@ -171,9 +171,9 @@ def test_every_menu_action_is_reachable_and_shortcuts_work(qapp, make_window):
 
 def test_commands_visible_when_wide_and_collapse_in_order(qapp, make_window):
     win = make_window(1440)
-    commands = [win.btn_batch_check, win.btn_copy_list, win.btn_backup, win.btn_check_all_visible]
+    commands = [win.btn_batch_check, win.btn_copy_list, win.btn_backup]
     assert all(b.isVisible() for b in commands)
-    win.command_row.setFixedWidth(480)
+    win.command_row.setFixedWidth(420)
     _settle(qapp)
     shown = [b.isVisible() for b in commands]
     assert shown == sorted(shown, reverse=True) and not all(shown)

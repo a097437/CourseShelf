@@ -25,6 +25,7 @@ from courseshelf.folder_scan import (
     find_archives,
     scan_folder,
 )
+from courseshelf.hanzi import fold
 from courseshelf.i18n import S
 from courseshelf.models import Course, DownloadStatus, FolderScanResult, format_size_bytes
 from courseshelf.naming import DEFAULT_FOLDER_TEMPLATE, RenamePlan, RenameStatus, apply_rename, plan_renames
@@ -175,7 +176,7 @@ def drive_offline_message(path: str, label: str) -> str:
 
 def filter_tree_text(tree_text: str, needle: str) -> str:
     """只留下符合的行，以及它們所在的上層資料夾。"""
-    needle = needle.strip().casefold()
+    needle = fold(needle.strip())
     lines = tree_text.splitlines()
     if not needle:
         return "\n".join(lines)
@@ -185,7 +186,7 @@ def filter_tree_text(tree_text: str, needle: str) -> str:
         depth = (len(line) - len(line.lstrip(" "))) // 2
         while stack and stack[-1][0] >= depth:
             stack.pop()
-        if needle in line.strip().casefold():
+        if needle in fold(line.strip()):
             keep.add(i)
             keep.update(idx for _, idx in stack)
         if line.rstrip().endswith("/"):

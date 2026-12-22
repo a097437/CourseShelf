@@ -9,7 +9,7 @@ from PySide6.QtCore import QDate, QLocale, Qt
 from PySide6.QtGui import QStandardItem
 from PySide6.QtWidgets import QAbstractItemView, QFormLayout, QHBoxLayout, QLayout, QVBoxLayout, QWidget
 
-from courseshelf.i18n import LANG_EN, S, current_language
+from courseshelf.i18n import LANG_EN, LANG_ZH_CN, S, current_language
 from courseshelf.models import CourseResource, normalize_iso_date
 from courseshelf.ui.fluent import ButtonStyle, Grid, Role, button, label
 from courseshelf.url_parser import parse_cloud_share_text
@@ -19,6 +19,8 @@ def _calendar_locale() -> QLocale:
     """月份與星期跟著介面語言，不跟著 Windows 的地區設定。"""
     if current_language() == LANG_EN:
         return QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
+    if current_language() == LANG_ZH_CN:
+        return QLocale(QLocale.Language.Chinese, QLocale.Script.SimplifiedHanScript, QLocale.Country.China)
     return QLocale(QLocale.Language.Chinese, QLocale.Script.TraditionalHanScript, QLocale.Country.Taiwan)
 
 

@@ -210,6 +210,9 @@ def test_drawer_lists_matching_lines(qapp, db, image_store) -> None:
     drawer.search_text = " color "
     drawer.set_course(course)
     assert drawer.lbl_outline_match.text() == "1. Color 練習\n2. Color 練習\n3. Color 練習"
+    drawer.search_text = "color 练习"  # 繁簡互通
+    drawer.set_course(course)
+    assert drawer.lbl_outline_match.text().startswith("1. Color 練習")
     drawer.search_text = "沒有這個字"
     drawer.set_course(course)
     assert not hasattr(drawer, "lbl_outline_match")

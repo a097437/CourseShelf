@@ -8,7 +8,16 @@ from typing import Callable
 import fluentqt as fluent
 from PySide6.QtCore import QProcess, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QDesktopServices
-from PySide6.QtWidgets import QButtonGroup, QFileDialog, QLineEdit, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QFileDialog,
+    QHBoxLayout,
+    QLineEdit,
+    QSizePolicy,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from courseshelf import __version__
 from courseshelf.extractors import detect_extractors
@@ -32,6 +41,7 @@ from courseshelf.ui.fluent import (
 from courseshelf.ui.form_widgets import hbox
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.messages import confirm
+from courseshelf.ui.sidebar import NavList
 from courseshelf.ui.theme import ThemeColors, ThemeManager, Tone, family_accent, glass_supported
 from courseshelf.ui.work_dialog import MARGIN, WorkDialog
 from courseshelf.updater import GITHUB_RELEASES_PAGE_URL, download_update_installer
@@ -95,7 +105,13 @@ class _WideRow(QWidget):
 
 
 class SettingsDialog(WorkDialog):
-    """設定對話框：顯示資料存放與備份位置、切換外觀主題與管理自動檢查新版本。"""
+    """設定對話框：左邊選分類，右邊顯示該分類的設定。`page` 是一開始顯示的分類。"""
+
+    PAGE_GENERAL = "general"
+    PAGE_APPEARANCE = "appearance"
+    PAGE_FOLDER = "folder"
+    PAGE_CLOUD = "cloud"
+    PAGE_ABOUT = "about"
 
     def __init__(
         self,
@@ -110,6 +126,7 @@ class SettingsDialog(WorkDialog):
         rclone_remote: str = "",
         rclone_extra_args: str = "",
         language: str = DEFAULT_LANGUAGE,
+        page: str = PAGE_GENERAL,
         parent=None,
     ) -> None:
         super().__init__(S.settings_title, parent)
@@ -118,43 +135,66 @@ class SettingsDialog(WorkDialog):
         self._backups_dir = self._data_dir / "backups"
         self._theme_manager = theme_manager
         self._on_check_update_callback = on_check_update_callback
-        self.setMinimumWidth(600)
+        self.setMinimumWidth(720)
 
-        # 設定項目放在可捲動區域：螢幕較矮的筆電也看得到底部的按鈕
-        self.scroll = ClearScroll(self)
-        self.scroll.setHorizontalScrollMode(ClearScroll.ScrollMode.Disabled)
-        self.scroll.setWidgetResizable(True)
-        self._content = QWidget(self.scroll)
-        root = QVBoxLayout(self._content)
-        root.setContentsMargins(MARGIN, 4, MARGIN, 16)
-        root.setSpacing(20)
-        root.addWidget(self._build_data_group())
-        root.addWidget(self._build_appearance_group(language))
-        root.addWidget(self._build_update_group(auto_check_updates))
-        root.addWidget(self._build_folder_group(folder_name_template, extractor_path))
-        root.addWidget(self._build_rclone_group(rclone_path, rclone_remote, rclone_extra_args))
-        root.addStretch(1)
-        cards = [*self._content.findChildren(fluent.SettingGroup), *self._content.findChildren(fluent.SettingCard)]
-        for box in cards:
-            # 預設固定成單行說明的高度，說明換行時會被切掉；改成依實際寬度決定高度
-            policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
-            policy.setHeightForWidth(True)
-            box.setSizePolicy(policy)
-        self.scroll.setWidget(self._content)
-        self.body.setContentsMargins(0, 8, 0, 0)
-        self.body.addWidget(self.scroll)
+        self.nav = NavList(self, name=S.settings_nav_name)
+        self.nav.setFixedWidth(190)
+        self.pages = QStackedWidget(self)
+        self._build_general_page(language)
+        self._build_appearance_page()
+        self._build_folder_page(folder_name_template, extractor_path)
+        self._build_rclone_page(rclone_path, rclone_remote, rclone_extra_args)
+        self._build_about_page(auto_check_updates)
+        for i in range(self.pages.count()):
+            self.pages.widget(i).widget().layout().addStretch(1)  # 多的高度留在下面，不要把卡片拉高
+        self.nav.fit_to_rows()
+        self.nav.set_colors(theme_manager.colors)
+        theme_manager.theme_changed.connect(self.nav.set_colors)
+        self.nav.changed.connect(self._on_nav_changed)
+        self.nav.set_selected(max(0, self.nav.row_of(page)))
+
+        columns = QHBoxLayout()
+        columns.setSpacing(4)
+        columns.addWidget(self.nav, 0, Qt.AlignmentFlag.AlignTop)
+        columns.addWidget(self.pages, 1)
+        self.body.setContentsMargins(12, 12, 0, 0)
+        self.body.addLayout(columns)
 
         self.add_action(
             button(S.settings_btn_close, self, style=ButtonStyle.Accent, on_click=self.accept), default=True
         )
-        self.fit_to_screen(QSize(720, 800))
+        self.fit_to_screen(QSize(880, 620))
 
-    # ---- 各組設定 ----
+    # ---- 分類 ----
+    def _page(self, key: str, title: str, icon: str) -> QWidget:
+        """新增一個分類。每頁各自捲動：螢幕較矮的筆電也看得到底部的按鈕。"""
+        scroll = ClearScroll(self.pages)
+        scroll.setHorizontalScrollMode(ClearScroll.ScrollMode.Disabled)
+        scroll.setWidgetResizable(True)
+        page = QWidget(scroll)
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(16, 0, MARGIN, 16)
+        lay.setSpacing(6)
+        lay.addWidget(label(title, page, Role.Subtitle))
+        lay.addSpacing(6)
+        scroll.setWidget(page)
+        self.pages.addWidget(scroll)
+        self.nav.add(title, key, icon)
+        return page
+
+    def _on_nav_changed(self) -> None:
+        row = next((r for r in range(self.nav.count()) if self.nav.is_selected(r)), -1)
+        if row >= 0:
+            self.pages.setCurrentIndex(row)
+        else:  # Ctrl＋點擊會取消選取；左邊一定要標出目前的分類
+            QTimer.singleShot(0, self, lambda: self.nav.set_selected(self.pages.currentIndex()))
+
+    # ---- 各頁設定 ----
     def _card(
-        self, group: fluent.SettingGroup, icon: str, title: str, description: str, action: QWidget, *, wide: bool = False
+        self, page: QWidget, icon: str, title: str, description: str, action: QWidget, *, wide: bool = False
     ) -> fluent.SettingCard:
         """`wide=True` 把操作區放在說明下方並撐滿寬度，給路徑這類要較長空間的欄位。"""
-        card = fluent.SettingCard(icon, title, description, group)
+        card = fluent.SettingCard(icon, title, description, page)
         mode = fluent.SettingCard.LayoutMode
         card.setLayoutMode(mode.Stacked if wide else mode.Inline)
         card.setActionWidget(action)
@@ -162,24 +202,35 @@ class SettingsDialog(WorkDialog):
         if field is not None and not isinstance(field, fluent.Button):
             field.setAccessibleName(title)
             field.setAccessibleDescription(description)
-        group.addCard(card)
+        # 預設固定成單行說明的高度，說明換行時會被切掉；改成依實際寬度決定高度
+        policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        policy.setHeightForWidth(True)
+        card.setSizePolicy(policy)
+        page.layout().addWidget(card)
         return card
 
-    def _build_data_group(self) -> fluent.SettingGroup:
-        group = fluent.SettingGroup(S.settings_data_group, "", self._content)
-        self.path_edit = line_edit(group, str(self._data_dir))
+    def _build_general_page(self, language: str) -> None:
+        page = self._page(self.PAGE_GENERAL, S.settings_general_group, "options")
+        self.language_combo = combo(page, [(name, code) for code, name in LANGUAGE_CHOICES])
+        self.language_combo.setCurrentIndex(max(0, self.language_combo.findData(normalize_language(language))))
+        self._initial_language = self.language
+        self._card(
+            page, fluent.Icons.World, S.settings_language_label, S.settings_language_restart, self.language_combo
+        )
+        self.language_combo.setMinimumWidth(220)
+
+        self.path_edit = line_edit(page, str(self._data_dir))
         self.path_edit.setReadOnly(True)
         self.path_edit.setCursorPosition(0)
-        self.btn_open_dir = button(S.settings_btn_open_folder, group, on_click=self._open_data_folder)
-        self.btn_open_backups = button(S.settings_btn_open_backups, group, on_click=self._open_backups_folder)
+        self.btn_open_dir = button(S.settings_btn_open_folder, page, on_click=self._open_data_folder)
+        self.btn_open_backups = button(S.settings_btn_open_backups, page, on_click=self._open_backups_folder)
         row = _WideRow((self.path_edit, 1), self.btn_open_dir, self.btn_open_backups)
-        self._card(group, fluent.Icons.Folder, S.settings_data_title, S.settings_data_desc, row, wide=True)
-        return group
+        self._card(page, fluent.Icons.Folder, S.settings_data_title, S.settings_data_desc, row, wide=True)
 
-    def _build_appearance_group(self, language: str) -> fluent.SettingGroup:
-        group = fluent.SettingGroup(S.settings_appearance_group, "", self._content)
+    def _build_appearance_page(self) -> None:
+        page = self._page(self.PAGE_APPEARANCE, S.settings_appearance_group, "color")
         self.theme_combo = combo(
-            group,
+            page,
             [
                 (S.settings_theme_system, ThemeMode.SYSTEM.value),
                 (S.settings_theme_light, ThemeMode.LIGHT.value),
@@ -189,9 +240,9 @@ class SettingsDialog(WorkDialog):
         )
         self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(self._theme_manager.mode.value)))
         self.theme_combo.currentIndexChanged.connect(self._on_theme_changed)
-        self._card(group, fluent.Icons.Brightness, S.settings_theme_label, "", self.theme_combo)
+        self._card(page, fluent.Icons.Brightness, S.settings_theme_label, "", self.theme_combo)
 
-        self.family_combo = combo(group)
+        self.family_combo = combo(page)
         for family, name in (
             (ColorFamily.DEFAULT, S.settings_family_default),
             (ColorFamily.MORANDI_BLUE, S.settings_family_morandi_blue),
@@ -203,10 +254,10 @@ class SettingsDialog(WorkDialog):
             self.family_combo.addItem(make_icon("swatch", family_accent(family)), name, family.value)
         self.family_combo.setCurrentIndex(self.family_combo.findData(self._theme_manager.family.value))
         self.family_combo.currentIndexChanged.connect(self._on_family_changed)
-        self.card_family = self._card(group, fluent.Icons.Color, S.settings_family_label, "", self.family_combo)
+        self.card_family = self._card(page, fluent.Icons.Color, S.settings_family_label, "", self.family_combo)
 
         self.material_combo = combo(
-            group,
+            page,
             [
                 (S.settings_material_solid, WindowMaterial.SOLID.value),
                 (S.settings_material_mica, WindowMaterial.MICA.value),
@@ -217,86 +268,74 @@ class SettingsDialog(WorkDialog):
         self.material_combo.currentIndexChanged.connect(
             lambda _i: self._theme_manager.set_material(WindowMaterial(self.material_combo.currentData()))
         )
-        self.card_material = self._card(group, fluent.Icons.Desktop, S.settings_material_label, "", self.material_combo)
+        self.card_material = self._card(page, fluent.Icons.Desktop, S.settings_material_label, "", self.material_combo)
 
-        self.transparency_slider = fluent.Slider(Qt.Orientation.Horizontal, group)
+        self.transparency_slider = fluent.Slider(Qt.Orientation.Horizontal, page)
         self.transparency_slider.setRange(0, 100)
         self.transparency_slider.setSingleStep(5)
         self.transparency_slider.setPageStep(20)
         self.transparency_slider.setValue(self._theme_manager.transparency)
         self.transparency_slider.valueChanged.connect(self._theme_manager.set_transparency)
         self.card_transparency = self._card(
-            group, fluent.Icons.View, S.settings_transparency_label, "", self.transparency_slider
+            page, fluent.Icons.View, S.settings_transparency_label, "", self.transparency_slider
         )
         for signal in (self._theme_manager.theme_changed, self._theme_manager.glass_changed):
             signal.connect(self._refresh_appearance_rows)
         self._refresh_appearance_rows(self._theme_manager.colors)
 
-        self.language_combo = combo(group, [(name, code) for code, name in LANGUAGE_CHOICES])
-        self.language_combo.setCurrentIndex(max(0, self.language_combo.findData(normalize_language(language))))
-        self._initial_language = self.language
-        self._card(
-            group, fluent.Icons.World, S.settings_language_label, S.settings_language_restart, self.language_combo
-        )
-        for box in (
-            self.theme_combo, self.family_combo, self.material_combo, self.transparency_slider, self.language_combo
-        ):
+        for box in (self.theme_combo, self.family_combo, self.material_combo, self.transparency_slider):
             box.setMinimumWidth(220)
-        return group
 
-    def _build_update_group(self, auto_check: bool) -> fluent.SettingGroup:
-        group = fluent.SettingGroup(S.settings_update_group, "", self._content)
-        self.btn_check_update_now = button(S.settings_btn_check_now, group, on_click=self._on_check_now_clicked)
+    def _build_about_page(self, auto_check: bool) -> None:
+        page = self._page(self.PAGE_ABOUT, S.settings_update_group, "info")
+        self.btn_check_update_now = button(S.settings_btn_check_now, page, on_click=self._on_check_now_clicked)
         version = S.settings_current_version_label.format(version=__version__)
-        self._card(group, fluent.Icons.Info, version, "", self.btn_check_update_now)
-        self.switch_auto_update = fluent.ToggleSwitch(group)
+        self._card(page, fluent.Icons.Info, version, "", self.btn_check_update_now)
+        self.switch_auto_update = fluent.ToggleSwitch(page)
         self.switch_auto_update.setIsOn(auto_check)
-        self._card(group, fluent.Icons.Sync, S.settings_auto_check_checkbox, "", self.switch_auto_update)
-        return group
+        self._card(page, fluent.Icons.Sync, S.settings_auto_check_checkbox, "", self.switch_auto_update)
 
-    def _build_folder_group(self, template: str, extractor: str) -> fluent.SettingGroup:
-        group = fluent.SettingGroup(S.settings_folder_group, "", self._content)
-        self.template_edit = line_edit(group, template, DEFAULT_FOLDER_TEMPLATE)
+    def _build_folder_page(self, template: str, extractor: str) -> None:
+        page = self._page(self.PAGE_FOLDER, S.settings_folder_group, "folder")
+        self.template_edit = line_edit(page, template, DEFAULT_FOLDER_TEMPLATE)
         self._card(
-            group,
+            page,
             fluent.Icons.Edit,
             S.settings_template_label,
             S.rename_fields_hint,
             _WideRow((self.template_edit, 1)),
             wide=True,
         )
-        self.extractor_edit = line_edit(group, extractor, S.settings_extractor_auto, clear=True)
-        browse = button(S.settings_extractor_browse, group, on_click=self._browse_extractor)
+        self.extractor_edit = line_edit(page, extractor, S.settings_extractor_auto, clear=True)
+        browse = button(S.settings_extractor_browse, page, on_click=self._browse_extractor)
         self.card_extractor = self._card(
-            group, fluent.Icons.File, S.settings_extractor_label, "", _WideRow((self.extractor_edit, 1), browse), wide=True
+            page, fluent.Icons.File, S.settings_extractor_label, "", _WideRow((self.extractor_edit, 1), browse), wide=True
         )
         self.extractor_edit.editingFinished.connect(self._refresh_extractor_label)
         self._refresh_extractor_label()
-        return group
 
-    def _build_rclone_group(self, path: str, remote: str, extra_args: str) -> fluent.SettingGroup:
-        group = fluent.SettingGroup(S.settings_rclone_group, "", self._content)
-        self.rclone_edit = line_edit(group, path, S.settings_rclone_auto, clear=True)
-        browse = button(S.settings_extractor_browse, group, on_click=self._browse_rclone)
+    def _build_rclone_page(self, path: str, remote: str, extra_args: str) -> None:
+        page = self._page(self.PAGE_CLOUD, S.settings_rclone_group, "upload")
+        self.rclone_edit = line_edit(page, path, S.settings_rclone_auto, clear=True)
+        browse = button(S.settings_extractor_browse, page, on_click=self._browse_rclone)
         self.card_rclone = self._card(
-            group, fluent.Icons.Upload, S.settings_rclone_path_label, "", _WideRow((self.rclone_edit, 1), browse), wide=True
+            page, fluent.Icons.Upload, S.settings_rclone_path_label, "", _WideRow((self.rclone_edit, 1), browse), wide=True
         )
-        self.remote_edit = line_edit(group, remote, S.settings_rclone_remote_placeholder)
-        self.btn_rclone_test = button(S.settings_rclone_test, group, on_click=self.check_rclone_remotes)
+        self.remote_edit = line_edit(page, remote, S.settings_rclone_remote_placeholder)
+        self.btn_rclone_test = button(S.settings_rclone_test, page, on_click=self.check_rclone_remotes)
         self._card(
-            group,
+            page,
             fluent.Icons.Cloud,
             S.settings_rclone_remote_label,
             S.settings_rclone_hint,
             _WideRow((self.remote_edit, 1), self.btn_rclone_test),
             wide=True,
         )
-        self.notice_rclone = Notice(group)
-        group.addCard(self.notice_rclone)
-        self.notice_rclone.setText("")  # 加進群組時會被顯示出來；有檢查結果才要出現
-        self.rclone_args_edit = line_edit(group, extra_args, S.settings_rclone_args_placeholder)
+        self.notice_rclone = Notice(page)
+        page.layout().addWidget(self.notice_rclone)
+        self.rclone_args_edit = line_edit(page, extra_args, S.settings_rclone_args_placeholder)
         self._card(
-            group,
+            page,
             fluent.Icons.Settings,
             S.settings_rclone_args_label,
             "",
@@ -306,7 +345,6 @@ class SettingsDialog(WorkDialog):
         self.rclone_edit.editingFinished.connect(self._refresh_rclone_label)
         self.remote_edit.editingFinished.connect(self._validate_remote)
         self._refresh_rclone_label()
-        return group
 
     @property
     def auto_check_updates(self) -> bool:

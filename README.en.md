@@ -41,7 +41,7 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 - **Description and syllabus snapshots**: when a course link is read, its description and syllabus are saved as plain text, so you can still read, copy and search them after the page is gone.
 - **Library health check**: find missing folders, possible duplicate courses and unused images in the background, then fix them one by one or clean up in one step.
 - **Glass effect**: switch the window to soft glass (wallpaper tint) or clear glass (shows what is behind it), with a transparency slider. Needs Windows 11 22H2 or later.
-- **English or Traditional Chinese UI**: switch the language in Settings → Appearance; it applies after a restart.
+- **English, Traditional Chinese or Simplified Chinese UI**: switch the language in Settings → General; it applies after a restart.
 
 ### Keyboard Shortcuts
 
