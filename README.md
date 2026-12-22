@@ -1,6 +1,6 @@
 # 課程收藏簿（CourseShelf）
 
-[繁體中文](README.md) | [English](README.en.md)
+[繁體中文](README.md) | [简体中文](README.zh-CN.md) | [English](README.en.md)
 
 **課程收藏簿（CourseShelf）** 是一款專為 **Windows 10 / 11** 打造的免費、開源純原生桌面應用程式，讓你輕鬆建立並管理自己在各個線上學習平台購買過的繪圖、3D 與各類線上課程清單。
 
@@ -143,11 +143,11 @@ pyinstaller CourseShelf.spec --noconfirm --clean
 
 ### 2. 使用 Inno Setup 6 製作 Windows 安裝程式
 
-1. 安裝 [Inno Setup 6](https://jrsoftware.org/isinfo.php)。
+1. 安裝 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（6.5 以上），並確認它的 `Languages` 資料夾裡有 `ChineseTraditional.isl` 與 `ChineseSimplified.isl`；沒有的話，可以從 [Inno Setup 官方儲存庫](https://github.com/jrsoftware/issrc/tree/main/Files/Languages) 取得。
 2. 先完成上方 PyInstaller 打包步驟，確認 `dist\CourseShelf\CourseShelf.exe` 已產生。
 3. 在終端機執行：
    ```powershell
-   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.2.0 installer\CourseShelf.iss
+   & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.2.0 installer\CourseShelf.iss
    ```
 4. 編譯完成後將於 `dist\` 產出 `CourseShelf-Setup-1.2.0.exe`。
 

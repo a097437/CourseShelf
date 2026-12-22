@@ -14,10 +14,11 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from courseshelf import __version__
-from courseshelf.i18n import S
+from courseshelf.i18n import LANG_ZH_CN, S, current_language
 from courseshelf.models import UpdateCheckResult
 
 GITHUB_REPO = "a097437/CourseShelf"
+SIMPLIFIED_NOTES_HEADING = "## 简体中文"  # 發布說明裡，這個標題之後是簡體中文
 GITHUB_RELEASES_PAGE_URL = f"https://github.com/{GITHUB_REPO}/releases"
 GITHUB_LATEST_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_LATEST_REDIRECT_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -224,6 +225,12 @@ def check_latest_release(
         release_notes=str(payload.get("body") or "").strip(),
         published_at=str(payload.get("published_at") or "").strip(),
     )
+
+
+def notes_for_language(notes: str) -> str:
+    """發布說明有繁體與簡體兩段，只留下符合介面語言的那一段；舊版的說明只有繁體。"""
+    traditional, heading, simplified = notes.partition(SIMPLIFIED_NOTES_HEADING)
+    return (simplified if heading and current_language() == LANG_ZH_CN else traditional).strip()
 
 
 def download_update_installer(

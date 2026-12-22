@@ -1,6 +1,13 @@
 # 更新紀錄（Changelog）
 
+[繁體中文](CHANGELOG.md) | [简体中文](CHANGELOG.zh-CN.md)
+
 本專案所有重要變更皆記錄於此檔案中，版本號遵循[語意化版本 2.0.0（Semantic Versioning）](https://semver.org/lang/zh-TW/)規範。
+
+## [未發布]
+
+### 變更
+- 更新視窗的更新內容會跟著介面語言顯示繁體或簡體中文。
 
 ## [1.9.5] - 2026-12-22
 
