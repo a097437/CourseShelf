@@ -5,7 +5,8 @@
   #define MyAppVersion "1.9.5"
 #endif
 
-#define MyAppName "課程收藏簿"
+; 名稱跟著安裝語言走，內容在 [CustomMessages]
+#define MyAppName "{cm:AppDisplayName}"
 #define MyAppEnglishName "CourseShelf"
 #define MyAppExeName "CourseShelf.exe"
 #define MyAppPublisher "CourseShelf Contributors"
@@ -44,7 +45,23 @@ RestartApplications=no
 
 [Languages]
 Name: "chinesetraditional"; MessagesFile: "compiler:Languages\ChineseTraditional.isl"
+Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[CustomMessages]
+chinesetraditional.AppDisplayName=課程收藏簿
+chinesesimplified.AppDisplayName=课程收藏簿
+english.AppDisplayName=課程收藏簿
+chinesetraditional.UninstallShortcut=解除安裝 課程收藏簿
+chinesesimplified.UninstallShortcut=卸载 课程收藏簿
+english.UninstallShortcut=解除安裝 課程收藏簿
+; 第一次啟動時的介面語言，代碼與 courseshelf/i18n.py 相同
+chinesetraditional.AppLanguage=zh_TW
+chinesesimplified.AppLanguage=zh_CN
+english.AppLanguage=en
+chinesetraditional.KeepData=是否要保留您的個人課程清單與封面圖片資料？%n%n資料位置：%1%n%n• 點選「是 (Yes)」：保留資料（建議，重新安裝或升級後可繼續使用）%n• 點選「否 (No)」：永久刪除所有課程資料庫與封面圖片
+chinesesimplified.KeepData=是否保留您的个人课程列表和封面图片数据？%n%n数据位置：%1%n%n• 点击“是 (Yes)”：保留数据（推荐，重新安装或升级后可以继续使用）%n• 点击“否 (No)”：永久删除所有课程数据库和封面图片
+english.KeepData=Keep your course list and cover images?%n%nLocation: %1%n%n• Yes: keep the data (recommended; you can use it again after reinstalling or upgrading)%n• No: permanently delete the course database and all cover images
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -52,6 +69,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; 升級時先清掉舊版的程式元件，避免不同版本的 Qt 檔案混在一起；使用者資料在 %APPDATA%，不受影響
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
+; 升級時換了安裝語言，捷徑名稱會不同；先刪掉另一種名稱，才不會留下兩個捷徑
+Type: files; Name: "{group}\課程收藏簿.lnk"; Languages: chinesesimplified
+Type: files; Name: "{group}\解除安裝 課程收藏簿.lnk"; Languages: chinesesimplified
+Type: files; Name: "{autodesktop}\課程收藏簿.lnk"; Languages: chinesesimplified; Tasks: desktopicon
+Type: files; Name: "{group}\课程收藏簿.lnk"; Languages: chinesetraditional english
+Type: files; Name: "{group}\卸载 课程收藏簿.lnk"; Languages: chinesetraditional english
+Type: files; Name: "{autodesktop}\课程收藏簿.lnk"; Languages: chinesetraditional english; Tasks: desktopicon
 
 [Files]
 Source: "..\dist\CourseShelf\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
@@ -59,11 +83,18 @@ Source: "..\dist\CourseShelf\*"; DestDir: "{app}"; Flags: ignoreversion recurses
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\解除安裝 {#MyAppName}"; Filename: "{uninstallexe}"
+Name: "{group}\{cm:UninstallShortcut}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
+; 記下安裝時選的語言；程式只在第一次啟動、還沒有設定檔時讀取
+[INI]
+Filename: "{app}\install.ini"; Section: "Setup"; Key: "Language"; String: "{cm:AppLanguage}"
+
+[UninstallDelete]
+Type: files; Name: "{app}\install.ini"
+
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -77,10 +108,7 @@ begin
     if DirExists(DataDir) and (not UninstallSilent) then
     begin
       Answer := MsgBox(
-        '是否要保留您的個人課程清單與封面圖片資料？' + #13#10 + #13#10 +
-        '資料位置：' + DataDir + #13#10 + #13#10 +
-        '• 點選「是 (Yes)」：保留資料（建議，重新安裝或升級後可繼續使用）' + #13#10 +
-        '• 點選「否 (No)」：永久刪除所有課程資料庫與封面圖片',
+        FmtMessage(CustomMessage('KeepData'), [DataDir]),
         mbConfirmation,
         MB_YESNO or MB_DEFBUTTON1
       );

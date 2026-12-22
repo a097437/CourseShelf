@@ -67,7 +67,7 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 ## Download & Installation (Windows 10 / 11)
 
 1. Go to the **GitHub Releases** page and download `CourseShelf-Setup-x.y.z.exe`.
-2. Run the installer to set up Start Menu and optional Desktop shortcuts.
+2. Run the installer, choose a language (Traditional Chinese, Simplified Chinese or English), then set up Start Menu and optional Desktop shortcuts.
 3. When uninstalling, the uninstaller asks whether you want to keep or delete your personal course database and cover images.
 
 #### Note on Windows SmartScreen Warning (Unsigned Installer)

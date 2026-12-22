@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import configparser
 from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
+import sys
 
 from courseshelf.i18n import DEFAULT_LANGUAGE, normalize_language
 from courseshelf.models import (
@@ -28,6 +30,18 @@ def _bounded(value: object, default: int, low: int = 0, high: int = 100) -> int:
         return max(low, min(high, int(value)))  # type: ignore[call-overload]
     except (TypeError, ValueError, OverflowError):
         return default
+
+
+def installed_language() -> str:
+    """安裝時選的語言；不是用安裝檔安裝的，就用預設語言。"""
+    if not getattr(sys, "frozen", False):
+        return DEFAULT_LANGUAGE
+    parser = configparser.ConfigParser()
+    try:
+        parser.read(Path(sys.executable).with_name("install.ini"), encoding="utf-8")
+        return normalize_language(parser.get("Setup", "Language", fallback=DEFAULT_LANGUAGE))
+    except (OSError, UnicodeDecodeError, configparser.Error):
+        return DEFAULT_LANGUAGE
 
 
 @dataclass
@@ -110,7 +124,7 @@ class SettingsStore:
 
     def load(self) -> AppSettings:
         if not self.settings_path.is_file():
-            return AppSettings()
+            return AppSettings(language=installed_language())
         try:
             raw = json.loads(self.settings_path.read_text(encoding="utf-8"))
             if not isinstance(raw, dict):

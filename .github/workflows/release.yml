@@ -50,7 +50,7 @@ jobs:
           }
           echo "version=$ver" >> $env:GITHUB_OUTPUT
 
-      - name: Ensure Inno Setup 6 and Traditional Chinese language file
+      - name: Ensure Inno Setup 6 and Chinese language files
         shell: pwsh
         run: |
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
@@ -63,9 +63,13 @@ jobs:
             $isccPath = (Get-Command iscc).Source
           }
           $innoDir = Split-Path -Parent $isccPath
-          $langFile = Join-Path $innoDir "Languages\ChineseTraditional.isl"
-          if (-not (Test-Path $langFile)) {
-            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseTraditional.isl" -OutFile $langFile
+          # 固定用同一個版本的官方語言檔，之後改版才不會影響編譯
+          $source = "https://raw.githubusercontent.com/jrsoftware/issrc/6ef32198ef1f7b7b375cd4b6b90896c2a58eb4c2/Files/Languages"
+          foreach ($name in "ChineseTraditional.isl", "ChineseSimplified.isl") {
+            $langFile = Join-Path $innoDir "Languages\$name"
+            if (-not (Test-Path $langFile)) {
+              Invoke-WebRequest -Uri "$source/$name" -OutFile $langFile
+            }
           }
 
       - name: Compile Windows Installer with Inno Setup
@@ -74,6 +78,11 @@ jobs:
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { $iscc = "iscc" }
           & $iscc "/DMyAppVersion=${{ steps.vars.outputs.version }}" "installer\CourseShelf.iss"
+
+      - name: Install in each language and check the result
+        shell: pwsh
+        timeout-minutes: 8
+        run: scripts/check_installer.ps1
 
       - name: Upload Windows Installer artifact
         uses: actions/upload-artifact@v4
