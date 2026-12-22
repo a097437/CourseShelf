@@ -284,6 +284,10 @@ class Strings:
     status_copied_url_list: str = "已將 {count} 門課程（網址與標題）複製到剪貼簿"
     status_copied_cloud_list: str = "已將 {count} 門課程（百度網盤與標題）複製到剪貼簿"
     status_copied_text: str = "已複製至剪貼簿"
+    action_copy_cover: str = "複製封面圖片"
+    status_copied_cover: str = "✓ 已複製封面圖片，可以貼到其他程式"
+    status_no_cover: str = "這門課沒有可以複製的封面圖片"
+    cover_copy_tip: str = "按右鍵可以複製圖片"
     status_copy_empty: str = "目前篩選結果沒有可複製的課程"
     status_quick_paste_nothing: str = "剪貼簿中沒有可辨識的網址、雲端分享文或圖片"
     status_added: str = "已新增課程：{title}"
@@ -1373,6 +1377,10 @@ ENGLISH: dict[str, str] = {
     "status_copied_url_list": "Copied {count} courses (URLs and titles) to the clipboard",
     "status_copied_cloud_list": "Copied {count} courses (Baidu links and titles) to the clipboard",
     "status_copied_text": "Copied to the clipboard",
+    "action_copy_cover": "Copy cover image",
+    "status_copied_cover": "✓ Cover image copied. You can paste it into other apps.",
+    "status_no_cover": "This course has no cover image to copy",
+    "cover_copy_tip": "Right-click to copy the image",
     "status_copy_empty": "No courses to copy in the current results",
     "status_quick_paste_nothing": "The clipboard has no URL, cloud share text or image to add",
     "status_added": "Added: {title}",
@@ -2423,6 +2431,10 @@ SIMPLIFIED: dict[str, str] = {
     "status_copied_url_list": "已将 {count} 门课程（网址与标题）复制到剪贴板",
     "status_copied_cloud_list": "已将 {count} 门课程（百度网盘与标题）复制到剪贴板",
     "status_copied_text": "已复制至剪贴板",
+    "action_copy_cover": "复制封面图片",
+    "status_copied_cover": "✓ 已复制封面图片，可以粘贴到其他程序",
+    "status_no_cover": "这门课没有可以复制的封面图片",
+    "cover_copy_tip": "点击右键可以复制图片",
     "status_copy_empty": "当前筛选结果没有可复制的课程",
     "status_quick_paste_nothing": "剪贴板中没有可识别的网址、云盘分享文本或图片",
     "status_added": "已添加课程：{title}",

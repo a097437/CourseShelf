@@ -154,7 +154,7 @@ from courseshelf.ui.health_dialog import HealthDialog
 from courseshelf.ui.course_drag import MIME_COURSES, dragged_ids
 from courseshelf.ui.filter_picker import ColorFilter, RatingFilter
 from courseshelf.ui.icons import make_icon
-from courseshelf.ui.image_drop import extract_clipboard_image_bytes
+from courseshelf.ui.image_drop import copy_image_to_clipboard, extract_clipboard_image_bytes
 from courseshelf.ui.library_actions import LibraryActions
 from courseshelf.ui.sidebar import SidebarPanel
 from courseshelf.ui.theme import ThemeColors, ThemeManager, current_colors, set_caption_color, set_window_lit
@@ -626,6 +626,11 @@ class MainWindow(LibraryActions, CloudActions, Window):
 
         edit_menu.addSeparator()
 
+        self.act_copy_cover = QAction(S.action_copy_cover, self)
+        self.act_copy_cover.setShortcut(QKeySequence("Ctrl+Shift+C"))
+        self.act_copy_cover.triggered.connect(self.action_copy_cover)
+        edit_menu.addAction(self.act_copy_cover)
+
         self.act_quick_paste = QAction(S.action_quick_paste, self)
         self.act_quick_paste.triggered.connect(self.action_quick_paste)
         edit_menu.addAction(self.act_quick_paste)
@@ -793,6 +798,7 @@ class MainWindow(LibraryActions, CloudActions, Window):
         self.drawer.edit_requested.connect(self._on_drawer_edit)
         self.drawer.folder_action_requested.connect(self._on_folder_action)
         self.drawer.delete_requested.connect(self._on_drawer_delete)
+        self.drawer.copy_cover_requested.connect(lambda cid: self.copy_cover(self.db.get_course(cid)))
         self.drawer.purchase_requested.connect(lambda cid: self.action_mark_purchased(cid))
         self.drawer.collapse_requested.connect(lambda: self.set_drawer_visible(False))
         self.drawer.status_message.connect(lambda msg: self.statusBar().showMessage(msg, 2500))
@@ -1729,6 +1735,24 @@ class MainWindow(LibraryActions, CloudActions, Window):
         course = self.get_selected_course()
         if course is not None:
             self.edit_course(course)
+
+    def action_copy_cover(self) -> None:
+        course = self.get_selected_course()
+        if course is not None:
+            self.copy_cover(course)
+
+    def _cover_path(self, course: Course) -> Path | None:
+        return self.image_store.get_image_path(course.image_filename) if course.image_filename else None
+
+    def copy_cover(self, course: Course | None) -> bool:
+        """把封面圖片放進剪貼簿，貼到聊天、文件或繪圖軟體都會是圖片。"""
+        path = self._cover_path(course) if course is not None else None
+        try:
+            copied = path is not None and copy_image_to_clipboard(path.read_bytes())
+        except OSError:
+            copied = False
+        self.statusBar().showMessage(S.status_copied_cover if copied else S.status_no_cover, 4000)
+        return copied
 
     def edit_course(self, course: Course) -> Course | None:
         fresh = self.db.get_course(course.id)
@@ -2802,6 +2826,9 @@ class MainWindow(LibraryActions, CloudActions, Window):
 
         act_copy_single_url = context.addAction(S.context_copy_single_url_title)
         act_copy_single_cloud = context.addAction(S.context_copy_single_cloud_title)
+        act_copy_cover = context.addAction(S.action_copy_cover)
+        act_copy_cover.setEnabled(self._cover_path(course) is not None)
+        act_copy_cover.triggered.connect(lambda: self.copy_cover(course))
 
         context.addSeparator()
 

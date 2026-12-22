@@ -12,6 +12,7 @@ from PySide6.QtGui import (
     QFont,
     QGuiApplication,
     QImage,
+    QImageReader,
     QPainter,
     QPainterPath,
     QPen,
@@ -79,6 +80,23 @@ def extract_clipboard_image_bytes() -> bytes | None:
 
 
 PREVIEW_SIZE = QSize(240, 137)  # 扣掉外框後是 16:9
+
+
+def copy_image_to_clipboard(raw: bytes | None) -> bool:
+    """把圖片放進剪貼簿，用原本的尺寸；沒有圖片或讀不出來時不動剪貼簿，回傳 False。"""
+    clipboard = QGuiApplication.clipboard()
+    if not raw or clipboard is None:
+        return False
+    buffer = QBuffer()
+    buffer.setData(QByteArray(raw))
+    reader = QImageReader(buffer)
+    reader.setDecideFormatFromContent(True)
+    reader.setAutoTransform(True)  # 手機照片依拍攝方向轉正
+    image = reader.read()
+    if image.isNull():
+        return False
+    clipboard.setImage(image)
+    return True
 
 
 class _ImagePreviewCanvas(QWidget):
@@ -204,6 +222,8 @@ class ImagePickerWidget(QWidget):
         self.act_paste = options.addAction(S.img_btn_paste)
         self.act_paste.triggered.connect(self.paste_from_clipboard)
         options.addSeparator()
+        self.act_copy = options.addAction(S.action_copy_cover)
+        self.act_copy.triggered.connect(self.copy_image)
         self.act_download = options.addAction(S.img_btn_download)
         self.act_download.setToolTip(S.img_btn_download_tip)
         self.act_download.triggered.connect(self.download_image)
@@ -311,6 +331,10 @@ class ImagePickerWidget(QWidget):
             inform(self, S.app_title, S.img_clipboard_empty_msg)
             return False
         return self.load_from_bytes(raw, hint_name="clipboard.png", user_initiated=True)
+
+    def copy_image(self) -> None:
+        copied = copy_image_to_clipboard(self.get_current_image_bytes())
+        self.set_status_message(S.status_copied_cover if copied else S.status_no_cover)
 
     def download_image(self) -> None:
         """把目前的封面存到使用者選的位置，檔名預設是「講師 - 標題」。"""
@@ -425,5 +449,6 @@ class ImagePickerWidget(QWidget):
     def _update_buttons(self) -> None:
         has_img = self.has_image()
         self.act_remove.setEnabled(has_img)
+        self.act_copy.setEnabled(has_img)
         self.act_download.setEnabled(has_img)
         self.act_ocr.setEnabled(has_img and not self._ocr_busy)

@@ -208,6 +208,7 @@ class DetailDrawer(Surface):
     rating_changed = Signal(int, int)  # course_id, 0～5
     color_requested = Signal(str)  # 找出封面顏色相近的課程，#rrggbb
     restore_requested = Signal(int)  # 從回收桶還原
+    copy_cover_requested = Signal(int)
 
     COVER_DECODE_WIDTH = 760
     # 換課程時重建的內容元件；換之前先清掉，避免外部拿到即將刪除的元件
@@ -283,6 +284,11 @@ class DetailDrawer(Surface):
         foot.addWidget(self.btn_open_folder)
         foot.addStretch(1)
         self.more_menu = menu(self)
+        self.act_copy_cover = self.more_menu.addAction(S.action_copy_cover)
+        self.act_copy_cover.triggered.connect(self._on_copy_cover)
+        self.cover_menu = menu(self)  # 在封面上按右鍵
+        self.cover_menu.addAction(self.act_copy_cover)
+        self.more_menu.addSeparator()
         self.act_delete = self.more_menu.addAction(S.drawer_delete_course)
         self.act_delete.triggered.connect(self._on_delete)
         self.btn_more = button(
@@ -386,6 +392,7 @@ class DetailDrawer(Surface):
         self.btn_open_folder.setVisible(bool(course.local_folder.strip()))
         self.btn_edit.setVisible(not course.is_trashed)
         self.btn_restore.setVisible(course.is_trashed)
+        self.act_copy_cover.setEnabled(self._has_cover_file(course))
         self.act_delete.setText(S.trash_delete_forever if course.is_trashed else S.drawer_delete_course)
         self._build_header(course)
         self._build_steps(course)
@@ -522,6 +529,10 @@ class DetailDrawer(Surface):
         self.cover = _Cover(self.body)
         self.cover.set_cover(self._load_cover(course), course.instructor, course.title)
         self._fit_cover()
+        if self._has_cover_file(course):
+            self.cover.setToolTip(S.cover_copy_tip)
+            self.cover.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            self.cover.customContextMenuRequested.connect(self._popup_cover_menu)
         self.body_layout.addWidget(self.cover)
 
         self.lbl_title = label(course.title, self.body, Role.Subtitle, wrap=True, selectable=True)
@@ -761,6 +772,16 @@ class DetailDrawer(Surface):
         self.btn_outline.setAccessibleName(S.drawer_outline_hide_name if opened else S.drawer_outline_show_name)
 
     # ------------------------------------------------------------------
+    def _has_cover_file(self, course: Course) -> bool:
+        return bool(course.image_filename) and self._image_store.get_image_path(course.image_filename) is not None
+
+    def _popup_cover_menu(self, pos: QPoint) -> None:
+        self.cover_menu.popup(self.cover.mapToGlobal(pos))
+
+    def _on_copy_cover(self) -> None:
+        if self._course is not None and self._course.id is not None:
+            self.copy_cover_requested.emit(int(self._course.id))
+
     def _popup_more(self) -> None:
         # 按鈕在面板右下角，選單往上開才不會超出視窗
         size = self.more_menu.sizeHint()

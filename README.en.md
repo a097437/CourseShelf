@@ -57,6 +57,7 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 | `Ctrl+V` | Quick-add from a copied course URL, Baidu/Google Drive share text, or clipboard image |
 | `Ctrl+F` / `Ctrl+K` | Focus the search bar |
 | `Ctrl+E` | Edit the selected course |
+| `Ctrl+Shift+C` | Copy the selected course's cover image |
 | `Ctrl+I` | Show or hide the detail panel |
 | `Ctrl+Shift+D` | Open the batch duplicate check |
 | `Ctrl+A` | Select every course on the page |
