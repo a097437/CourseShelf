@@ -1,24 +1,14 @@
-"""左側導覽欄：快速檢視、歸檔位置、分類標籤三個可收合區段（含數量、選中膠囊與左側強調線）。"""
+"""左側導覽欄：快速檢視、歸檔位置、分類標籤三個可收合區段，最下方是設定。
+
+視窗太窄時改用只有圖示的窄列（`set_compact`），歸檔位置與標籤改從選單挑選。
+"""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QModelIndex, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QFrame,
-    QLabel,
-    QListWidget,
-    QListWidgetItem,
-    QPushButton,
-    QScrollArea,
-    QStyle,
-    QStyledItemDelegate,
-    QStyleOptionViewItem,
-    QToolButton,
-    QVBoxLayout,
-    QWidget,
-)
+import fluentqt as fluent
+from PySide6.QtCore import QItemSelectionModel, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import QAbstractItemView, QVBoxLayout, QWidget
 
 from courseshelf.db import (
     QUICK_VIEW_ALL,
@@ -30,19 +20,20 @@ from courseshelf.db import (
 )
 from courseshelf.i18n import S
 from courseshelf.models import QuickViewCounts, TagCount
-from courseshelf.ui.icons import draw_icon
+from courseshelf.ui.fluent import ButtonStyle, ClearScroll, Role, button, label, menu, tint_icons
+from courseshelf.ui.icons import make_icon
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors
 
 KEY_ROLE = Qt.ItemDataRole.UserRole
 COUNT_ROLE = Qt.ItemDataRole.UserRole + 1
-WARN_ROLE = Qt.ItemDataRole.UserRole + 2
+ICON_ROLE = Qt.ItemDataRole.UserRole + 2
 
 SECTION_QUICK = "quick"
 SECTION_MEDIA = "media"
 SECTION_TAGS = "tags"
 
-ROW_HEIGHT = 34
-ICON_ROLE = Qt.ItemDataRole.UserRole + 3
+ITEM_HEIGHT = 36
+ROW_HEIGHT = ITEM_HEIGHT + 4  # FluentQt 清單會在每列上下各加 2 像素
 QUICK_ICONS = {
     QUICK_VIEW_ALL: "library",
     QUICK_VIEW_WISHLIST: "heart",
@@ -52,98 +43,126 @@ QUICK_ICONS = {
     QUICK_VIEW_CLOUD: "cloud",
 }
 
+QUICK_VIEW_ITEMS: tuple[tuple[str, str, str], ...] = (
+    # (key, 名稱欄位, 提示欄位)
+    (QUICK_VIEW_ALL, "nav_all", ""),
+    (QUICK_VIEW_WISHLIST, "nav_wishlist", "nav_wishlist_tip"),
+    (QUICK_VIEW_EXPIRING, "nav_expiring", "nav_expiring_tip"),
+    (QUICK_VIEW_PENDING_WORK, "nav_pending_work", "nav_pending_work_tip"),
+    (QUICK_VIEW_NEEDS_REFILL, "nav_needs_refill", "nav_needs_refill_tip"),
+    (QUICK_VIEW_CLOUD, "nav_cloud", "nav_cloud_tip"),
+)
 
-class NavItemDelegate(QStyledItemDelegate):
-    """導覽項目：左邊名稱、右邊數量；選中時畫圓角膠囊與左側強調線。"""
 
-    def __init__(self, colors: ThemeColors = LIGHT_COLORS, parent=None) -> None:
+class NavList(fluent.ListView):
+    """導覽清單：左邊圖示與名稱、右邊數量；高度跟著項目數走，由外層統一捲動。"""
+
+    changed = Signal()
+
+    def __init__(self, parent: QWidget, *, name: str, multi: bool = False, icons_only: bool = False) -> None:
         super().__init__(parent)
-        self._colors = colors
+        self._icons_only = icons_only
+        self._colors = LIGHT_COLORS
+        self._model = QStandardItemModel(self)
+        self.setModel(self._model)
+        self.setTrailingTextRole(COUNT_ROLE)
+        # FluentQt 1.13.5 的 ListView.setSelectionMode 會出錯（NameError），改呼叫 Qt 原本的方法
+        mode = QAbstractItemView.SelectionMode
+        QAbstractItemView.setSelectionMode(self, mode.MultiSelection if multi else mode.SingleSelection)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setBackgroundVisible(False)
+        self.setBorderVisible(False)
+        self.setScrollChainingEnabled(True)
+        self.setIconSize(QSize(16, 16))
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setAccessibleName(name)
+        self._underlay: QColor | None = None
+        self.selectionModel().selectionChanged.connect(lambda *_: self.changed.emit())
+
+    # ---- 內容 ----
+    def clear(self) -> None:
+        self._model.removeRows(0, self._model.rowCount())
+
+    def add(self, text: str, key: str, icon: str, *, count: int | None = None, tip: str = "", enabled: bool = True) -> None:
+        item = QStandardItem("" if self._icons_only else text)
+        item.setData(key, KEY_ROLE)
+        item.setData(icon, ICON_ROLE)
+        item.setData(text, Qt.ItemDataRole.AccessibleTextRole)
+        item.setToolTip(tip or text)
+        if icon:
+            item.setIcon(make_icon(icon, self._colors.text_primary))
+        item.setSizeHint(QSize(0, ITEM_HEIGHT))
+        if not enabled:
+            item.setFlags(Qt.ItemFlag.NoItemFlags)
+        self._model.appendRow(item)
+        if count is not None:
+            self.set_count(self._model.rowCount() - 1, count)
+
+    def count(self) -> int:
+        return self._model.rowCount()
+
+    def text(self, row: int) -> str:
+        return self._model.item(row).text()
+
+    def key(self, row: int) -> str:
+        return str(self._model.item(row).data(KEY_ROLE) or "")
+
+    def row_of(self, key: str) -> int:
+        wanted = key.casefold()
+        return next((r for r in range(self.count()) if self.key(r).casefold() == wanted), -1)
+
+    def set_count(self, row: int, count: int) -> None:
+        item = self._model.item(row)
+        if not self._icons_only:
+            item.setData(str(count), COUNT_ROLE)
+        item.setData(str(count), Qt.ItemDataRole.AccessibleDescriptionRole)
+
+    def count_of(self, key: str) -> int:
+        row = self.row_of(key)
+        return int(self._model.item(row).data(Qt.ItemDataRole.AccessibleDescriptionRole) or 0) if row >= 0 else 0
+
+    def fit_to_rows(self) -> None:
+        self.setFixedHeight(max(1, self.count()) * ROW_HEIGHT + 2 * self.frameWidth())
 
     def set_colors(self, colors: ThemeColors) -> None:
         self._colors = colors
+        for row in range(self.count()):
+            item = self._model.item(row)
+            if item.data(ICON_ROLE):
+                item.setIcon(make_icon(item.data(ICON_ROLE), colors.text_primary))
 
-    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
-        return QSize(max(80, option.rect.width()), ROW_HEIGHT)
+    def set_glass(self, colors: ThemeColors) -> None:
+        self._underlay = QColor(colors.glass_window) if colors.is_glass else None
+        self.viewport().update()
 
-    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
-        c = self._colors
-        selected = bool(option.state & QStyle.StateFlag.State_Selected)
-        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        rect = QRectF(option.rect.adjusted(2, 1, -2, -1))
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        if self._underlay is not None:
+            # 半透明視窗上，FluentQt 的清單會先把自己的範圍清成全透明，要把視窗底色補回文字底下
+            painter = QPainter(self.viewport())
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOver)
+            painter.fillRect(event.rect(), self._underlay)
+            painter.end()
 
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        if selected or hovered:
-            path = QPainterPath()
-            path.addRoundedRect(rect, 5.0, 5.0)
-            painter.fillPath(path, QColor(c.tag_bg if selected else c.bg_card_hover))
-        if selected:
-            bar = QRectF(rect.left(), rect.top() + 6, 3.0, rect.height() - 12)
-            bar_path = QPainterPath()
-            bar_path.addRoundedRect(bar, 1.5, 1.5)
-            painter.fillPath(bar_path, QColor(c.accent))
-        if option.state & QStyle.StateFlag.State_HasFocus:
-            painter.setPen(QPen(QColor(c.text_primary), 1.3))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRoundedRect(rect, 5, 5)
+    # ---- 選取 ----
+    def is_selected(self, row: int) -> bool:
+        return self.selectionModel().isSelected(self._model.index(row, 0))
 
-        font = QFont(option.font)
-        font.setBold(selected)
-        painter.setFont(font)
-        fm = QFontMetrics(font)
+    def set_selected(self, row: int, selected: bool = True) -> None:
+        index = self._model.index(row, 0)
+        flag = QItemSelectionModel.SelectionFlag
+        if QAbstractItemView.selectionMode(self) == QAbstractItemView.SelectionMode.SingleSelection:
+            self.selectionModel().setCurrentIndex(index, flag.ClearAndSelect if selected else flag.Deselect)
+        else:
+            self.selectionModel().select(index, flag.Select if selected else flag.Deselect)
 
-        count = index.data(COUNT_ROLE)
-        count_text = "" if count is None else str(count)
-        count_w = 0
-        if count_text:
-            count_w = fm.horizontalAdvance(count_text) + 4
-            warn = bool(index.data(WARN_ROLE)) and int(count) > 0
-            painter.setPen(QColor(c.warn_fg if warn else (c.tag_fg if selected else c.text_muted)))
-            painter.drawText(
-                QRect(int(rect.right()) - 10 - count_w, int(rect.top()), count_w, int(rect.height())),
-                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                count_text,
-            )
-
-        label = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
-        left = int(rect.left()) + 12
-        icon = index.data(ICON_ROLE)
-        if icon:
-            icon_rect = QRectF(left, rect.center().y() - 8, 16, 16)
-            draw_icon(painter, icon, icon_rect, QColor(c.accent if selected else c.text_secondary))
-            left += 24
-        avail = int(rect.right()) - 14 - count_w - left
-        painter.setPen(QColor(c.tag_fg if selected else c.text_primary))
-        painter.drawText(
-            QRect(left, int(rect.top()), max(10, avail), int(rect.height())),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            fm.elidedText(label, Qt.TextElideMode.ElideRight, max(10, avail)),
-        )
-        painter.restore()
-
-
-class _NavList(QListWidget):
-    """不自己捲動、高度跟著項目數走的導覽清單（標籤清單除外）。"""
-
-    def __init__(self, *, fit_height: bool, parent=None) -> None:
-        super().__init__(parent)
-        self._fit_height = fit_height
-        self.setObjectName("NavList")
-        self.setMouseTracking(True)
-        self.setUniformItemSizes(True)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setFrameShape(QFrame.Shape.NoFrame)
-        if fit_height:
-            self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-
-    def fit_to_rows(self) -> None:
-        if self._fit_height:
-            self.setFixedHeight(max(ROW_HEIGHT, self.count() * ROW_HEIGHT + 4))
+    def selected_keys(self) -> list[str]:
+        return [self.key(r) for r in range(self.count()) if self.is_selected(r)]
 
 
 class _Section(QWidget):
-    """標題列可點擊收合的區段。"""
+    """標題可點擊收合的區段。"""
 
     toggled = Signal(bool)
 
@@ -151,90 +170,95 @@ class _Section(QWidget):
         super().__init__(parent)
         self.key = key
         self.body = body
+        self._expanded = True
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(2)
-
-        self.header = QToolButton(self)
-        self.header.setObjectName("SectionHeader")
-        self.header.setText(title)
-        self.header.setCheckable(True)
-        self.header.setChecked(True)
-        self.header.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.header.setArrowType(Qt.ArrowType.DownArrow)
-        self.header.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.header.toggled.connect(self._on_toggled)
+        self.header = fluent.Button(title, self)
+        self.header.setFluentStyle(ButtonStyle.Subtle)
+        self.header.setFluentSize(fluent.Button.ButtonSize.Small)
+        self.header.setFluentLayout(fluent.Button.ButtonLayout.IconAfter)
+        self.header.setFontRole(Role.Caption)
+        self.header.setTextColorRole(fluent.Button.TextColorRole.Secondary)
+        self.header.clicked.connect(lambda: self.set_expanded(not self._expanded))
+        self._sync_header()
         lay.addWidget(self.header, alignment=Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(body)
 
+    def _sync_header(self) -> None:
+        icons = fluent.Icons
+        self.header.setIconGlyph(icons.ChevronUpMed if self._expanded else icons.ChevronDownMed, 10)
+        self.header.setAccessibleDescription(S.nav_section_expanded if self._expanded else S.nav_section_collapsed)
+
     def is_expanded(self) -> bool:
-        return self.header.isChecked()
+        return self._expanded
 
     def set_expanded(self, expanded: bool) -> None:
-        self.header.setChecked(expanded)
-
-    def _on_toggled(self, expanded: bool) -> None:
-        self.header.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
+        if expanded == self._expanded:
+            return
+        self._expanded = expanded
+        self._sync_header()
         self.body.setVisible(expanded)
         self.toggled.emit(expanded)
 
 
-QUICK_VIEW_ITEMS: tuple[tuple[str, str, str, bool], ...] = (
-    # (key, 名稱欄位, 提示欄位, 數量是否用警示色)
-    (QUICK_VIEW_ALL, "nav_all", "", False),
-    (QUICK_VIEW_WISHLIST, "nav_wishlist", "nav_wishlist_tip", False),
-    (QUICK_VIEW_EXPIRING, "nav_expiring", "nav_expiring_tip", True),
-    (QUICK_VIEW_PENDING_WORK, "nav_pending_work", "nav_pending_work_tip", False),
-    (QUICK_VIEW_NEEDS_REFILL, "nav_needs_refill", "nav_needs_refill_tip", False),
-    (QUICK_VIEW_CLOUD, "nav_cloud", "nav_cloud_tip", False),
-)
-
-
-class SidebarPanel(QFrame):
+class SidebarPanel(QWidget):
     """主視窗左側導覽欄。"""
 
     quick_view_changed = Signal(str)
     media_label_changed = Signal(str)
     tags_changed = Signal()
-    collapsed_changed = Signal()
+    settings_requested = Signal()
+
+    MIN_WIDTH = 200
+    MAX_WIDTH = 320
+    COMPACT_WIDTH = 52
 
     def __init__(self, colors: ThemeColors = LIGHT_COLORS, parent=None) -> None:
         super().__init__(parent)
-        self.setObjectName("SidebarPanel")
-        self.setMinimumWidth(190)
-        self.setMaximumWidth(320)
         self._suppress = False
-        self._delegate = NavItemDelegate(colors, self)
-
+        self._compact = False
+        self._colors = colors
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea(self)
-        scroll.setObjectName("NavigationScroll")
+        self.full = QWidget(self)
+        self.rail = QWidget(self)
+        outer.addWidget(self.full)
+        outer.addWidget(self.rail)
+        self._build_full()
+        self._build_rail()
+        self._lists = (self.quick_list, self.media_list, self.tag_list, self.rail_list)
+        self._sections = (self.section_quick, self.section_media, self.section_tags)
+        self.quick_list.set_selected(0)
+        self.quick_list.changed.connect(self._on_quick_changed)
+        self.media_list.changed.connect(self._on_media_changed)
+        self.tag_list.changed.connect(self._on_tags_changed)
+        self.rail_list.changed.connect(self._on_rail_changed)
+        self._sync_rail()
+        self.set_colors(colors)
+        self.rail.hide()
+        self.setMinimumWidth(self.MIN_WIDTH)
+        self.setMaximumWidth(self.MAX_WIDTH)
+
+    def _build_full(self) -> None:
+        root = QVBoxLayout(self.full)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(8)
+        scroll = ClearScroll(self.full)
         scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.viewport().setAutoFillBackground(False)
         host = QWidget(scroll)
-        host.setAutoFillBackground(False)
         lay = QVBoxLayout(host)
-        lay.setContentsMargins(10, 8, 10, 10)
-        lay.setSpacing(6)
+        lay.setContentsMargins(12, 0, 0, 0)
+        lay.setSpacing(12)
 
         # 1. 快速檢視
-        self.quick_list = _NavList(fit_height=True, parent=host)
-        self.quick_list.setItemDelegate(self._delegate)
-        self.quick_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        for key, label_attr, tip_attr, warn in QUICK_VIEW_ITEMS:
-            item = QListWidgetItem(getattr(S, label_attr), self.quick_list)
-            item.setData(KEY_ROLE, key)
-            item.setData(ICON_ROLE, QUICK_ICONS[key])
-            item.setData(COUNT_ROLE, 0)
-            item.setData(WARN_ROLE, warn)
-            if tip_attr:
-                item.setToolTip(getattr(S, tip_attr))
+        self.quick_list = NavList(host, name=S.nav_section_quick)
+        for key, label_attr, tip_attr in QUICK_VIEW_ITEMS:
+            self.quick_list.add(
+                getattr(S, label_attr), key, QUICK_ICONS[key], count=0, tip=getattr(S, tip_attr) if tip_attr else ""
+            )
         self.quick_list.fit_to_rows()
-        self.quick_list.setCurrentRow(0)
-        self.quick_list.itemSelectionChanged.connect(self._on_quick_changed)
         self.section_quick = _Section(SECTION_QUICK, S.nav_section_quick, self.quick_list, host)
         lay.addWidget(self.section_quick)
 
@@ -242,113 +266,186 @@ class SidebarPanel(QFrame):
         media_body = QWidget(host)
         media_lay = QVBoxLayout(media_body)
         media_lay.setContentsMargins(0, 0, 0, 0)
-        media_lay.setSpacing(2)
-        self.media_list = _NavList(fit_height=True, parent=media_body)
-        self.media_list.setItemDelegate(self._delegate)
-        self.media_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.media_list.itemSelectionChanged.connect(self._on_media_changed)
+        self.media_list = NavList(media_body, name=S.nav_section_media)
         media_lay.addWidget(self.media_list)
-        self.lbl_media_empty = QLabel(S.nav_media_empty, media_body)
-        self.lbl_media_empty.setObjectName("MutedLabel")
-        self.lbl_media_empty.setWordWrap(True)
+        self.lbl_media_empty = label(S.nav_media_empty, media_body, Role.Caption, secondary=True, wrap=True)
         self.lbl_media_empty.setContentsMargins(12, 2, 4, 4)
         media_lay.addWidget(self.lbl_media_empty)
         self.section_media = _Section(SECTION_MEDIA, S.nav_section_media, media_body, host)
         lay.addWidget(self.section_media)
 
-        # 3. 分類標籤（可多選）
+        # 3. 分類標籤（可多選，單擊即可切換，不必按住 Ctrl）
         tags_body = QWidget(host)
         tags_lay = QVBoxLayout(tags_body)
         tags_lay.setContentsMargins(0, 0, 0, 0)
-        tags_lay.setSpacing(2)
-        self.lbl_tags_hint = QLabel(S.nav_tags_hint, tags_body)
-        self.lbl_tags_hint.setObjectName("MutedLabel")
-        self.lbl_tags_hint.setWordWrap(True)
-        hint_font = QFont(self.lbl_tags_hint.font())
-        hint_font.setPointSize(8)
-        self.lbl_tags_hint.setFont(hint_font)
-        self.lbl_tags_hint.setContentsMargins(12, 0, 4, 2)
+        tags_lay.setSpacing(4)
+        self.lbl_tags_hint = label(S.nav_tags_hint, tags_body, Role.Caption, secondary=True, wrap=True)
+        self.lbl_tags_hint.setContentsMargins(12, 0, 4, 0)
         tags_lay.addWidget(self.lbl_tags_hint)
-        self.tag_list = _NavList(fit_height=True, parent=tags_body)
-        self.tag_list.setObjectName("TagListWidget")
-        self.tag_list.setItemDelegate(self._delegate)
-        # MultiSelection：單擊即可切換多個標籤，不必按住 Ctrl
-        self.tag_list.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
-        self.tag_list.itemSelectionChanged.connect(self._on_tags_changed)
+        self.btn_clear_tags = button(
+            S.sidebar_clear_tags, tags_body, icon="close", style=ButtonStyle.Subtle, small=True,
+            on_click=lambda: self.clear_tags(emit=True),
+        )
+        self.btn_clear_tags.hide()
+        tags_lay.addWidget(self.btn_clear_tags, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.tag_list = NavList(tags_body, name=S.nav_section_tags, multi=True)
         tags_lay.addWidget(self.tag_list)
         self.section_tags = _Section(SECTION_TAGS, S.nav_section_tags, tags_body, host)
-        self.btn_clear_tags = QPushButton(S.sidebar_clear_tags, self.section_tags)
-        self.btn_clear_tags.setVisible(False)
-        self.btn_clear_tags.clicked.connect(lambda: self.clear_tags(emit=True))
-        # 標題與清除按鈕同列會撐寬英文版側欄。
-        self.section_tags.layout().insertWidget(1, self.btn_clear_tags)
         lay.addWidget(self.section_tags)
 
         lay.addStretch(1)
         scroll.setWidget(host)
-        outer.addWidget(scroll)
+        root.addWidget(scroll, 1)
+        self.btn_settings = button(
+            S.btn_settings, self.full, icon="settings", style=ButtonStyle.Subtle, on_click=self.settings_requested.emit
+        )
+        row = QVBoxLayout()
+        row.setContentsMargins(12, 0, 0, 0)
+        row.addWidget(self.btn_settings, alignment=Qt.AlignmentFlag.AlignLeft)
+        root.addLayout(row)
 
-        self._sections = (self.section_quick, self.section_media, self.section_tags)
-        for sec in self._sections:
-            sec.toggled.connect(lambda _e: self.collapsed_changed.emit())
+    def _build_rail(self) -> None:
+        lay = QVBoxLayout(self.rail)
+        lay.setContentsMargins(6, 0, 0, 0)
+        lay.setSpacing(6)
+        self.rail_list = NavList(self.rail, name=S.nav_section_quick, icons_only=True)
+        for key, label_attr, _tip in QUICK_VIEW_ITEMS:
+            self.rail_list.add(getattr(S, label_attr), key, QUICK_ICONS[key], count=0)
+        self.rail_list.fit_to_rows()
+        lay.addWidget(self.rail_list)
+        subtle = ButtonStyle.Subtle
+        self.rail_media = button(
+            "", self.rail, icon="folder", style=subtle, tip=S.nav_section_media, on_click=self._popup_media
+        )
+        self.rail_tags = button("", self.rail, icon="tag", style=subtle, tip=S.nav_section_tags, on_click=self._popup_tags)
+        self.rail_settings = button(
+            "", self.rail, icon="settings", style=subtle, tip=S.btn_settings, on_click=self.settings_requested.emit
+        )
+        lay.addWidget(self.rail_media)
+        lay.addWidget(self.rail_tags)
+        lay.addStretch(1)
+        lay.addWidget(self.rail_settings)
 
-    # ---- 主題 ----
+    # ---- 主題與寬度 ----
     def set_colors(self, colors: ThemeColors) -> None:
-        self._delegate.set_colors(colors)
-        for lst in (self.quick_list, self.media_list, self.tag_list):
-            lst.viewport().update()
+        self._colors = colors
+        for nav in self._lists:
+            nav.set_colors(colors)
+        tint_icons(self, colors)
+
+    def set_glass(self, colors: ThemeColors) -> None:
+        for nav in self._lists:
+            nav.set_glass(colors)
+
+    def is_compact(self) -> bool:
+        return self._compact
+
+    def set_compact(self, compact: bool) -> None:
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self.full.setVisible(not compact)
+        self.rail.setVisible(compact)
+        if compact:
+            self.setFixedWidth(self.COMPACT_WIDTH)
+        else:
+            self.setMinimumWidth(self.MIN_WIDTH)
+            self.setMaximumWidth(self.MAX_WIDTH)
+
+    def _popup(self, anchor: QWidget, fill) -> None:
+        m = menu(self)
+        fill(m)
+        m.aboutToHide.connect(m.deleteLater)
+        m.popup(anchor.mapToGlobal(anchor.rect().topRight()))
+
+    def _popup_media(self) -> None:
+        def fill(m) -> None:
+            if not self.media_list.count():
+                m.addAction(S.nav_media_empty).setEnabled(False)
+            for row in range(self.media_list.count()):
+                act = m.addAction(self.media_list.text(row).replace("&", "&&"))
+                act.setCheckable(True)
+                act.setChecked(self.media_list.is_selected(row))
+                act.triggered.connect(lambda _c=False, key=self.media_list.key(row): self.set_media_label(key))
+
+        self._popup(self.rail_media, fill)
+
+    def _popup_tags(self) -> None:
+        def fill(m) -> None:
+            for row in range(self.tag_list.count()):
+                act = m.addAction(self.tag_list.text(row).replace("&", "&&"))
+                if not self.tag_list.key(row):
+                    act.setEnabled(False)
+                    continue
+                act.setCheckable(True)
+                act.setChecked(self.tag_list.is_selected(row))
+                act.triggered.connect(lambda checked, r=row: self.tag_list.set_selected(r, checked))
+
+        self._popup(self.rail_tags, fill)
+
+    def _sync_rail(self) -> None:
+        """窄列的選取狀態跟著完整導覽走；有篩選時圖示按鈕改用標準樣式提示。"""
+        row = self.rail_list.row_of(self.current_quick_view())
+        if row >= 0 and not self.rail_list.is_selected(row):
+            suppress, self._suppress = self._suppress, True
+            try:
+                self.rail_list.set_selected(row)
+            finally:
+                self._suppress = suppress
+        for btn, active in ((self.rail_media, self.current_media_label()), (self.rail_tags, self.selected_tags())):
+            btn.setFluentStyle(ButtonStyle.Standard if active else ButtonStyle.Subtle)
+            tint_icons(btn, self._colors)
+
+    def _on_rail_changed(self) -> None:
+        if self._suppress:
+            return
+        keys = self.rail_list.selected_keys()
+        self.set_quick_view(keys[0] if keys else QUICK_VIEW_ALL)
+        self._sync_rail()
 
     # ---- 快速檢視 ----
     def current_quick_view(self) -> str:
-        item = self.quick_list.currentItem()
-        if item is None or not item.isSelected():
-            return QUICK_VIEW_ALL
-        return str(item.data(KEY_ROLE) or QUICK_VIEW_ALL)
+        keys = self.quick_list.selected_keys()
+        return keys[0] if keys else QUICK_VIEW_ALL
 
     def set_quick_view(self, key: str, *, emit: bool = True) -> None:
-        for row in range(self.quick_list.count()):
-            if self.quick_list.item(row).data(KEY_ROLE) == key:
-                self._suppress = not emit
-                try:
-                    self.quick_list.setCurrentRow(row)
-                finally:
-                    self._suppress = False
-                return
+        self._select(self.quick_list, key, emit)
+
+    def _select(self, nav: NavList, key: str, emit: bool) -> None:
+        row = nav.row_of(key)
+        if row < 0:
+            return
+        suppress, self._suppress = self._suppress, not emit
+        try:
+            nav.set_selected(row)
+        finally:
+            self._suppress = suppress
+        self._sync_rail()
 
     def update_quick_counts(self, counts: QuickViewCounts) -> None:
-        for row in range(self.quick_list.count()):
-            item = self.quick_list.item(row)
-            item.setData(COUNT_ROLE, int(getattr(counts, str(item.data(KEY_ROLE)), 0)))
+        for nav in (self.quick_list, self.rail_list):
+            for row in range(nav.count()):
+                nav.set_count(row, int(getattr(counts, nav.key(row), 0)))
 
     def quick_count(self, key: str) -> int:
-        for row in range(self.quick_list.count()):
-            item = self.quick_list.item(row)
-            if item.data(KEY_ROLE) == key:
-                return int(item.data(COUNT_ROLE) or 0)
-        return 0
+        return self.quick_list.count_of(key)
 
     def _on_quick_changed(self) -> None:
-        if not self.quick_list.selectedItems():
-            # 永遠保持一項選中；點到空白處時回到「全部課程」
+        if not self.quick_list.selected_keys():
+            # 永遠保持一項選中；取消選取時回到「全部課程」
             self.set_quick_view(QUICK_VIEW_ALL, emit=not self._suppress)
             return
+        self._sync_rail()
         if not self._suppress:
             self.quick_view_changed.emit(self.current_quick_view())
 
     # ---- 歸檔位置 ----
     def current_media_label(self) -> str:
-        items = self.media_list.selectedItems()
-        return str(items[0].data(KEY_ROLE) or "") if items else ""
+        keys = self.media_list.selected_keys()
+        return keys[0] if keys else ""
 
-    def set_media_label(self, label: str, *, emit: bool = True) -> None:
-        for row in range(self.media_list.count()):
-            if str(self.media_list.item(row).data(KEY_ROLE)).casefold() == label.casefold():
-                self._suppress = not emit
-                try:
-                    self.media_list.setCurrentRow(row)
-                finally:
-                    self._suppress = False
-                return
+    def set_media_label(self, media_label: str, *, emit: bool = True) -> None:
+        self._select(self.media_list, media_label, emit)
 
     def update_media_labels(self, labels: list[TagCount], total: int) -> None:
         current = self.current_media_label()
@@ -356,26 +453,16 @@ class SidebarPanel(QFrame):
         try:
             self.media_list.clear()
             if labels:
-                all_item = QListWidgetItem(S.nav_media_all, self.media_list)
-                all_item.setData(ICON_ROLE, "folder")
-                all_item.setData(KEY_ROLE, "")
-                all_item.setData(COUNT_ROLE, total)
+                self.media_list.add(S.nav_media_all, "", "folder", count=total)
                 for tc in labels:
-                    item = QListWidgetItem(tc.name, self.media_list)
-                    item.setData(ICON_ROLE, "folder")
-                    item.setData(KEY_ROLE, tc.name)
-                    item.setData(COUNT_ROLE, tc.count)
-                target = 0
-                for row in range(self.media_list.count()):
-                    key = str(self.media_list.item(row).data(KEY_ROLE))
-                    if current and key.casefold() == current.casefold():
-                        target = row
-                self.media_list.setCurrentRow(target)
+                    self.media_list.add(tc.name, tc.name, "folder", count=tc.count)
+                self.media_list.set_selected(max(0, self.media_list.row_of(current)))
         finally:
             self._suppress = False
         self.media_list.setVisible(bool(labels))
         self.lbl_media_empty.setVisible(not labels)
         self.media_list.fit_to_rows()
+        self._sync_rail()
         # 原本選的標籤已不存在 → 通知主視窗改回全部位置
         if current and self.current_media_label() == "":
             self.media_label_changed.emit("")
@@ -383,18 +470,19 @@ class SidebarPanel(QFrame):
     def _on_media_changed(self) -> None:
         if self._suppress:
             return
-        if not self.media_list.selectedItems() and self.media_list.count():
+        if not self.media_list.selected_keys() and self.media_list.count():
             self.set_media_label("", emit=False)
+        self._sync_rail()
         self.media_label_changed.emit(self.current_media_label())
 
     # ---- 分類標籤 ----
     def selected_tags(self) -> list[str]:
-        tags: list[str] = []
-        for item in self.tag_list.selectedItems():
-            name = item.data(KEY_ROLE)
-            if isinstance(name, str) and name:
-                tags.append(name)
-        return tags
+        return [key for key in self.tag_list.selected_keys() if key]
+
+    def select_tag(self, name: str, selected: bool = True) -> None:
+        row = self.tag_list.row_of(name)
+        if row >= 0:
+            self.tag_list.set_selected(row, selected)
 
     def update_tags(self, tag_counts: list[TagCount]) -> None:
         previously = {t.casefold() for t in self.selected_tags()}
@@ -402,19 +490,15 @@ class SidebarPanel(QFrame):
         try:
             self.tag_list.clear()
             for tc in tag_counts:
-                item = QListWidgetItem(tc.name, self.tag_list)
-                item.setData(ICON_ROLE, "tag")
-                item.setData(KEY_ROLE, tc.name)
-                item.setData(COUNT_ROLE, tc.count)
+                self.tag_list.add(tc.name, tc.name, "tag", count=tc.count)
                 if tc.name.casefold() in previously:
-                    item.setSelected(True)
+                    self.tag_list.set_selected(self.tag_list.count() - 1)
             if not tag_counts:
-                placeholder = QListWidgetItem(S.sidebar_no_tags, self.tag_list)
-                placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
+                self.tag_list.add(S.sidebar_no_tags, "", "", enabled=False)
         finally:
             self._suppress = False
         self.tag_list.fit_to_rows()
-        self.btn_clear_tags.setVisible(bool(self.tag_list.selectedItems()))
+        self._sync_tags()
 
     def clear_tags(self, *, emit: bool = False) -> None:
         self._suppress = True
@@ -422,14 +506,18 @@ class SidebarPanel(QFrame):
             self.tag_list.clearSelection()
         finally:
             self._suppress = False
-        self.btn_clear_tags.setVisible(False)
+        self._sync_tags()
         if emit:
             self.tags_changed.emit()
+
+    def _sync_tags(self) -> None:
+        self.btn_clear_tags.setVisible(bool(self.selected_tags()))
+        self._sync_rail()
 
     def _on_tags_changed(self) -> None:
         if self._suppress:
             return
-        self.btn_clear_tags.setVisible(bool(self.tag_list.selectedItems()))
+        self._sync_tags()
         self.tags_changed.emit()
 
     # ---- 區段收合狀態 ----

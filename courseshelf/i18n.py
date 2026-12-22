@@ -12,13 +12,12 @@ from dataclasses import dataclass, fields
 class Strings:
     # 應用程式基本資訊
     app_title: str = "課程收藏簿"
-    app_subtitle: str = "個人已購線上課程清單管理工具"
     about_title: str = "關於課程收藏簿"
     about_body: str = (
-        "<h3>課程收藏簿（CourseShelf）v{version}</h3>"
-        "<p>免費、開源的桌面應用程式，協助整理各平台的已購線上課程清單。</p>"
-        "<p>授權條款：MIT License<br>"
-        "介面框架：Python + PySide6 (Qt 6)</p>"
+        "課程收藏簿（CourseShelf）v{version}\n\n"
+        "免費、開源的桌面應用程式，協助整理各平台的已購線上課程清單。\n\n"
+        "授權條款：MIT License\n"
+        "介面框架：Python、PySide6（Qt 6）、FluentQt"
     )
 
     # 選單列
@@ -61,10 +60,14 @@ class Strings:
     picker_count: str = "已勾選 {checked} / 共 {total} 門"
     picker_copy_url: str = "複製「網址與標題」"
     picker_copy_cloud: str = "複製「百度網盤與標題」"
-    picker_tag_baidu: str = "[百度網盤]"
-    picker_tag_cloud: str = "[雲端]"
-    picker_tag_none: str = "[無雲端]"
-    picker_nothing_checked: str = "請先勾選至少一門課程"
+    picker_tag_baidu: str = "百度網盤"
+    picker_tag_cloud: str = "雲端"
+    picker_tag_none: str = "無"
+    picker_col_course: str = "課程"
+    picker_col_cloud: str = "雲端連結"
+    picker_col_cover: str = "封面圖片"
+    picker_cover_yes: str = "有"
+    picker_cover_no: str = "無"
     picker_check_images: str = "只勾選有封面圖片"
     picker_image_label: str = "圖片："
     picker_image_info: str = "已勾選中有 {with_image} 門有封面圖片"
@@ -97,7 +100,6 @@ class Strings:
     # 主視窗上方工具列
     search_placeholder: str = "搜尋課程名稱、繪師／講師、標籤、筆記或路徑（Ctrl+F）..."
     search_short_hint: str = "搜尋課程（Ctrl+F）"
-    sort_label: str = "排序："
     sort_recent: str = "最近加入"
     sort_instructor_az: str = "繪師／講師 A→Z"
     sort_title: str = "課程名稱"
@@ -110,18 +112,12 @@ class Strings:
     filter_attr_has_assets: str = "附筆刷／工程檔"
     btn_backup_menu: str = "備份"
     btn_settings: str = "設定"
-    tooltip_view_grid: str = "切換為卡片網格檢視"
-    tooltip_view_list: str = "切換為清單檢視"
     tooltip_copy_list: str = "選擇一鍵複製「網址與標題」或「百度網盤與標題」清單"
     tooltip_add_course: str = "新增一門課程（Ctrl+N），或直接按 Ctrl+V 貼上網址／圖片快速新增"
 
     # 左側標籤欄
-    sidebar_tags_title: str = "分類標籤"
     sidebar_clear_tags: str = "清除篩選"
-    sidebar_all_courses: str = "全部課程（{count}）"
     sidebar_no_tags: str = "尚無標籤"
-    sidebar_tag_item: str = "{name}（{count}）"
-    sidebar_multi_hint: str = "點一下標籤即可篩選（可多選）"
 
     # 空狀態（第一次開啟／尚無任何課程）
     empty_welcome_title: str = "歡迎使用「課程收藏簿」"
@@ -140,8 +136,6 @@ class Strings:
 
     # 課程卡片與清單列
     card_no_instructor: str = "未填寫繪師／講師"
-    card_no_site: str = "未設定網址"
-    card_no_notes: str = "（尚無筆記）"
     context_open_detail: str = "檢視詳細資訊"
     context_open_url: str = "在瀏覽器開啟課程頁"
     context_open_cloud: str = "開啟雲端下載連結"
@@ -183,38 +177,10 @@ class Strings:
     attr_has_assets_full: str = "附筆刷／工程檔／素材"
 
     # 詳細資訊面板／對話框
-    detail_window_title: str = "課程詳細資訊"
-    detail_instructor_label: str = "繪師／講師："
-    detail_site_label: str = "站別："
-    detail_price_label: str = "購買價格："
-    detail_price_unset: str = "未填寫"
-    detail_download_label: str = "下載狀態："
-    detail_watch_label: str = "觀看進度："
-    detail_subtitle_label: str = "字幕／素材："
-    detail_cloud_section: str = "雲端下載與本機檔案"
-    detail_cloud_url_label: str = "雲端連結："
-    detail_cloud_passcode_label: str = "提取碼："
-    detail_archive_pwd_label: str = "解壓密碼："
-    detail_local_folder_label: str = "本機資料夾："
-    detail_btn_open_cloud: str = "開啟雲端連結"
-    detail_btn_copy_passcode: str = "複製提取碼"
-    detail_btn_copy_archive_pwd: str = "複製解壓密碼"
-    detail_btn_open_folder: str = "開啟本機資料夾"
-    detail_copied_temp: str = "已複製！"
     detail_folder_missing_title: str = "找不到本機資料夾"
     detail_folder_missing_msg: str = "目前找不到以下資料夾，請確認路徑是否正確，或外接硬碟是否已連接：\n\n{path}"
-    detail_added_date_label: str = "加入日期："
-    detail_updated_date_label: str = "最後更新："
-    detail_url_label: str = "課程網址："
-    detail_tags_label: str = "分類標籤："
-    detail_notes_label: str = "課程筆記"
-    detail_no_tags: str = "無標籤"
     detail_no_url: str = "未填寫網址"
-    detail_btn_open_url: str = "開啟課程頁"
-    detail_btn_open_url_disabled_tip: str = "僅支援開啟以 https:// 開頭的安全網址"
-    detail_btn_edit: str = "編輯"
     detail_btn_delete: str = "刪除"
-    detail_btn_close: str = "關閉"
 
     # 新增／編輯對話框
     form_add_title: str = "新增課程"
@@ -226,6 +192,7 @@ class Strings:
     form_instructor_label: str = "繪師／講師："
     form_instructor_placeholder: str = "輸入繪師、講師或創作者名稱"
     form_price_label: str = "購買價格："
+    form_currency_name: str = "幣別"
     form_price_placeholder: str = "選填金額，例如 2980 或 39.99"
     form_title_label: str = "課程名稱（必填）："
     form_title_placeholder: str = "輸入完整課程名稱"
@@ -278,6 +245,12 @@ class Strings:
     img_btn_ocr: str = "辨識圖片文字"
     img_btn_ocr_busy: str = "辨識圖片中..."
     img_btn_remove: str = "移除圖片"
+    img_btn_download: str = "下載圖片..."
+    img_btn_download_tip: str = "把目前的封面圖片存到電腦"
+    img_download_title: str = "下載圖片"
+    img_download_done: str = "✓ 已下載到：{path}"
+    img_download_failed: str = "無法儲存圖片：{error}"
+    img_download_missing: str = "找不到可以下載的圖片，請重新擷取網頁截圖或選擇圖片。"
     img_dialog_title: str = "選擇課程封面圖片"
     img_dialog_filter: str = "圖片檔案 (*.jpg *.jpeg *.png *.webp *.gif)"
     img_unsupported_msg: str = "不支援的圖片格式，請選擇 JPG、PNG、WebP 或 GIF 圖片。"
@@ -334,6 +307,7 @@ class Strings:
     import_btn_cancel: str = "取消"
 
     import_replace_confirm_title: str = "再次確認：全部取代現有資料"
+    import_replace_action: str = "全部取代"
     import_replace_confirm_msg: str = (
         "你選擇了「全部取代」！\n\n"
         "目前清單中的所有課程（共 {current_count} 門）與封面圖片都會被永久刪除，"
@@ -347,18 +321,38 @@ class Strings:
 
     # 設定對話框
     settings_title: str = "設定"
-    settings_data_group: str = "資料存放位置與更新保護"
+    settings_data_group: str = "資料與備份"
+    settings_data_title: str = "資料存放位置"
     settings_data_desc: str = (
         "課程資料庫（courses.db）、封面圖片（images/）與自動備份（backups/）皆獨立存放於此資料夾，"
-        "升級安裝新版本時會自動完整保留，不會遺失任何資料："
+        "升級安裝新版本時會自動完整保留，不會遺失任何資料。"
     )
     settings_btn_open_folder: str = "開啟資料夾"
     settings_btn_open_backups: str = "開啟自動備份"
     settings_appearance_group: str = "外觀主題"
-    settings_theme_label: str = "色彩模式："
+    settings_theme_label: str = "色彩模式"
     settings_theme_system: str = "跟隨系統"
     settings_theme_light: str = "淺色"
     settings_theme_dark: str = "深色"
+    settings_theme_high_contrast: str = "高對比"
+    settings_family_label: str = "主題色系"
+    settings_family_default: str = "圖示藍（預設）"
+    settings_family_morandi_blue: str = "莫蘭迪・霧藍"
+    settings_family_morandi_sage: str = "莫蘭迪・鼠尾草綠"
+    settings_family_morandi_rose: str = "莫蘭迪・乾燥玫瑰"
+    settings_family_morandi_mauve: str = "莫蘭迪・藕紫"
+    settings_family_morandi_oat: str = "莫蘭迪・燕麥奶茶"
+    settings_family_high_contrast_note: str = "高對比模式使用固定配色，不套用主題色系。"
+    settings_material_label: str = "視窗材質"
+    settings_material_solid: str = "實色（預設）"
+    settings_material_mica: str = "柔和玻璃"
+    settings_material_acrylic: str = "清透玻璃"
+    settings_material_desc: str = "「柔和玻璃」透出桌布的色調，「清透玻璃」透出視窗後面的畫面。Windows 的「透明效果」要開啟才看得到。"
+    settings_material_unsupported: str = "玻璃效果需要 Windows 11 22H2 以上的版本，這台電腦維持實色。"
+    settings_material_high_contrast_note: str = "高對比模式固定使用實色。"
+    settings_transparency_label: str = "透明程度"
+    settings_transparency_desc: str = "{percent}%。越右邊越透明，最透明時文字仍然清楚。"
+    settings_transparency_off: str = "選擇玻璃材質後才能調整。"
     settings_update_group: str = "版本與自動更新檢查"
     settings_current_version_label: str = "目前版本：v{version}"
     settings_auto_check_checkbox: str = "啟動程式時自動在背景檢查新版本"
@@ -369,7 +363,6 @@ class Strings:
     update_banner_text: str = "發現新版本 v{latest}（目前 v{current}）— 更新後現有課程與封面資料將完整保留"
     update_banner_btn_view: str = "檢視更新／一鍵升級..."
     update_banner_btn_skip: str = "略過此版"
-    update_banner_btn_dismiss: str = "關閉"
     update_checking_status: str = "正在連線檢查 GitHub 最新版本..."
     update_up_to_date_title: str = "已是最新版本"
     update_up_to_date_msg: str = "您目前使用的已經是最新版本（v{version}）！"
@@ -439,21 +432,18 @@ class Strings:
     drawer_collapse_tip: str = "收合詳細面板"
     drawer_section_links: str = "連結"
     drawer_section_local: str = "本機與歸檔"
-    drawer_section_purchase: str = "購買"
     drawer_section_notes: str = "筆記"
     drawer_source_link: str = "課程頁"
     drawer_cloud_link: str = "來源雲端"
     drawer_archive_link: str = "個人歸檔"
     drawer_resource_unnamed: str = "資源 {n}"
     drawer_passcode: str = "提取碼 {code}"
-    drawer_has_archive_pwd: str = "有解壓密碼"
     drawer_btn_open: str = "開啟"
     drawer_btn_copy: str = "複製"
     drawer_btn_copy_passcode: str = "複製提取碼"
     drawer_btn_copy_archive_pwd: str = "複製解壓密碼"
     drawer_btn_open_folder: str = "開啟資料夾"
     drawer_copied: str = "已複製"
-    drawer_folder_label: str = "資料夾"
     drawer_folder_scan: str = "{size} · {videos} 部影片"
     drawer_folder_archives: str = "資料夾裡還有未清理的壓縮檔"
     drawer_folder_not_scanned: str = "尚未掃描資料夾內容"
@@ -467,9 +457,7 @@ class Strings:
     drawer_expiry_today: str = "來源連結今天（{date}）到期，請盡快下載"
     drawer_expiry_set: str = "來源連結到期日：{date}"
     drawer_btn_edit: str = "編輯"
-    drawer_btn_delete: str = "刪除"
     drawer_no_notes: str = "沒有筆記"
-    drawer_added: str = "加入於 {date}"
     drawer_open_url_disabled_tip: str = "只能開啟 https:// 開頭的網址"
 
     integrity_unknown: str = "未確認"
@@ -498,6 +486,7 @@ class Strings:
     batch_move_wishlist: str = "移到願望清單"
     batch_delete: str = "刪除"
     batch_tags_title: str = "批次加標籤"
+    batch_tags_action: str = "加上標籤"
     batch_tags_prompt: str = "要加到 {count} 門課程的標籤（以逗號分隔）："
     batch_delete_title: str = "刪除已勾選課程"
     batch_delete_msg: str = (
@@ -524,6 +513,7 @@ class Strings:
     res_col_archive: str = "解壓密碼"
     form_btn_add_resource: str = "＋ 新增資源"
     form_btn_remove_resource: str = "移除選取"
+    res_empty: str = "還沒有額外資源"
     form_ownership_label: str = "擁有狀態："
     form_channel_label: str = "購買管道："
     form_channel_placeholder: str = "例如 官方、淘寶 A 店、團購"
@@ -603,8 +593,8 @@ class Strings:
     extract_stopped: str = "已停止"
     extract_trashed: str = "已把 {count} 個壓縮檔移到資源回收筒"
     settings_folder_group: str = "本機資料夾"
-    settings_template_label: str = "資料夾命名範本："
-    settings_extractor_label: str = "解壓程式："
+    settings_template_label: str = "資料夾命名範本"
+    settings_extractor_label: str = "解壓程式"
     settings_extractor_auto: str = "自動偵測"
     settings_extractor_browse: str = "選擇…"
     settings_extractor_found: str = "已找到：{name}（{path}）"
@@ -660,6 +650,8 @@ class Strings:
     upload_already_queued: str = "這些課程已經在上傳佇列裡"
     upload_all_done: str = "上傳結束：完成 {ok}，失敗 {failed}，取消 {cancelled}"
     upload_quit_title: str = "上傳仍在進行"
+    upload_quit_yes: str = "中斷並結束"
+    upload_quit_no: str = "繼續上傳"
     upload_quit_msg: str = "還有 {count} 門課程正在上傳或等待上傳。\n\n現在結束會中斷上傳；下次再上傳時，rclone 會略過已經傳完的檔案。\n\n確定要結束嗎？"
     rclone_command_copied: str = "已複製 {count} 行 rclone 指令"
     rclone_remote_missing_title: str = "尚未設定遠端目標"
@@ -679,14 +671,14 @@ class Strings:
     rclone_exit_9: str = "沒有任何檔案被傳輸（代碼 {code}）"
     rclone_exit_other: str = "rclone 結束代碼 {code}"
     settings_rclone_group: str = "Rclone 雲端上傳"
-    settings_rclone_path_label: str = "rclone 程式："
+    settings_rclone_path_label: str = "rclone 程式"
     settings_rclone_auto: str = "自動尋找"
     settings_rclone_filter: str = "rclone (rclone.exe)"
     settings_rclone_found: str = "已找到：{path}"
     settings_rclone_missing: str = "沒有找到 rclone（不影響其他功能）"
-    settings_rclone_remote_label: str = "預設遠端目標："
+    settings_rclone_remote_label: str = "預設遠端目標"
     settings_rclone_remote_placeholder: str = "例如 gdrive:Courses/"
-    settings_rclone_args_label: str = "額外參數："
+    settings_rclone_args_label: str = "額外參數"
     settings_rclone_args_placeholder: str = "例如 --transfers 4 --bwlimit 20M"
     settings_rclone_hint: str = "每門課會上傳到「遠端目標／資料夾名稱」，使用 rclone copy，不會刪除雲端上既有的檔案。"
     settings_rclone_test: str = "檢查遠端"
@@ -739,7 +731,7 @@ class Strings:
     filter_integrity_all: str = "全部完整性"
     filter_channel_all: str = "全部購買管道"
     filter_channel_none: str = "（未填購買管道）"
-    settings_language_label: str = "語言／Language："
+    settings_language_label: str = "語言／Language"
     settings_language_restart: str = "重新啟動 CourseShelf 後才會套用新語言。"
     settings_language_changed: str = "介面語言已改為 {language}，重新啟動 CourseShelf 後套用"
     price_free: str = "免費"
@@ -756,8 +748,50 @@ class Strings:
     cloud_provider_other: str = "雲端連結"
     cloud_provider_generic: str = "雲端"
     cloud_share_source: str = "雲端來源：{provider}"
-    fmt_label_value: str = "{label}：{value}"
     fmt_paren: str = "{text}（{note}）"
+    # v1.6：FluentQt 主視窗
+    nav_section_expanded: str = "已展開"
+    nav_section_collapsed: str = "已收合"
+    btn_more: str = "更多"
+    btn_window_minimize: str = "最小化"
+    btn_window_maximize: str = "最大化"
+    btn_window_restore: str = "還原"
+    btn_window_close: str = "關閉"
+    btn_dismiss: str = "關閉提示"
+    severity_info: str = "提示"
+    severity_warning: str = "警告"
+    search_clear: str = "清除搜尋文字"
+    field_clear: str = "清除文字"
+    msg_btn_ok: str = "知道了"
+    msg_btn_close: str = "關閉"
+    error_details_label: str = "詳細資訊"
+    search_submit: str = "搜尋"
+    filter_download_name: str = "下載狀態"
+    filter_watch_name: str = "觀看進度"
+    filter_attr_name: str = "字幕／素材"
+    filter_integrity_name: str = "完整性"
+    filter_channel_name: str = "購買管道"
+    sort_name: str = "排序方式"
+    view_mode_name: str = "檢視方式"
+    info_expiring_title: str = "{count} 門課的來源連結快過期或已過期"
+    info_expiring_message: str = "請盡快下載。"
+    info_expiring_view: str = "查看"
+    card_uploading: str = "上傳中 {percent}%"
+    step_download: str = "下載"
+    step_extract: str = "解壓"
+    step_upload: str = "上傳"
+    step_archive: str = "歸檔"
+    step_dual_backup: str = "雙備份"
+    step_accessible: str = "保存流程：已完成 {done}／{total} 步，目前「{name}」"
+    drawer_section_steps: str = "保存流程"
+    drawer_step_of: str = "第 {step} 步 · 共 {total} 步"
+    drawer_steps_done: str = "全部完成"
+    drawer_watch: str = "觀看進度"
+    drawer_subtitle: str = "字幕"
+    drawer_assets: str = "素材"
+    drawer_integrity: str = "完整性"
+    drawer_added_label: str = "加入日期"
+    drawer_delete_course: str = "刪除這門課程…"
     fmt_status_separator: str = " ｜ "
     fmt_name_separator: str = "｜"
     placeholder_course_label: str = "課程"
@@ -798,9 +832,8 @@ S = Strings()
 ENGLISH: dict[str, str] = {
     # ---- v1.0～v1.3 介面 ----
     "app_title": "CourseShelf",
-    "app_subtitle": "Keep track of the online courses you've bought",
     "about_title": "About CourseShelf",
-    "about_body": "<h3>CourseShelf v{version}</h3><p>A free, open-source desktop app for organizing the online courses you've bought on different platforms.</p><p>License: MIT License<br>Built with Python + PySide6 (Qt 6)</p>",
+    "about_body": "CourseShelf v{version}\n\nA free, open-source desktop app for organizing the online courses you've bought on different platforms.\n\nLicense: MIT License\nBuilt with Python, PySide6 (Qt 6) and FluentQt",
     "menu_file": "&File",
     "menu_edit": "&Edit",
     "menu_view": "&View",
@@ -835,10 +868,14 @@ ENGLISH: dict[str, str] = {
     "picker_count": "{checked} of {total} checked",
     "picker_copy_url": "Copy \"URLs and titles\"",
     "picker_copy_cloud": "Copy \"Baidu links and titles\"",
-    "picker_tag_baidu": "[Baidu]",
-    "picker_tag_cloud": "[Cloud]",
-    "picker_tag_none": "[No cloud]",
-    "picker_nothing_checked": "Check at least one course first",
+    "picker_tag_baidu": "Baidu",
+    "picker_tag_cloud": "Cloud",
+    "picker_tag_none": "None",
+    "picker_col_course": "Course",
+    "picker_col_cloud": "Cloud link",
+    "picker_col_cover": "Cover",
+    "picker_cover_yes": "Yes",
+    "picker_cover_no": "No",
     "picker_check_images": "Check only those with covers",
     "picker_image_label": "Images:",
     "picker_image_info": "{with_image} of the checked courses have a cover image",
@@ -863,7 +900,6 @@ ENGLISH: dict[str, str] = {
     "action_about": "&About CourseShelf",
     "search_placeholder": "Search titles, artists, tags, notes or paths (Ctrl+F)...",
     "search_short_hint": "Search courses (Ctrl+F)",
-    "sort_label": "Sort:",
     "sort_recent": "Recently added",
     "sort_instructor_az": "Artist A→Z",
     "sort_title": "Title",
@@ -875,16 +911,10 @@ ENGLISH: dict[str, str] = {
     "filter_attr_any_zh": "Chinese subtitles",
     "filter_attr_has_assets": "Includes brushes or project files",
     "btn_settings": "Settings",
-    "tooltip_view_grid": "Show courses as cards",
-    "tooltip_view_list": "Show courses as a list",
     "tooltip_copy_list": "Copy a list of \"URLs and titles\" or \"Baidu links and titles\" in one click",
     "tooltip_add_course": "Add a course (Ctrl+N), or press Ctrl+V to add one from a copied URL or image",
-    "sidebar_tags_title": "Tags",
     "sidebar_clear_tags": "Clear filters",
-    "sidebar_all_courses": "All courses ({count})",
     "sidebar_no_tags": "No tags yet",
-    "sidebar_tag_item": "{name} ({count})",
-    "sidebar_multi_hint": "Click tags to filter (you can pick several)",
     "empty_welcome_title": "Welcome to CourseShelf",
     "empty_welcome_body": "Organize your courses, links and progress in one place.\n\nPress Ctrl+N to add a course or Ctrl+V to paste a course URL or cover image. You can also import a .zip backup.",
     "empty_btn_add_first": "+ Add your first course",
@@ -893,8 +923,6 @@ ENGLISH: dict[str, str] = {
     "no_match_body": "Try other search words, or clear the tag filters on the left.",
     "no_match_clear_btn": "Clear search and tag filters",
     "card_no_instructor": "No artist",
-    "card_no_site": "No URL",
-    "card_no_notes": "(No notes)",
     "context_open_detail": "Show details",
     "context_open_url": "Open course page in browser",
     "context_open_cloud": "Open cloud download link",
@@ -930,38 +958,10 @@ ENGLISH: dict[str, str] = {
     "sub_none": "No subtitles",
     "attr_has_assets": "Assets",
     "attr_has_assets_full": "Includes brushes, project files or assets",
-    "detail_window_title": "Course details",
-    "detail_instructor_label": "Artist:",
-    "detail_site_label": "Site:",
-    "detail_price_label": "Price:",
-    "detail_price_unset": "Not set",
-    "detail_download_label": "Download status:",
-    "detail_watch_label": "Watch progress:",
-    "detail_subtitle_label": "Subtitles and assets:",
-    "detail_cloud_section": "Cloud downloads and local files",
-    "detail_cloud_url_label": "Cloud link:",
-    "detail_cloud_passcode_label": "Passcode:",
-    "detail_archive_pwd_label": "Archive password:",
-    "detail_local_folder_label": "Local folder:",
-    "detail_btn_open_cloud": "Open cloud link",
-    "detail_btn_copy_passcode": "Copy passcode",
-    "detail_btn_copy_archive_pwd": "Copy archive password",
-    "detail_btn_open_folder": "Open local folder",
-    "detail_copied_temp": "Copied!",
     "detail_folder_missing_title": "Local folder not found",
     "detail_folder_missing_msg": "This folder can't be found. Check the path, or connect the external drive:\n\n{path}",
-    "detail_added_date_label": "Added:",
-    "detail_updated_date_label": "Last updated:",
-    "detail_url_label": "Course URL:",
-    "detail_tags_label": "Tags:",
-    "detail_notes_label": "Notes",
-    "detail_no_tags": "No tags",
     "detail_no_url": "No URL",
-    "detail_btn_open_url": "Open course page",
-    "detail_btn_open_url_disabled_tip": "Only secure https:// URLs can be opened",
-    "detail_btn_edit": "Edit",
     "detail_btn_delete": "Delete",
-    "detail_btn_close": "Close",
     "form_add_title": "Add course",
     "form_edit_title": "Edit course",
     "form_url_label": "Course URL:",
@@ -971,6 +971,7 @@ ENGLISH: dict[str, str] = {
     "form_instructor_label": "Artist:",
     "form_instructor_placeholder": "Artist, instructor or creator name",
     "form_price_label": "Price:",
+    "form_currency_name": "Currency",
     "form_price_placeholder": "Optional, e.g. 2980 or 39.99",
     "form_title_label": "Title (required):",
     "form_title_placeholder": "Full course title",
@@ -1019,6 +1020,12 @@ ENGLISH: dict[str, str] = {
     "img_btn_ocr": "Read text from image",
     "img_btn_ocr_busy": "Reading image...",
     "img_btn_remove": "Remove image",
+    "img_btn_download": "Download...",
+    "img_btn_download_tip": "Save the current cover image to your computer",
+    "img_download_title": "Download image",
+    "img_download_done": "✓ Downloaded to: {path}",
+    "img_download_failed": "Couldn't save the image: {error}",
+    "img_download_missing": "There's no image to download. Take the page screenshot again or choose an image.",
     "img_dialog_title": "Choose a cover image",
     "img_dialog_filter": "Images (*.jpg *.jpeg *.png *.webp *.gif)",
     "img_unsupported_msg": "That image format isn't supported. Choose a JPG, PNG, WebP or GIF image.",
@@ -1063,20 +1070,41 @@ ENGLISH: dict[str, str] = {
     "import_btn_confirm": "Import",
     "import_btn_cancel": "Cancel",
     "import_replace_confirm_title": "Replace all your data?",
+    "import_replace_action": "Replace everything",
     "import_replace_confirm_msg": "You chose \"Replace my whole list\".\n\nAll {current_count} courses in your list and their covers will be permanently deleted and replaced with the backup's data.\n(A safety backup is saved in the backups folder first.)\n\nReplace everything?",
     "import_success_title": "Backup imported",
     "import_merge_success_msg": "Merged: added {imported} courses, skipped {skipped} with URLs already in your list.",
     "import_replace_success_msg": "Replaced: loaded {imported} courses.",
     "settings_title": "Settings",
-    "settings_data_group": "Data folder and update safety",
-    "settings_data_desc": "The course database (courses.db), covers (images/) and automatic backups (backups/) are kept in this folder. Installing a new version keeps all of it:",
+    "settings_data_group": "Data and backups",
+    "settings_data_title": "Data folder",
+    "settings_data_desc": "The course database (courses.db), covers (images/) and automatic backups (backups/) are kept in this folder. Installing a new version keeps all of it.",
     "settings_btn_open_folder": "Open folder",
     "settings_btn_open_backups": "Open backups",
     "settings_appearance_group": "Appearance",
-    "settings_theme_label": "Theme:",
+    "settings_theme_label": "Theme",
     "settings_theme_system": "Match system",
     "settings_theme_light": "Light",
     "settings_theme_dark": "Dark",
+    "settings_theme_high_contrast": "High contrast",
+    "settings_family_label": "Color family",
+    "settings_family_default": "Icon blue (default)",
+    "settings_family_morandi_blue": "Morandi mist blue",
+    "settings_family_morandi_sage": "Morandi sage",
+    "settings_family_morandi_rose": "Morandi dusty rose",
+    "settings_family_morandi_mauve": "Morandi mauve",
+    "settings_family_morandi_oat": "Morandi oat",
+    "settings_family_high_contrast_note": "High contrast uses fixed colors and ignores the color family.",
+    "settings_material_label": "Window material",
+    "settings_material_solid": "Solid (default)",
+    "settings_material_mica": "Soft glass",
+    "settings_material_acrylic": "Clear glass",
+    "settings_material_desc": "Soft glass picks up the wallpaper color; clear glass shows what is behind the window. Needs \"Transparency effects\" turned on in Windows.",
+    "settings_material_unsupported": "Glass needs Windows 11 22H2 or later. This PC keeps the solid look.",
+    "settings_material_high_contrast_note": "High contrast always uses a solid background.",
+    "settings_transparency_label": "Transparency",
+    "settings_transparency_desc": "{percent}%. Drag right for more glass; text stays readable even at the maximum.",
+    "settings_transparency_off": "Choose a glass material to adjust this.",
     "settings_update_group": "Version and updates",
     "settings_current_version_label": "Current version: v{version}",
     "settings_auto_check_checkbox": "Check for new versions in the background at startup",
@@ -1085,7 +1113,6 @@ ENGLISH: dict[str, str] = {
     "update_banner_text": "Version v{latest} is available (you have v{current}). Your courses and covers are kept when you update",
     "update_banner_btn_view": "View update / install...",
     "update_banner_btn_skip": "Skip this version",
-    "update_banner_btn_dismiss": "Close",
     "update_checking_status": "Checking GitHub for the latest version...",
     "update_up_to_date_title": "You're up to date",
     "update_up_to_date_msg": "You already have the latest version (v{version}).",
@@ -1141,21 +1168,18 @@ ENGLISH: dict[str, str] = {
     "drawer_collapse_tip": "Hide the details panel",
     "drawer_section_links": "Links",
     "drawer_section_local": "Local files & archive",
-    "drawer_section_purchase": "Purchase",
     "drawer_section_notes": "Notes",
     "drawer_source_link": "Course page",
     "drawer_cloud_link": "Source cloud",
     "drawer_archive_link": "My archive",
     "drawer_resource_unnamed": "Resource {n}",
     "drawer_passcode": "Code {code}",
-    "drawer_has_archive_pwd": "Has archive password",
     "drawer_btn_open": "Open",
     "drawer_btn_copy": "Copy",
     "drawer_btn_copy_passcode": "Copy code",
     "drawer_btn_copy_archive_pwd": "Copy archive password",
     "drawer_btn_open_folder": "Open folder",
     "drawer_copied": "Copied",
-    "drawer_folder_label": "Folder",
     "drawer_folder_scan": "{size} · {videos} videos",
     "drawer_folder_archives": "The folder still has archive files to clean up",
     "drawer_folder_not_scanned": "Folder not scanned yet",
@@ -1169,9 +1193,7 @@ ENGLISH: dict[str, str] = {
     "drawer_expiry_today": "Source link expires today ({date}). Download it soon.",
     "drawer_expiry_set": "Source link expires on {date}",
     "drawer_btn_edit": "Edit",
-    "drawer_btn_delete": "Delete",
     "drawer_no_notes": "No notes",
-    "drawer_added": "Added {date}",
     "drawer_open_url_disabled_tip": "Only https:// links can be opened",
     "integrity_unknown": "Not checked",
     "integrity_verified": "Complete, verified",
@@ -1197,6 +1219,7 @@ ENGLISH: dict[str, str] = {
     "batch_move_wishlist": "Move to wishlist",
     "batch_delete": "Delete",
     "batch_tags_title": "Add tags",
+    "batch_tags_action": "Add tags",
     "batch_tags_prompt": "Tags to add to {count} courses (comma-separated):",
     "batch_delete_title": "Delete selected courses",
     "batch_delete_msg": "Delete the {count} selected courses?\n\nA safety backup is saved to the backups folder first.",
@@ -1219,6 +1242,7 @@ ENGLISH: dict[str, str] = {
     "res_col_archive": "Archive password",
     "form_btn_add_resource": "+ Add resource",
     "form_btn_remove_resource": "Remove selected",
+    "res_empty": "No extra resources yet",
     "form_ownership_label": "Ownership:",
     "form_channel_label": "Bought from:",
     "form_channel_placeholder": "E.g. official site, a reseller, group buy",
@@ -1296,8 +1320,8 @@ ENGLISH: dict[str, str] = {
     "extract_stopped": "Stopped",
     "extract_trashed": "Moved {count} archives to the Recycle Bin",
     "settings_folder_group": "Local folders",
-    "settings_template_label": "Folder name template:",
-    "settings_extractor_label": "Extractor:",
+    "settings_template_label": "Folder name template",
+    "settings_extractor_label": "Extractor",
     "settings_extractor_auto": "Detect automatically",
     "settings_extractor_browse": "Browse…",
     "settings_extractor_found": "Found: {name} ({path})",
@@ -1353,6 +1377,8 @@ ENGLISH: dict[str, str] = {
     "upload_already_queued": "These courses are already in the upload queue",
     "upload_all_done": "Uploads finished: {ok} done, {failed} failed, {cancelled} cancelled",
     "upload_quit_title": "Upload in progress",
+    "upload_quit_yes": "Stop and quit",
+    "upload_quit_no": "Keep uploading",
     "upload_quit_msg": "{count} courses are still uploading or waiting.\n\nQuitting now stops the upload. Next time, rclone skips files that were already copied.\n\nQuit anyway?",
     "rclone_command_copied": "Copied {count} rclone commands",
     "rclone_remote_missing_title": "No remote destination set",
@@ -1372,14 +1398,14 @@ ENGLISH: dict[str, str] = {
     "rclone_exit_9": "No files were transferred (code {code})",
     "rclone_exit_other": "rclone exited with code {code}",
     "settings_rclone_group": "Rclone cloud upload",
-    "settings_rclone_path_label": "rclone program:",
+    "settings_rclone_path_label": "rclone program",
     "settings_rclone_auto": "Find automatically",
     "settings_rclone_filter": "rclone (rclone.exe)",
     "settings_rclone_found": "Found: {path}",
     "settings_rclone_missing": "rclone not found (other features are unaffected)",
-    "settings_rclone_remote_label": "Default remote:",
+    "settings_rclone_remote_label": "Default remote",
     "settings_rclone_remote_placeholder": "E.g. gdrive:Courses/",
-    "settings_rclone_args_label": "Extra flags:",
+    "settings_rclone_args_label": "Extra flags",
     "settings_rclone_args_placeholder": "E.g. --transfers 4 --bwlimit 20M",
     "settings_rclone_hint": "Each course goes to \"remote/folder name\" with rclone copy, which never deletes files already in the cloud.",
     "settings_rclone_test": "Check remotes",
@@ -1432,7 +1458,7 @@ ENGLISH: dict[str, str] = {
     "filter_integrity_all": "File integrity",
     "filter_channel_all": "All channels",
     "filter_channel_none": "(No channel)",
-    "settings_language_label": "Language / 語言:",
+    "settings_language_label": "Language / 語言",
     "settings_language_restart": "The new language applies after you restart CourseShelf.",
     "settings_language_changed": "Language changed to {language}. Restart CourseShelf to apply it",
     "price_free": "Free",
@@ -1449,8 +1475,49 @@ ENGLISH: dict[str, str] = {
     "cloud_provider_other": "Cloud link",
     "cloud_provider_generic": "cloud",
     "cloud_share_source": "Cloud source: {provider}",
-    "fmt_label_value": "{label}: {value}",
     "fmt_paren": "{text} ({note})",
+    "nav_section_expanded": "Expanded",
+    "nav_section_collapsed": "Collapsed",
+    "btn_more": "More",
+    "btn_window_minimize": "Minimize",
+    "btn_window_maximize": "Maximize",
+    "btn_window_restore": "Restore",
+    "btn_window_close": "Close",
+    "btn_dismiss": "Dismiss",
+    "severity_info": "Information",
+    "severity_warning": "Warning",
+    "search_clear": "Clear search",
+    "field_clear": "Clear text",
+    "msg_btn_ok": "OK",
+    "msg_btn_close": "Close",
+    "error_details_label": "Details",
+    "search_submit": "Search",
+    "filter_download_name": "Download status",
+    "filter_watch_name": "Watch progress",
+    "filter_attr_name": "Subtitles and extras",
+    "filter_integrity_name": "Completeness",
+    "filter_channel_name": "Purchase source",
+    "sort_name": "Sort by",
+    "view_mode_name": "View",
+    "info_expiring_title": "Links expiring or expired: {count}",
+    "info_expiring_message": "Download them soon.",
+    "info_expiring_view": "Show",
+    "card_uploading": "Uploading {percent}%",
+    "step_download": "Download",
+    "step_extract": "Extract",
+    "step_upload": "Upload",
+    "step_archive": "Archive",
+    "step_dual_backup": "2 copies",
+    "step_accessible": "Backup steps: {done} of {total} done, now {name}",
+    "drawer_section_steps": "Backup steps",
+    "drawer_step_of": "Step {step} of {total}",
+    "drawer_steps_done": "All done",
+    "drawer_watch": "Watched",
+    "drawer_subtitle": "Subtitles",
+    "drawer_assets": "Extras",
+    "drawer_integrity": "Completeness",
+    "drawer_added_label": "Added",
+    "drawer_delete_course": "Delete this course…",
     "fmt_status_separator": " | ",
     "fmt_name_separator": " | ",
     "placeholder_course_label": "Course",
@@ -1536,3 +1603,17 @@ def current_language() -> str:
 def language_display_name(code: object) -> str:
     lang = normalize_language(code)
     return next(name for key, name in LANGUAGE_CHOICES if key == lang)
+
+
+def install_qt_translation(app) -> bool:
+    """中文介面載入 Qt 內建元件（確認視窗的是／否、輸入框右鍵選單）的繁中翻譯。
+
+    建立 QApplication 之後呼叫一次；英文是 Qt 的預設文字，不必載入。
+    """
+    if _current_language == LANG_EN:
+        return False
+    from PySide6.QtCore import QLibraryInfo, QTranslator
+
+    translator = QTranslator(app)
+    folder = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    return translator.load("qtbase_zh_TW", folder) and app.installTranslator(translator)

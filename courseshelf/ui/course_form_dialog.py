@@ -5,26 +5,9 @@ from __future__ import annotations
 import os
 from typing import Callable
 
-from PySide6.QtCore import QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QDoubleValidator, QDragEnterEvent, QDropEvent, QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QCompleter,
-    QDialog,
-    QFileDialog,
-    QFormLayout,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QMessageBox,
-    QPlainTextEdit,
-    QPushButton,
-    QScrollArea,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtCore import QSize, QThread, QTimer, Qt, Signal
+from PySide6.QtGui import QDoubleValidator, QDragEnterEvent, QDropEvent, QKeySequence, QShortcut
+from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QTextEdit, QVBoxLayout, QWidget
 
 from courseshelf.db import CourseDatabase
 from courseshelf.i18n import S
@@ -42,9 +25,25 @@ from courseshelf.models import (
     WatchStatus,
     WebPageMetadata,
 )
-from courseshelf.ui.form_widgets import OptionalDateField, ResourceTable
+from courseshelf.ui.fluent import (
+    ButtonStyle,
+    ClearScroll,
+    Notice,
+    Role,
+    button,
+    check,
+    combo,
+    completer,
+    label,
+    line_edit,
+    text_box,
+)
+from courseshelf.ui.form_widgets import FormCard, OptionalDateField, ResourceTable, hbox, vbox
 from courseshelf.ui.image_drop import ImagePickerWidget, extract_clipboard_image_bytes
+from courseshelf.ui.messages import confirm, inform
 from courseshelf.ui.tag_input import CommaTagLineEdit
+from courseshelf.ui.theme import Tone
+from courseshelf.ui.work_dialog import MARGIN, WorkDialog
 from courseshelf.url_parser import (
     looks_like_url,
     parse_cloud_share_text,
@@ -168,7 +167,14 @@ def currency_options() -> list[tuple[str, str]]:
     ]
 
 
-class CourseFormDialog(QDialog):
+def _options_combo(parent: QWidget, options: list[tuple[str, str]], name: str) -> QComboBox:
+    """`options` 是（儲存值, 顯示文字）。"""
+    box = combo(parent, [(text, value) for value, text in options])
+    box.setAccessibleName(name.rstrip("：: "))
+    return box
+
+
+class CourseFormDialog(WorkDialog):
     """新增或編輯單門課程的對話框。"""
 
     AUTO_FETCH_DEBOUNCE_MS = 450
@@ -188,7 +194,7 @@ class CourseFormDialog(QDialog):
         initial_ownership: str = Ownership.OWNED.value,
         parent=None,
     ) -> None:
-        super().__init__(parent)
+        super().__init__(S.form_edit_title if course is not None else S.form_add_title, parent)
         self._db = db
         self._initial_ownership = initial_ownership
         self._image_store = image_store
@@ -224,10 +230,9 @@ class CourseFormDialog(QDialog):
         self._auto_fetch_timer.setInterval(self.AUTO_FETCH_DEBOUNCE_MS)
         self._auto_fetch_timer.timeout.connect(self._trigger_auto_fetch_for_current_url)
 
-        self.setWindowTitle(S.form_edit_title if course is not None else S.form_add_title)
         usable_height = max(400, self.screen().availableGeometry().height() - 64)
-        self.setMinimumSize(580, min(520, usable_height))
-        self.resize(700, min(760, usable_height))
+        self.setMinimumSize(600, min(520, usable_height))
+        self.fit_to_screen(QSize(760, 820))
         self.setAcceptDrops(True)
 
         self._build_ui()
@@ -238,14 +243,12 @@ class CourseFormDialog(QDialog):
             initial_image_bytes=initial_image_bytes,
         )
 
-    def _fit_width_to_form(self, form_host: QWidget, scroll: QScrollArea) -> None:
+    def _fit_width_to_form(self, form_host: QWidget, scroll: ClearScroll) -> None:
         """表單最窄寬度超過預設寬度時（例如英文介面）把視窗加寬，避免出現橫向捲軸；不超過螢幕可用寬度。"""
-        needed = form_host.minimumSizeHint().width() + scroll.verticalScrollBar().sizeHint().width() + 48
-        if needed <= self.width():
-            return
-        screen = self.screen() or QGuiApplication.primaryScreen()
-        limit = screen.availableGeometry().width() - 40 if screen is not None else needed
-        self.resize(min(needed, limit), self.height())
+        needed = form_host.minimumSizeHint().width() + scroll.verticalScrollBar().sizeHint().width()
+        if needed > self.width():
+            self.fit_to_screen(QSize(needed, self.height()))
+        self.setMinimumWidth(min(needed, self.width()))
 
     @property
     def result_input(self) -> CourseInput | None:
@@ -265,322 +268,36 @@ class CourseFormDialog(QDialog):
         super().done(result)
 
     def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(10)
-
         # 可捲動表單容器，確保在小螢幕下不超出高度
-        scroll = QScrollArea(self)
+        scroll = ClearScroll(self)
+        scroll.setHorizontalScrollMode(ClearScroll.ScrollMode.Disabled)
         scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        host = QWidget(scroll)
+        cards = QVBoxLayout(host)
+        cards.setContentsMargins(MARGIN, 4, MARGIN, 16)
+        cards.setSpacing(12)
 
-        form_host = QWidget(scroll)
-        form = QFormLayout(form_host)
-        form.setContentsMargins(4, 4, 8, 4)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        form.setHorizontalSpacing(12)
-        form.setVerticalSpacing(10)
+        basic = self._build_basic_card(host)
+        files = self._build_files_card(host)
+        purchase = self._build_purchase_card(host)
+        notes = self._build_notes_card(host)
+        FormCard.align(basic, files, purchase, notes)
+        for card in (basic, files, purchase, notes):
+            cards.addWidget(card)
+        cards.addStretch(1)
 
-        def section(text: str) -> None:
-            lbl = QLabel(text, form_host)
-            lbl.setObjectName("DrawerSectionTitle")
-            form.addRow(lbl)
-
-        section(S.form_section_basic)
-
-        # 1. 課程網址 ＋ 自動辨識按鈕 ＋ 狀態與重複提醒橫幅
-        url_box = QVBoxLayout()
-        url_box.setContentsMargins(0, 0, 0, 0)
-        url_box.setSpacing(5)
-
-        url_input_row = QHBoxLayout()
-        url_input_row.setContentsMargins(0, 0, 0, 0)
-        url_input_row.setSpacing(6)
-
-        self.url_edit = QLineEdit(form_host)
-        self.url_edit.setPlaceholderText(S.form_url_placeholder)
-        self.url_edit.setClearButtonEnabled(True)
-        url_input_row.addWidget(self.url_edit, stretch=1)
-
-        self.btn_fetch_web = QPushButton(S.form_btn_fetch_web, form_host)
-        self.btn_fetch_web.clicked.connect(lambda: self.start_web_fetch(force_screenshot=False))
-        url_input_row.addWidget(self.btn_fetch_web)
-        url_box.addLayout(url_input_row)
-
-        self.url_info_label = QLabel("", form_host)
-        self.url_info_label.setObjectName("SecondaryLabel")
-        self.url_info_label.setWordWrap(True)
-        self.url_info_label.hide()
-        url_box.addWidget(self.url_info_label)
-
-        self.dup_banner = QFrame(form_host)
-        self.dup_banner.setObjectName("WarningBanner")
-        dup_layout = QVBoxLayout(self.dup_banner)
-        dup_layout.setContentsMargins(10, 8, 10, 8)
-        dup_layout.setSpacing(3)
-        self.dup_label = QLabel("", self.dup_banner)
-        self.dup_label.setObjectName("WarningBannerText")
-        self.dup_label.setWordWrap(True)
-        dup_layout.addWidget(self.dup_label)
-        self.dup_banner.hide()
-        url_box.addWidget(self.dup_banner)
-
-        form.addRow(S.form_url_label, url_box)
-
-        # 2. 繪師／講師（附自動完成）
-        self.instructor_edit = QLineEdit(form_host)
-        self.instructor_edit.setPlaceholderText(S.form_instructor_placeholder)
-        instructors = self._db.list_all_instructors()
-        if instructors:
-            inst_completer = QCompleter(instructors, self)
-            inst_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-            inst_completer.setFilterMode(Qt.MatchFlag.MatchContains)
-            self.instructor_edit.setCompleter(inst_completer)
-        form.addRow(S.form_instructor_label, self.instructor_edit)
-
-        # 3. 課程名稱（必填）
-        self.title_edit = QLineEdit(form_host)
-        self.title_edit.setPlaceholderText(S.form_title_placeholder)
-        form.addRow(S.form_title_label, self.title_edit)
-
-        # 4. 購買價格 ＋ 幣別
-        price_row = QHBoxLayout()
-        price_row.setContentsMargins(0, 0, 0, 0)
-        price_row.setSpacing(8)
-
-        self.price_edit = QLineEdit(form_host)
-        self.price_edit.setPlaceholderText(S.form_price_placeholder)
-        price_validator = QDoubleValidator(0.0, 99999999.0, 2, self.price_edit)
-        price_validator.setNotation(QDoubleValidator.Notation.StandardNotation)
-        self.price_edit.setValidator(price_validator)
-        price_row.addWidget(self.price_edit, stretch=1)
-
-        self.currency_combo = QComboBox(form_host)
-        for code, label in currency_options():
-            self.currency_combo.addItem(label, code)
-        price_row.addWidget(self.currency_combo)
-        form.addRow(S.form_price_label, price_row)
-
-        # 5. 分類標籤
-        self.tags_edit = CommaTagLineEdit(self._db.list_all_tag_names(), form_host)
-        self.tags_edit.setPlaceholderText(S.form_tags_placeholder)
-        form.addRow(S.form_tags_label, self.tags_edit)
-
-        section(S.form_section_files)
-
-        # 6. 雲端連結（百度網盤／Google Drive 分享文自動拆解）
-        cloud_box = QVBoxLayout()
-        cloud_box.setContentsMargins(0, 0, 0, 0)
-        cloud_box.setSpacing(4)
-
-        self.cloud_url_edit = QLineEdit(form_host)
-        self.cloud_url_edit.setPlaceholderText(S.form_cloud_url_placeholder)
-        self.cloud_url_edit.setClearButtonEnabled(True)
-        cloud_box.addWidget(self.cloud_url_edit)
-
-        self.cloud_info_label = QLabel("", form_host)
-        self.cloud_info_label.setObjectName("SecondaryLabel")
-        self.cloud_info_label.setWordWrap(True)
-        self.cloud_info_label.hide()
-        cloud_box.addWidget(self.cloud_info_label)
-
-        form.addRow(S.form_cloud_url_label, cloud_box)
-
-        # 7. 提取碼 ＋ 解壓縮密碼（並排）
-        pwd_row = QHBoxLayout()
-        pwd_row.setContentsMargins(0, 0, 0, 0)
-        pwd_row.setSpacing(8)
-
-        self.cloud_passcode_edit = QLineEdit(form_host)
-        self.cloud_passcode_edit.setPlaceholderText(S.form_cloud_passcode_placeholder)
-        pwd_row.addWidget(self.cloud_passcode_edit, stretch=1)
-
-        arch_lbl = QLabel(S.form_archive_pwd_label, form_host)
-        arch_lbl.setObjectName("SecondaryLabel")
-        pwd_row.addWidget(arch_lbl)
-
-        self.archive_password_edit = QLineEdit(form_host)
-        self.archive_password_edit.setPlaceholderText(S.form_archive_pwd_placeholder)
-        pwd_row.addWidget(self.archive_password_edit, stretch=2)
-        form.addRow(S.form_cloud_passcode_label, pwd_row)
-
-        # 7b. 來源連結到期日
-        self.expires_field = OptionalDateField(form_host)
-        form.addRow(S.form_expires_label, self.expires_field)
-
-        # 7c. 額外資源（筆刷包、字幕補丁、第二個分享連結…）
-        res_box = QVBoxLayout()
-        res_box.setContentsMargins(0, 0, 0, 0)
-        res_box.setSpacing(3)
-        self.resource_table = ResourceTable(form_host)
-        res_box.addWidget(self.resource_table)
-        res_hint = QLabel(S.form_resources_hint, form_host)
-        res_hint.setObjectName("MutedLabel")
-        res_hint.setWordWrap(True)
-        res_box.addWidget(res_hint)
-        form.addRow(S.form_resources_label, res_box)
-
-        # 7d. 個人歸檔連結（與賣家來源分開）
-        self.archive_url_edit = QLineEdit(form_host)
-        self.archive_url_edit.setPlaceholderText(S.form_archive_url_placeholder)
-        self.archive_url_edit.setClearButtonEnabled(True)
-        form.addRow(S.form_archive_url_label, self.archive_url_edit)
-
-        # 10. 本機資料夾路徑
-        folder_row = QHBoxLayout()
-        folder_row.setContentsMargins(0, 0, 0, 0)
-        folder_row.setSpacing(6)
-
-        self.local_folder_edit = QLineEdit(form_host)
-        self.local_folder_edit.setPlaceholderText(S.form_local_folder_placeholder)
-        self.local_folder_edit.setClearButtonEnabled(True)
-        folder_row.addWidget(self.local_folder_edit, stretch=1)
-
-        self.btn_browse_folder = QPushButton(S.form_btn_browse_folder, form_host)
-        self.btn_browse_folder.clicked.connect(self._on_browse_folder)
-        folder_row.addWidget(self.btn_browse_folder)
-        form.addRow(S.form_local_folder_label, folder_row)
-
-        # 10b. 歸檔硬碟標籤
-        self.media_label_combo = QComboBox(form_host)
-        self.media_label_combo.setEditable(True)
-        self.media_label_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self.media_label_combo.addItem("")
-        for tc in self._db.list_media_label_counts():
-            self.media_label_combo.addItem(tc.name)
-        self.media_label_combo.lineEdit().setPlaceholderText(S.form_media_placeholder)
-        self.media_label_combo.setMinimumWidth(180)
-        media_row = QHBoxLayout()
-        media_row.setContentsMargins(0, 0, 0, 0)
-        media_row.addWidget(self.media_label_combo)
-        media_row.addStretch(1)
-        form.addRow(S.form_media_label, media_row)
-
-        section(S.form_section_purchase)
-
-        # 擁有狀態 ＋ 購買管道
-        own_row = QHBoxLayout()
-        own_row.setContentsMargins(0, 0, 0, 0)
-        own_row.setSpacing(8)
-        self.ownership_combo = QComboBox(form_host)
-        for val, label in ownership_options():
-            self.ownership_combo.addItem(label, val)
-        own_row.addWidget(self.ownership_combo)
-        chan_lbl = QLabel(S.form_channel_label, form_host)
-        chan_lbl.setObjectName("SecondaryLabel")
-        own_row.addWidget(chan_lbl)
-        self.channel_edit = QLineEdit(form_host)
-        self.channel_edit.setPlaceholderText(S.form_channel_placeholder)
-        channels = self._db.list_purchase_channels()
-        if channels:
-            chan_completer = QCompleter(channels, self)
-            chan_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-            chan_completer.setFilterMode(Qt.MatchFlag.MatchContains)
-            self.channel_edit.setCompleter(chan_completer)
-        own_row.addWidget(self.channel_edit, stretch=1)
-        form.addRow(S.form_ownership_label, own_row)
-
-        self.purchase_date_field = OptionalDateField(form_host)
-        form.addRow(S.form_purchase_date_label, self.purchase_date_field)
-
-        # 8. 下載狀態 ＋ 觀看進度（並排）
-        status_row = QHBoxLayout()
-        status_row.setContentsMargins(0, 0, 0, 0)
-        status_row.setSpacing(8)
-
-        self.download_status_combo = QComboBox(form_host)
-        for val, label in download_status_options():
-            self.download_status_combo.addItem(label, val)
-        status_row.addWidget(self.download_status_combo, stretch=1)
-
-        self.watch_status_combo = QComboBox(form_host)
-        for val, label in watch_status_options():
-            self.watch_status_combo.addItem(label, val)
-        status_row.addWidget(self.watch_status_combo, stretch=1)
-        form.addRow(S.form_status_row_label, status_row)
-
-        # 8b. 檔案完整性
-        self.integrity_combo = QComboBox(form_host)
-        for val, label in integrity_status_options():
-            self.integrity_combo.addItem(label, val)
-        integ_row = QHBoxLayout()
-        integ_row.setContentsMargins(0, 0, 0, 0)
-        integ_row.addWidget(self.integrity_combo)
-        integ_row.addStretch(1)
-        form.addRow(S.form_integrity_label, integ_row)
-
-        # 9. 字幕 ＋ 附筆刷／工程檔素材（並排）
-        attr_row = QHBoxLayout()
-        attr_row.setContentsMargins(0, 0, 0, 0)
-        attr_row.setSpacing(12)
-
-        self.subtitle_combo = QComboBox(form_host)
-        for val, label in subtitle_type_options():
-            self.subtitle_combo.addItem(label, val)
-        attr_row.addWidget(self.subtitle_combo, stretch=1)
-
-        self.chk_has_assets = QCheckBox(S.attr_has_assets_full, form_host)
-        attr_row.addWidget(self.chk_has_assets)
-        form.addRow(S.form_attr_row_label, attr_row)
-
-        section(S.form_section_notes)
-
-        # 11. 筆記
-        self.notes_edit = QPlainTextEdit(form_host)
-        self.notes_edit.setPlaceholderText(S.form_notes_placeholder)
-        self.notes_edit.setMinimumHeight(80)
-        self.notes_edit.setMaximumHeight(120)
-        form.addRow(S.form_notes_label, self.notes_edit)
-
-        # 12. 課程封面（附「擷取網頁截圖」與「辨識圖片文字」按鈕）
-        existing_img = self._editing_course.image_filename if self._editing_course else ""
-        self.image_picker = ImagePickerWidget(
-            self._image_store,
-            existing_filename=existing_img,
-            enable_web_screenshot=True,
-            enable_image_ocr=True,
-            parent=form_host,
-        )
-        self.image_picker.screenshot_requested.connect(
-            lambda: self.start_web_fetch(force_screenshot=True)
-        )
-        self.image_picker.ocr_requested.connect(self.start_image_ocr)
-        self.image_picker.user_image_loaded.connect(self._on_user_image_loaded)
-        form.addRow(S.form_image_label, self.image_picker)
-
-        # 下拉選單不要被最長的選項撐寬（英文選項較長），寬度交給版面分配
-        for combo in form_host.findChildren(QComboBox):
-            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            combo.setMinimumContentsLength(8)
-
-        scroll.setWidget(form_host)
-        self._fit_width_to_form(form_host, scroll)
-        root.addWidget(scroll, stretch=1)
-
-        # 底部固定按鈕列
-        btn_row = QHBoxLayout()
-        btn_row.setContentsMargins(0, 4, 0, 0)
-        btn_row.setSpacing(10)
+        scroll.setWidget(host)
+        self.body.setContentsMargins(0, 8, 0, 0)
+        self.body.addWidget(scroll)
+        self._fit_width_to_form(host, scroll)
 
         if self._editing_course is not None:
-            self.btn_delete = QPushButton(S.form_btn_delete, self)
-            self.btn_delete.setObjectName("DangerButton")
-            self.btn_delete.clicked.connect(self._on_delete_clicked)
-            btn_row.addWidget(self.btn_delete)
-
-        btn_row.addStretch(1)
-
-        self.btn_cancel = QPushButton(S.form_btn_cancel, self)
-        self.btn_save = QPushButton(S.form_btn_save, self)
-        self.btn_save.setObjectName("PrimaryButton")
-        self.btn_save.setDefault(True)
-
-        self.btn_cancel.clicked.connect(self.reject)
-        self.btn_save.clicked.connect(self._on_save_clicked)
-
-        btn_row.addWidget(self.btn_cancel)
-        btn_row.addWidget(self.btn_save)
-        root.addLayout(btn_row)
+            self.btn_delete = button(S.form_btn_delete, self, icon="trash", on_click=self._on_delete_clicked)
+            self.add_side_action(self.btn_delete)
+        self.btn_cancel = button(S.form_btn_cancel, self, on_click=self.reject)
+        self.btn_save = button(S.form_btn_save, self, style=ButtonStyle.Accent, on_click=self._on_save_clicked)
+        self.add_action(self.btn_cancel)
+        self.add_action(self.btn_save, default=True)
 
         # 事件綁定
         self.url_edit.textChanged.connect(self._on_url_changed)
@@ -591,6 +308,136 @@ class CourseFormDialog(QDialog):
         paste_img_shortcut = QShortcut(QKeySequence.StandardKey.Paste, self)
         paste_img_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
         paste_img_shortcut.activated.connect(self._on_window_paste_shortcut)
+
+    def _build_basic_card(self, host: QWidget) -> FormCard:
+        card = FormCard(host, S.form_section_basic)
+
+        # 課程網址＋自動辨識按鈕＋狀態與重複提醒
+        self.url_edit = line_edit(card, placeholder=S.form_url_placeholder, clear=True)
+        self.url_edit.setAccessibleName(S.form_url_label.rstrip("：: "))
+        self.btn_fetch_web = button(
+            S.form_btn_fetch_web, card, on_click=lambda: self.start_web_fetch(force_screenshot=False)
+        )
+        self.url_info_label = label("", card, Role.Caption, secondary=True, wrap=True)
+        self.url_info_label.hide()
+        self.dup_notice = Notice(card, Tone.CAUTION)
+        url_box = vbox(self.url_info_label, self.dup_notice)
+        url_box.insertLayout(0, hbox((self.url_edit, 1), self.btn_fetch_web))
+        card.row(S.form_url_label, url_box)
+
+        self.instructor_edit = line_edit(card, placeholder=S.form_instructor_placeholder)
+        instructors = self._db.list_all_instructors()
+        if instructors:
+            self.instructor_edit.setCompleter(completer(instructors, self.instructor_edit))
+        card.row(S.form_instructor_label, self.instructor_edit)
+
+        self.title_edit = line_edit(card, placeholder=S.form_title_placeholder)
+        card.row(S.form_title_label, self.title_edit)
+
+        self.price_edit = line_edit(card, placeholder=S.form_price_placeholder)
+        self.price_edit.setAccessibleName(S.form_price_label.rstrip("：: "))
+        price_validator = QDoubleValidator(0.0, 99999999.0, 2, self.price_edit)
+        price_validator.setNotation(QDoubleValidator.Notation.StandardNotation)
+        self.price_edit.setValidator(price_validator)
+        self.currency_combo = _options_combo(card, currency_options(), S.form_currency_name)
+        card.row(S.form_price_label, hbox((self.price_edit, 1), self.currency_combo))
+
+        self.tags_edit = CommaTagLineEdit(self._db.list_all_tag_names(), card)
+        self.tags_edit.setPlaceholderText(S.form_tags_placeholder)
+        card.row(S.form_tags_label, self.tags_edit)
+        return card
+
+    def _build_files_card(self, host: QWidget) -> FormCard:
+        card = FormCard(host, S.form_section_files)
+
+        # 雲端連結（百度網盤／Google Drive 分享文自動拆解）
+        self.cloud_url_edit = line_edit(card, placeholder=S.form_cloud_url_placeholder, clear=True)
+        self.cloud_url_edit.setAccessibleName(S.form_cloud_url_label.rstrip("：: "))
+        self.cloud_info_label = label("", card, Role.Caption, secondary=True, wrap=True)
+        self.cloud_info_label.hide()
+        card.row(S.form_cloud_url_label, vbox(self.cloud_url_edit, self.cloud_info_label))
+
+        self.cloud_passcode_edit = line_edit(card, placeholder=S.form_cloud_passcode_placeholder)
+        self.cloud_passcode_edit.setAccessibleName(S.form_cloud_passcode_label.rstrip("：: "))
+        self.archive_password_edit = line_edit(card, placeholder=S.form_archive_pwd_placeholder)
+        self.archive_password_edit.setAccessibleName(S.form_archive_pwd_label.rstrip("：: "))
+        archive_label = label(S.form_archive_pwd_label, card)
+        card.row(
+            S.form_cloud_passcode_label,
+            hbox((self.cloud_passcode_edit, 1), archive_label, (self.archive_password_edit, 2)),
+        )
+
+        self.expires_field = OptionalDateField(card)
+        card.row(S.form_expires_label, self.expires_field)
+
+        # 額外資源（筆刷包、字幕補丁、第二個分享連結…）
+        self.resource_table = ResourceTable(card)
+        hint = label(S.form_resources_hint, card, Role.Caption, secondary=True, wrap=True)
+        card.row(S.form_resources_label, vbox(self.resource_table, hint))
+
+        # 個人歸檔連結（與賣家來源分開）
+        self.archive_url_edit = line_edit(card, placeholder=S.form_archive_url_placeholder, clear=True)
+        card.row(S.form_archive_url_label, self.archive_url_edit)
+
+        self.local_folder_edit = line_edit(card, placeholder=S.form_local_folder_placeholder, clear=True)
+        self.local_folder_edit.setAccessibleName(S.form_local_folder_label.rstrip("：: "))
+        self.btn_browse_folder = button(
+            S.form_btn_browse_folder, card, icon="folder", on_click=self._on_browse_folder
+        )
+        card.row(S.form_local_folder_label, hbox((self.local_folder_edit, 1), self.btn_browse_folder))
+
+        labels = [("", None), *((tc.name, None) for tc in self._db.list_media_label_counts())]
+        self.media_label_combo = combo(card, labels, editable=True, placeholder=S.form_media_placeholder)
+        self.media_label_combo.setAccessibleName(S.form_media_label.rstrip("：: "))
+        self.media_label_combo.setMinimumWidth(200)
+        card.row(S.form_media_label, hbox(self.media_label_combo))
+        return card
+
+    def _build_purchase_card(self, host: QWidget) -> FormCard:
+        card = FormCard(host, S.form_section_purchase)
+
+        self.ownership_combo = _options_combo(card, ownership_options(), S.form_ownership_label)
+        self.channel_edit = line_edit(card, placeholder=S.form_channel_placeholder)
+        self.channel_edit.setAccessibleName(S.form_channel_label.rstrip("：: "))
+        channels = self._db.list_purchase_channels()
+        if channels:
+            self.channel_edit.setCompleter(completer(channels, self.channel_edit))
+        channel_label = label(S.form_channel_label, card)
+        card.row(S.form_ownership_label, hbox(self.ownership_combo, channel_label, (self.channel_edit, 1)))
+
+        self.purchase_date_field = OptionalDateField(card)
+        card.row(S.form_purchase_date_label, self.purchase_date_field)
+
+        self.download_status_combo = _options_combo(card, download_status_options(), S.filter_download_name)
+        self.watch_status_combo = _options_combo(card, watch_status_options(), S.filter_watch_name)
+        card.row(S.form_status_row_label, hbox((self.download_status_combo, 1), (self.watch_status_combo, 1)))
+
+        self.integrity_combo = _options_combo(card, integrity_status_options(), S.form_integrity_label)
+        card.row(S.form_integrity_label, hbox(self.integrity_combo))
+
+        self.subtitle_combo = _options_combo(card, subtitle_type_options(), S.filter_attr_name)
+        self.chk_has_assets = check(S.attr_has_assets_full, card)
+        card.row(S.form_attr_row_label, hbox((self.subtitle_combo, 1), self.chk_has_assets))
+        return card
+
+    def _build_notes_card(self, host: QWidget) -> FormCard:
+        card = FormCard(host, S.form_section_notes)
+        self.notes_edit = text_box(card, S.form_notes_placeholder, lines=(4, 8))
+        card.row(S.form_notes_label, self.notes_edit)
+
+        # 課程封面（附「擷取網頁截圖」與「辨識圖片文字」按鈕）
+        self.image_picker = ImagePickerWidget(
+            self._image_store,
+            existing_filename=self._editing_course.image_filename if self._editing_course else "",
+            enable_web_screenshot=True,
+            enable_image_ocr=True,
+            parent=card,
+        )
+        self.image_picker.screenshot_requested.connect(lambda: self.start_web_fetch(force_screenshot=True))
+        self.image_picker.ocr_requested.connect(self.start_image_ocr)
+        self.image_picker.user_image_loaded.connect(self._on_user_image_loaded)
+        card.row(S.form_image_label, self.image_picker)
+        return card
 
     @staticmethod
     def _select_combo_data(combo: QComboBox, value: str) -> None:
@@ -644,13 +491,13 @@ class CourseFormDialog(QDialog):
                 self.url_edit.setText(initial_url)
                 if self._auto_fetch_enabled and looks_like_url(initial_url):
                     self._auto_fetch_timer.stop()
-                    QTimer.singleShot(0, lambda: self.start_web_fetch(force_screenshot=False))
+                    QTimer.singleShot(0, self, lambda: self.start_web_fetch(force_screenshot=False))
             if initial_cloud_text:
                 self.cloud_url_edit.setText(initial_cloud_text)
             if initial_image_bytes is not None:
                 self.image_picker.load_from_bytes(initial_image_bytes, hint_name="clipboard.png")
                 if self._auto_fetch_enabled and not initial_url:
-                    QTimer.singleShot(0, self.start_image_ocr)
+                    QTimer.singleShot(0, self, self.start_image_ocr)
 
         self._sync_placeholder_preview()
         if not self.title_edit.text().strip():
@@ -790,12 +637,7 @@ class CourseFormDialog(QDialog):
             for dup in unique_cloud_dups:
                 lines.append(self._format_dup_line(dup))
 
-        if lines:
-            self.dup_label.setText("\n".join(lines))
-            self.dup_banner.show()
-        else:
-            self.dup_label.clear()
-            self.dup_banner.hide()
+        self.dup_notice.setText("\n".join(lines))
 
     @staticmethod
     def _format_dup_line(dup: Course) -> str:
@@ -819,7 +661,7 @@ class CourseFormDialog(QDialog):
         url = self.url_edit.text().strip()
         if not looks_like_url(url):
             if force_screenshot:
-                QMessageBox.information(self, S.app_title, S.url_non_https_hint)
+                inform(self, S.app_title, S.url_non_https_hint)
             return
 
         self._active_fetch_id += 1
@@ -1010,7 +852,7 @@ class CourseFormDialog(QDialog):
 
     def _on_window_paste_shortcut(self) -> None:
         focused = self.focusWidget()
-        if not isinstance(focused, (QLineEdit, QPlainTextEdit)):
+        if not isinstance(focused, (QLineEdit, QTextEdit)):
             raw = extract_clipboard_image_bytes()
             if raw is not None:
                 self._image_is_auto_fetched = False
@@ -1033,11 +875,7 @@ class CourseFormDialog(QDialog):
     def _on_save_clicked(self) -> None:
         title = self.title_edit.text().strip()
         if not title:
-            QMessageBox.warning(
-                self,
-                S.validation_title_required_title,
-                S.validation_title_required_msg,
-            )
+            inform(self, S.validation_title_required_title, S.validation_title_required_msg)
             self.title_edit.setFocus()
             return
 
@@ -1078,14 +916,8 @@ class CourseFormDialog(QDialog):
     def _on_delete_clicked(self) -> None:
         if self._editing_course is None:
             return
-        reply = QMessageBox.question(
-            self,
-            S.confirm_delete_title,
-            S.confirm_delete_msg.format(title=self._editing_course.title),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if reply == QMessageBox.StandardButton.Yes:
+        text = S.confirm_delete_msg.format(title=self._editing_course.title)
+        if confirm(self, S.confirm_delete_title, text, S.detail_btn_delete):
             self._delete_requested = True
             self.accept()
 

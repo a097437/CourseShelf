@@ -27,6 +27,26 @@ class ThemeMode(str, Enum):
     SYSTEM = "system"
     LIGHT = "light"
     DARK = "dark"
+    HIGH_CONTRAST = "high_contrast"
+
+
+class ColorFamily(str, Enum):
+    """主題色系，可搭配淺色或深色模式。"""
+
+    DEFAULT = "default"  # 程式圖示的藍
+    MORANDI_BLUE = "morandi_blue"
+    MORANDI_SAGE = "morandi_sage"
+    MORANDI_ROSE = "morandi_rose"
+    MORANDI_MAUVE = "morandi_mauve"
+    MORANDI_OAT = "morandi_oat"
+
+
+class WindowMaterial(str, Enum):
+    """主視窗底層的材質；半透明的兩種需要 Windows 11。"""
+
+    SOLID = "solid"
+    MICA = "mica"  # 柔和玻璃：透出桌布的色調
+    ACRYLIC = "acrylic"  # 清透玻璃：透出視窗後面的畫面
 
 
 class CopyListMode(str, Enum):

@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
+import subprocess
+import sys
 from PIL import Image
+import pytest
 
 from courseshelf.url_parser import (
     detect_cloud_provider_label,
@@ -166,3 +170,63 @@ def test_fetch_course_web_info_dual_mode_og_and_screenshot_fallback(monkeypatch)
     res_fallback = web_fetcher.fetch_course_web_info("https://class101.net/ko/products/color-class")
     assert res_fallback.image_source == "screenshot"
     assert res_fallback.image_bytes == fake_shot_bytes
+
+
+def test_non_ascii_image_address_is_encoded(monkeypatch) -> None:
+    seen = []
+
+    def fake_open(request, timeout):
+        seen.append(request.full_url)
+        raise OSError
+
+    monkeypatch.setattr(web_fetcher, "urlopen", fake_open)
+    with pytest.raises(OSError):
+        web_fetcher._fetch_url_bytes("https://example.com/圖%20片.jpg?a=1&b=%2F", max_bytes=10, timeout=1)
+    assert seen == ["https://example.com/%E5%9C%96%20%E7%89%87.jpg?a=1&b=%2F"]
+
+
+def test_next_browser_is_tried_when_the_first_gives_nothing(monkeypatch) -> None:
+    edge, chrome = Path("msedge.exe"), Path("chrome.exe")
+    monkeypatch.setattr(web_fetcher, "find_headless_browsers", lambda: [edge, chrome])
+    monkeypatch.setattr(web_fetcher, "_dump_dom", lambda b, _u, **_k: "<p>ok</p>" if b == chrome else "")
+    monkeypatch.setattr(web_fetcher, "_capture_screenshot_via_cdp", lambda b, _u, **_k: b"png" if b == chrome else None)
+    monkeypatch.setattr(web_fetcher, "_capture_screenshot_via_cli", lambda *_a, **_k: None)
+    assert web_fetcher.dump_rendered_dom_via_browser("https://example.com/course/1") == "<p>ok</p>"
+    assert web_fetcher.capture_webpage_screenshot_bytes("https://example.com/course/1") == b"png"
+
+
+def test_edge_is_told_not_to_restart_itself(monkeypatch) -> None:
+    """Edge 重新啟動自己後就追蹤不到，會留在背景，也拿不到輸出。"""
+    started: list[list[str]] = []
+
+    def fake_popen(cmd, **_kwargs):
+        started.append(cmd)
+        raise OSError
+
+    monkeypatch.setattr(web_fetcher.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(web_fetcher, "find_headless_browsers", lambda: [Path("msedge.exe")])
+    web_fetcher.capture_webpage_screenshot_bytes("https://example.com/course/1")
+    web_fetcher.dump_rendered_dom_via_browser("https://example.com/course/1")
+    assert len(started) == 3
+    assert all("--edge-skip-compat-layer-relaunch" in cmd for cmd in started)
+
+
+def test_browser_that_hangs_is_closed_with_its_children(tmp_path) -> None:
+    """逾時要連子程序一起關掉，不可留在背景。"""
+    pid_file = tmp_path / "child.txt"
+    child = "import time; time.sleep(60)"
+    parent = (
+        "import subprocess, sys, time;"
+        f"p = subprocess.Popen([sys.executable, '-c', {child!r}]);"
+        f"open({str(pid_file)!r}, 'w').write(str(p.pid)); time.sleep(60)"
+    )
+    assert web_fetcher._run_browser([sys.executable, "-c", parent], timeout=2) == b""
+    pid = pid_file.read_text()
+    listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True).stdout
+    assert pid.encode() not in listed
+
+
+def test_screenshot_waits_for_title_and_name_only_on_course_pages() -> None:
+    assert "intl.product.cover.title" in web_fetcher._HERO_READY_JS
+    assert "intl.product.cover.creator-name" in web_fetcher._HERO_READY_JS
+    assert web_fetcher._HERO_READY_JS.count("__NEED_CAPTION__") == 1

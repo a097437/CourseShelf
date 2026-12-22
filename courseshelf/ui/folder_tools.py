@@ -6,31 +6,10 @@ from dataclasses import dataclass
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QProcess, QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QFontDatabase, QGuiApplication
-from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QButtonGroup,
-    QCheckBox,
-    QComboBox,
-    QDialog,
-    QFormLayout,
-    QHBoxLayout,
-    QHeaderView,
-    QLabel,
-    QLineEdit,
-    QListWidget,
-    QListWidgetItem,
-    QMessageBox,
-    QPlainTextEdit,
-    QProgressBar,
-    QPushButton,
-    QRadioButton,
-    QTableWidget,
-    QTableWidgetItem,
-    QVBoxLayout,
-    QWidget,
-)
+import fluentqt as fluent
+from PySide6.QtCore import QProcess, QSize, QThread, QTimer, Qt, Signal
+from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from courseshelf.extractors import (
     ExtractOutcome,
@@ -49,6 +28,23 @@ from courseshelf.folder_scan import (
 from courseshelf.i18n import S
 from courseshelf.models import Course, DownloadStatus, FolderScanResult, format_size_bytes
 from courseshelf.naming import DEFAULT_FOLDER_TEMPLATE, RenamePlan, RenameStatus, apply_rename, plan_renames
+from courseshelf.ui.fluent import (
+    ButtonStyle,
+    Grid,
+    MonoText,
+    Notice,
+    ProgressLine,
+    Role,
+    button,
+    check,
+    combo,
+    label,
+    line_edit,
+)
+from courseshelf.ui.form_widgets import FormCard, hbox, vbox
+from courseshelf.ui.messages import inform
+from courseshelf.ui.theme import Tone, current_colors
+from courseshelf.ui.work_dialog import WorkDialog
 from courseshelf.volumes import LocateStatus, VolumeInfo, describe_folder_volume, list_volumes, locate_folder
 
 
@@ -152,13 +148,10 @@ class ScanProgressWidget(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
-        self.label = QLabel(self)
-        self.label.setObjectName("SecondaryLabel")
-        self.bar = QProgressBar(self)
+        self.label = label("", self, secondary=True)
+        self.bar = fluent.ProgressBar(self)
         self.bar.setFixedWidth(140)
-        self.bar.setTextVisible(False)
-        self.btn_cancel = QPushButton(S.scan_btn_cancel, self)
-        self.btn_cancel.clicked.connect(self.cancel_requested.emit)
+        self.btn_cancel = button(S.scan_btn_cancel, self, small=True, on_click=self.cancel_requested.emit)
         layout.addWidget(self.label)
         layout.addWidget(self.bar)
         layout.addWidget(self.btn_cancel)
@@ -202,52 +195,35 @@ def filter_tree_text(tree_text: str, needle: str) -> str:
     return "\n".join(lines[i] for i in sorted(keep))
 
 
-class FolderTreeDialog(QDialog):
+class FolderTreeDialog(WorkDialog):
     """離線檢視資料夾目錄樹（硬碟沒接上也能看），可篩選與複製。"""
 
     def __init__(self, course: Course, tree_text: str, parent=None) -> None:
-        super().__init__(parent)
+        super().__init__(S.tree_title.format(title=course.title), parent)
         from courseshelf.ui.detail_drawer import format_iso_to_local
 
         self._tree = tree_text
-        self.setWindowTitle(S.tree_title.format(title=course.title))
-        self.resize(640, 640)
-        root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(8)
+        self.setMinimumSize(480, 400)
+        self.fit_to_screen(QSize(720, 720))
         if course.folder_scanned_at:
-            summary = QLabel(
-                S.tree_summary.format(
-                    size=format_size_bytes(course.folder_size_bytes),
-                    videos=course.folder_video_count or 0,
-                    date=format_iso_to_local(course.folder_scanned_at)[:10],
-                ),
-                self,
+            summary = S.tree_summary.format(
+                size=format_size_bytes(course.folder_size_bytes),
+                videos=course.folder_video_count or 0,
+                date=format_iso_to_local(course.folder_scanned_at)[:10],
             )
-            summary.setObjectName("SecondaryLabel")
-            summary.setWordWrap(True)
-            root.addWidget(summary)
-        self.filter_edit = QLineEdit(self)
-        self.filter_edit.setPlaceholderText(S.tree_filter_placeholder)
-        self.filter_edit.setClearButtonEnabled(True)
-        root.addWidget(self.filter_edit)
-        self.text = QPlainTextEdit(self)
-        self.text.setReadOnly(True)
-        self.text.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        self.text.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+            self.body.addWidget(label(summary, self, secondary=True, wrap=True))
+        self.filter_edit = line_edit(self, placeholder=S.tree_filter_placeholder, clear=True)
+        self.filter_edit.setAccessibleName(S.tree_filter_placeholder)
+        self.body.addWidget(self.filter_edit)
+        self.text = MonoText(self, read_only=True)
+        self.text.setAccessibleName(S.drawer_btn_tree)
         self.text.setPlainText(tree_text if tree_text.strip() else S.tree_empty)
-        root.addWidget(self.text, stretch=1)
-        row = QHBoxLayout()
-        self.btn_copy = QPushButton(S.tree_btn_copy, self)
+        self.body.addWidget(self.text, 1)
+
+        self.btn_copy = button(S.tree_btn_copy, self, icon="copy", on_click=self._copy)
         self.btn_copy.setEnabled(bool(tree_text.strip()))
-        self.btn_copy.clicked.connect(self._copy)
-        btn_close = QPushButton(S.tree_btn_close, self)
-        btn_close.setObjectName("PrimaryButton")
-        btn_close.clicked.connect(self.accept)
-        row.addWidget(self.btn_copy)
-        row.addStretch(1)
-        row.addWidget(btn_close)
-        root.addLayout(row)
+        self.add_side_action(self.btn_copy)
+        self.add_action(button(S.tree_btn_close, self, on_click=self.accept), default=True)
         self.filter_edit.textChanged.connect(self._apply_filter)
 
     def _apply_filter(self, text: str) -> None:
@@ -272,56 +248,36 @@ _RENAME_STATUS_TEXT = {
 }
 
 
-class RenameDialog(QDialog):
+class RenameDialog(WorkDialog):
     """預覽並套用資料夾重新命名；套用後 renamed 存放 [(course_id, 新路徑)]。"""
 
     def __init__(self, courses: list[Course], template: str = "", parent=None) -> None:
-        super().__init__(parent)
+        super().__init__(S.rename_title, parent)
         self._courses = list(courses)
         self.plans: list[RenamePlan] = []
         self.renamed: list[tuple[int, str]] = []
         self.failures: list[tuple[str, str]] = []
-        self.setWindowTitle(S.rename_title)
-        self.resize(820, 520)
+        self.setMinimumSize(640, 420)
+        self.fit_to_screen(QSize(900, 620))
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
-        root.setSpacing(8)
-        form = QFormLayout()
-        self.template_edit = QLineEdit(template.strip() or DEFAULT_FOLDER_TEMPLATE, self)
-        form.addRow(S.rename_template_label, self.template_edit)
-        root.addLayout(form)
-        hint = QLabel(S.rename_fields_hint, self)
-        hint.setObjectName("SecondaryLabel")
-        hint.setWordWrap(True)
+        card = FormCard(self)
+        self.template_edit = line_edit(card, template.strip() or DEFAULT_FOLDER_TEMPLATE)
+        self.template_edit.setAccessibleName(S.rename_template_label.rstrip("：: "))
+        hint = label(S.rename_fields_hint, card, Role.Caption, secondary=True, wrap=True)
         hint.setTextFormat(Qt.TextFormat.PlainText)
-        root.addWidget(hint)
+        card.row(S.rename_template_label, vbox(self.template_edit, hint))
+        self.body.addWidget(card)
 
-        self.table = QTableWidget(0, 3, self)
-        self.table.setHorizontalHeaderLabels([S.rename_col_course, S.rename_col_old, S.rename_col_new])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(0, 200)
-        root.addWidget(self.table, stretch=1)
+        self.table = Grid(self, [S.rename_col_course, S.rename_col_old, S.rename_col_new], stretch=(1, 2))
+        self.table.setAccessibleName(S.rename_title)
+        self.table.setColumnWidth(0, 220)
+        self.body.addWidget(self.table, 1)
 
-        row = QHBoxLayout()
-        self.lbl_summary = QLabel(self)
-        self.lbl_summary.setObjectName("SecondaryLabel")
-        self.btn_apply = QPushButton(S.rename_btn_apply, self)
-        self.btn_apply.setObjectName("PrimaryButton")
-        self.btn_apply.clicked.connect(self.apply)
-        btn_cancel = QPushButton(S.rename_btn_cancel, self)
-        btn_cancel.clicked.connect(self.reject)
-        row.addWidget(self.lbl_summary)
-        row.addStretch(1)
-        row.addWidget(btn_cancel)
-        row.addWidget(self.btn_apply)
-        root.addLayout(row)
+        self.lbl_summary = label("", self, secondary=True)
+        self.add_side_action(self.lbl_summary)
+        self.btn_apply = button(S.rename_btn_apply, self, style=ButtonStyle.Accent, on_click=self.apply)
+        self.add_action(button(S.rename_btn_cancel, self, on_click=self.reject))
+        self.add_action(self.btn_apply, default=True)
 
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -339,18 +295,17 @@ class RenameDialog(QDialog):
         self.table.setRowCount(len(self.plans))
         count = 0
         for r, (course, plan) in enumerate(zip(self._courses, self.plans)):
-            self.table.setItem(r, 0, QTableWidgetItem(course.title))
-            self.table.setItem(r, 1, QTableWidgetItem(Path(plan.source).name if plan.source else ""))
+            self.table.set_text(r, 0, course.title, course.title)
+            self.table.set_text(r, 1, Path(plan.source).name if plan.source else "", plan.source)
             if plan.status == RenameStatus.READY:
                 new_text = Path(plan.target).name
             elif plan.status == RenameStatus.CONFLICT:
                 new_text = S.fmt_paren.format(text=Path(plan.target).name, note=S.rename_status_conflict)
             else:
                 new_text = _RENAME_STATUS_TEXT[plan.status]()
-            item = QTableWidgetItem(new_text)
-            if not plan.will_rename:
-                item.setForeground(self.palette().placeholderText())
-            self.table.setItem(r, 2, item)
+            item = self.table.set_text(r, 2, new_text, new_text)
+            colors = current_colors()
+            item.setForeground(QColor(colors.text_primary if plan.will_rename else colors.text_muted))
             count += int(plan.will_rename)
         self.lbl_summary.setText(S.rename_summary.format(count=count))
         self.btn_apply.setEnabled(count > 0)
@@ -368,11 +323,7 @@ class RenameDialog(QDialog):
             except OSError as exc:
                 self.failures.append((plan.source, str(exc)))
         if self.failures:
-            QMessageBox.warning(
-                self,
-                S.rename_title,
-                S.rename_failed.format(items="\n".join(src for src, _ in self.failures)),
-            )
+            inform(self, S.rename_title, S.rename_failed.format(items="\n".join(src for src, _ in self.failures)))
         self.accept()
 
 
@@ -396,7 +347,7 @@ def _decode(data: bytes) -> str:
         return data.decode("mbcs" if sys.platform == "win32" else "latin-1", errors="replace")
 
 
-class ExtractDialog(QDialog):
+class ExtractDialog(WorkDialog):
     """用 7-Zip／Bandizip 依序解壓資料夾內的壓縮檔，顯示進度，密碼錯誤時停下來。"""
 
     def __init__(
@@ -408,7 +359,7 @@ class ExtractDialog(QDialog):
         trash_after: bool = False,
         parent=None,
     ) -> None:
-        super().__init__(parent)
+        super().__init__(S.extract_title.format(title=course.title), parent)
         self._course = course
         self._folder = Path(folder)
         self._extractors = extractors
@@ -422,82 +373,56 @@ class ExtractDialog(QDialog):
         self.trashed_count = 0
         self.ran = False
 
-        self.setWindowTitle(S.extract_title.format(title=course.title))
-        self.resize(620, 520)
-        root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
-        root.setSpacing(8)
+        self.setMinimumSize(560, 480)
+        self.fit_to_screen(QSize(700, 760))
+        self.body.addWidget(label(str(self._folder), self, secondary=True, wrap=True, selectable=True))
 
-        path_label = QLabel(str(self._folder), self)
-        path_label.setObjectName("SecondaryLabel")
-        path_label.setWordWrap(True)
-        root.addWidget(path_label)
-
-        form = QFormLayout()
-        self.tool_combo = QComboBox(self)
-        for ext in extractors:
-            self.tool_combo.addItem(f"{ext.display_name}  ({ext.exe})", ext)
-        form.addRow(S.extract_tool_label, self.tool_combo)
-        self.password_edit = QLineEdit(course.archive_password.strip(), self)
-        form.addRow(S.extract_password_label, self.password_edit)
-        dest_box = QWidget(self)
-        dest_layout = QHBoxLayout(dest_box)
-        dest_layout.setContentsMargins(0, 0, 0, 0)
-        self.radio_here = QRadioButton(S.extract_dest_here, dest_box)
-        self.radio_subfolder = QRadioButton(S.extract_dest_subfolder, dest_box)
+        card = FormCard(self)
+        self.tool_combo = combo(card, [(f"{ext.display_name}  ({ext.exe})", ext) for ext in extractors])
+        card.row(S.extract_tool_label, self.tool_combo)
+        self.password_edit = line_edit(card, course.archive_password.strip())
+        card.row(S.extract_password_label, self.password_edit)
+        self.radio_here = fluent.RadioButton(S.extract_dest_here, card)
+        self.radio_subfolder = fluent.RadioButton(S.extract_dest_subfolder, card)
         self.radio_here.setChecked(True)
-        group = QButtonGroup(self)
-        group.addButton(self.radio_here)
-        group.addButton(self.radio_subfolder)
-        dest_layout.addWidget(self.radio_here)
-        dest_layout.addWidget(self.radio_subfolder)
-        dest_layout.addStretch(1)
-        form.addRow(S.extract_dest_label, dest_box)
-        root.addLayout(form)
+        card.row(S.extract_dest_label, vbox(self.radio_here, self.radio_subfolder, spacing=2))
+        self.body.addWidget(card)
 
-        self.chk_recursive = QCheckBox(S.extract_recursive, self)
+        self.chk_recursive = check(S.extract_recursive, self)
         self.chk_recursive.toggled.connect(self.reload_archives)
-        root.addWidget(self.chk_recursive)
+        files_row = hbox((label(S.extract_files_label, self, Role.BodyStrong), 1), self.chk_recursive)
+        self.body.addLayout(files_row)
+        self.file_list = Grid(self, [S.extract_files_label.rstrip("：: ")], empty=S.extract_no_archives)
+        self.file_list.horizontalHeader().hide()
+        self.file_list.setAccessibleName(S.extract_files_label.rstrip("：: "))
+        self.body.addWidget(self.file_list, 1)
 
-        files_label = QLabel(S.extract_files_label, self)
-        root.addWidget(files_label)
-        self.file_list = QListWidget(self)
-        root.addWidget(self.file_list, stretch=1)
-
-        self.chk_trash = QCheckBox(S.extract_trash_after, self)
-        self.chk_trash.setChecked(trash_after)
-        root.addWidget(self.chk_trash)
-        self.chk_advance = QCheckBox(self)
         from courseshelf.ui.detail_drawer import download_status_label
 
-        self.chk_advance.setText(S.extract_advance_status.format(status=download_status_label(DownloadStatus.PENDING_UPLOAD.value)))
-        self._can_advance = course.download_status in (DownloadStatus.PENDING_EXTRACT.value, DownloadStatus.DOWNLOADING.value)
+        self.chk_trash = check(S.extract_trash_after, self, checked=trash_after)
+        next_status = download_status_label(DownloadStatus.PENDING_UPLOAD.value)
+        self.chk_advance = check(S.extract_advance_status.format(status=next_status), self)
+        self._can_advance = course.download_status in (
+            DownloadStatus.PENDING_EXTRACT.value,
+            DownloadStatus.DOWNLOADING.value,
+        )
         self.chk_advance.setChecked(self._can_advance)
         self.chk_advance.setVisible(self._can_advance)
-        root.addWidget(self.chk_advance)
+        self.body.addLayout(vbox(self.chk_trash, self.chk_advance, spacing=2))
 
-        self.progress = QProgressBar(self)
-        self.progress.setRange(0, 100)
-        self.progress.setValue(0)
-        root.addWidget(self.progress)
-        self.lbl_status = QLabel(self)
-        self.lbl_status.setWordWrap(True)
-        root.addWidget(self.lbl_status)
+        self.progress = ProgressLine(self)
+        self.progress.hide()  # 開始解壓後才顯示
+        self.body.addWidget(self.progress)
+        self.lbl_status = Notice(self)
+        self.body.addWidget(self.lbl_status)
 
-        row = QHBoxLayout()
-        self.btn_start = QPushButton(S.extract_btn_start, self)
-        self.btn_start.setObjectName("PrimaryButton")
-        self.btn_start.clicked.connect(self.start)
-        self.btn_stop = QPushButton(S.extract_btn_stop, self)
-        self.btn_stop.clicked.connect(self.stop)
+        self.btn_start = button(S.extract_btn_start, self, style=ButtonStyle.Accent, on_click=self.start)
+        self.btn_stop = button(S.extract_btn_stop, self, on_click=self.stop)
         self.btn_stop.setEnabled(False)
-        self.btn_close = QPushButton(S.extract_btn_close, self)
-        self.btn_close.clicked.connect(self.accept)
-        row.addStretch(1)
-        row.addWidget(self.btn_stop)
-        row.addWidget(self.btn_close)
-        row.addWidget(self.btn_start)
-        root.addLayout(row)
+        self.btn_close = button(S.extract_btn_close, self, on_click=self.accept)
+        self.add_side_action(self.btn_stop)
+        self.add_action(self.btn_close)
+        self.add_action(self.btn_start, default=True)
 
         if not extractors:
             self._set_status(S.extract_no_tool, warn=True)
@@ -516,32 +441,27 @@ class ExtractDialog(QDialog):
         return self._index < len(self._queue)
 
     def _set_status(self, text: str, *, warn: bool = False) -> None:
-        self.lbl_status.setText(text)
-        self.lbl_status.setObjectName("DrawerWarn" if warn else "SecondaryLabel")
-        self.lbl_status.style().unpolish(self.lbl_status)
-        self.lbl_status.style().polish(self.lbl_status)
+        self.lbl_status.set_message(text, Tone.CAUTION if warn else Tone.ACCENT)
 
     def reload_archives(self) -> None:
-        self.file_list.clear()
+        self.file_list.setRowCount(0)
         archives = find_archives(self._folder, recursive=self.chk_recursive.isChecked())
-        for path in archives:
+        for row, path in enumerate(archives):
             try:
                 shown = str(path.relative_to(self._folder))
             except ValueError:
                 shown = path.name
-            item = QListWidgetItem(shown, self.file_list)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item = self.file_list.set_text(row, 0, shown, str(path))
+            item.setCheckable(True)
             item.setCheckState(Qt.CheckState.Checked)
-            item.setData(Qt.ItemDataRole.UserRole, str(path))
+            item.setData(str(path), Qt.ItemDataRole.UserRole)
         has = bool(archives)
-        if not has:
-            self._set_status(S.extract_no_archives)
         self.btn_start.setEnabled(has and bool(self._extractors))
 
     def checked_archives(self) -> list[Path]:
         out: list[Path] = []
-        for i in range(self.file_list.count()):
-            item = self.file_list.item(i)
+        for row in range(self.file_list.rowCount()):
+            item = self.file_list.item(row, 0)
             if item.checkState() == Qt.CheckState.Checked:
                 out.append(Path(item.data(Qt.ItemDataRole.UserRole)))
         return out
@@ -567,6 +487,7 @@ class ExtractDialog(QDialog):
         for w in (self.btn_start, self.btn_close, self.password_edit, self.tool_combo, self.file_list, self.chk_recursive):
             w.setEnabled(False)
         self.btn_stop.setEnabled(True)
+        self.progress.show()
         self._run_next()
 
     def stop(self) -> None:
@@ -640,7 +561,7 @@ class ExtractDialog(QDialog):
             return
         else:
             self.failed.append(archive)
-        QTimer.singleShot(0, self._run_next)
+        QTimer.singleShot(0, self, self._run_next)
 
     def _finish(self, *, message: str = "") -> None:
         for w in (self.btn_start, self.btn_close, self.password_edit, self.tool_combo, self.file_list, self.chk_recursive):

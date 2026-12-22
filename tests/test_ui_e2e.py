@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import QEventLoop, QSize, QTimer, Qt
+from PySide6.QtCore import QEventLoop, QSize, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QImage
 from PySide6.QtWidgets import QApplication
 
@@ -63,7 +63,7 @@ def test_main_window_full_workflow(qapp: QApplication, tmp_path: Path) -> None:
     )
     assert dlg_add.instructor_edit.text() == "Kanda"
     assert S.site_coloso_global in dlg_add.url_info_label.text()
-    assert dlg_add.dup_banner.isHidden()
+    assert dlg_add.dup_notice.isHidden()
 
     # 載入封面圖並填寫表單儲存
     cover1 = tmp_path / "cover1.png"
@@ -93,9 +93,9 @@ def test_main_window_full_workflow(qapp: QApplication, tmp_path: Path) -> None:
         initial_url="https://coloso.global/products/illustrator-kanda-us/?ref=dup_test",
         parent=win,
     )
-    assert not dlg_dup.dup_banner.isHidden()
-    assert S.duplicate_url_warning_header in dlg_dup.dup_label.text()
-    assert "日系角色光影插畫" in dlg_dup.dup_label.text()
+    assert not dlg_dup.dup_notice.isHidden()
+    assert S.duplicate_url_warning_header in dlg_dup.dup_notice.text()
+    assert "日系角色光影插畫" in dlg_dup.dup_notice.text()
     dlg_dup.close()
 
     # 4. 測試編輯課程並更換封面圖：舊圖片檔與舊縮圖必須一併刪除
@@ -105,7 +105,7 @@ def test_main_window_full_workflow(qapp: QApplication, tmp_path: Path) -> None:
     assert c1_fresh is not None
 
     dlg_edit = CourseFormDialog(win.db, win.image_store, course=c1_fresh, parent=win)
-    assert dlg_edit.dup_banner.isHidden()  # 編輯自身不得誤判為重複
+    assert dlg_edit.dup_notice.isHidden()  # 編輯自身不得誤判為重複
     assert dlg_edit.image_picker.load_from_file(cover2) is True
     dlg_edit.title_edit.setText("日系角色光影插畫（進階篇）")
     dlg_edit._on_save_clicked()
@@ -154,10 +154,7 @@ def test_main_window_full_workflow(qapp: QApplication, tmp_path: Path) -> None:
     assert clipboard.text() == copied_text
 
     # 點選左側「3D」標籤篩選
-    for i in range(win.tag_list.count()):
-        item = win.tag_list.item(i)
-        if item.data(Qt.ItemDataRole.UserRole) == "3D":
-            item.setSelected(True)
+    win.sidebar.select_tag("3D")
     qapp.processEvents()
     assert win.course_model.rowCount() == 1
     assert win.course_model.courses[0].title == "Blender 場景設計"
@@ -306,7 +303,7 @@ def test_quick_paste_url_and_image_and_geometry_persistence(
         else:
             assert win_reopened.minimumWidth() <= win_reopened.width() <= saved_size.width()
             assert win_reopened.minimumHeight() <= win_reopened.height() <= saved_size.height()
-    assert win_reopened.btn_view_list.isChecked() is True
+    assert win_reopened.view_selector.selectedIndex() == 1
     win_reopened.close()
 
 

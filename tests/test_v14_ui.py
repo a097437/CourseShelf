@@ -38,6 +38,7 @@ from courseshelf.ui.course_delegate import (
 )
 from courseshelf.ui.course_form_dialog import CourseFormDialog
 from courseshelf.ui.course_model import INFO_FOLDER, INFO_NOTES, make_info_line
+from courseshelf.ui.fluent import Notice
 from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.theme import DARK_COLORS, LIGHT_COLORS, ThemeManager
 
@@ -199,7 +200,7 @@ def test_sidebar_quick_views_media_labels_and_tags(qapp: QApplication, tmp_path:
     assert seen["ownership"] == "wishlist"
 
     sb.set_quick_view(QUICK_VIEW_ALL)
-    labels = [sb.media_list.item(i).text() for i in range(sb.media_list.count())]
+    labels = [sb.media_list.text(i) for i in range(sb.media_list.count())]
     assert labels == [S.nav_media_all, "HDD-01", "HDD-02"]
     sb.set_media_label("hdd-02")
     qapp.processEvents()
@@ -209,10 +210,7 @@ def test_sidebar_quick_views_media_labels_and_tags(qapp: QApplication, tmp_path:
     assert sb.current_quick_view() == QUICK_VIEW_ALL and sb.current_media_label() == ""
     assert len(_titles(win)) == 4
 
-    for i in range(sb.tag_list.count()):
-        item = sb.tag_list.item(i)
-        if item.data(Qt.ItemDataRole.UserRole) == "角色":
-            item.setSelected(True)
+    sb.select_tag("角色")
     qapp.processEvents()
     assert _titles(win) == ["快到期"]
     assert sb.btn_clear_tags.isVisibleTo(win)
@@ -254,7 +252,7 @@ def test_detail_drawer_follows_selection_and_persists(qapp: QApplication, tmp_pa
 
     _select(win, qapp, ids["快到期"])
     assert win.drawer.course.title == "快到期"
-    assert win.drawer.lbl_expiry.objectName() == "DrawerWarn"
+    assert isinstance(win.drawer.lbl_expiry, Notice)  # 快到期用醒目的提示塊
     assert not hasattr(win.drawer, "btn_copy_passcode")
 
     # 面板內按「編輯」與雙擊、Enter 都會開編輯視窗
@@ -271,6 +269,7 @@ def test_detail_drawer_follows_selection_and_persists(qapp: QApplication, tmp_pa
     win.set_drawer_visible(True)
     sizes = win.splitter.sizes()
     win.splitter.setSizes([sizes[0], sizes[1] - 60, sizes[2] + 60])
+    win.splitter.splitterMoved.emit(0, 2)  # 等同使用者拖曳分隔線
     wanted_width = win.splitter.sizes()[2]
     win.set_drawer_visible(False)
     assert win.drawer.isHidden() and not win.btn_toggle_drawer.isChecked()
@@ -398,7 +397,7 @@ def test_batch_bar_actions(qapp: QApplication, tmp_path: Path) -> None:
 
     win.course_model.set_checked(ids["雙備份"], True)
     win.course_model.set_checked(ids["快到期"], True)
-    assert win.action_batch_delete(confirm=False) == 2
+    assert win.action_batch_delete(ask_first=False) == 2
     assert sorted(_titles(win)) == ["背景課", "願望課"]
     assert win.course_model.checked_ids == set()
     backups = list(win.paths.backups_dir.glob("*before-batch-delete*"))

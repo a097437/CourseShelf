@@ -5,27 +5,10 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QElapsedTimer, QObject, QProcess, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QFontDatabase, QGuiApplication
-from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QApplication,
-    QCheckBox,
-    QDialog,
-    QFormLayout,
-    QHBoxLayout,
-    QHeaderView,
-    QLabel,
-    QLineEdit,
-    QMessageBox,
-    QPlainTextEdit,
-    QProgressBar,
-    QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
-    QVBoxLayout,
-    QWidget,
-)
+import fluentqt as fluent
+from PySide6.QtCore import QElapsedTimer, QObject, QProcess, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QGuiApplication
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QWidget
 
 from courseshelf import rclone as rclone_mod
 from courseshelf.i18n import S
@@ -43,6 +26,21 @@ from courseshelf.rclone import (
     remote_target_for,
     split_extra_args,
 )
+from courseshelf.ui.fluent import (
+    ButtonStyle,
+    Grid,
+    MonoText,
+    Notice,
+    ProgressLine,
+    button,
+    check,
+    label,
+    line_edit,
+)
+from courseshelf.ui.form_widgets import FormCard, hbox, vbox
+from courseshelf.ui.messages import PRIMARY, SECONDARY, choose
+from courseshelf.ui.theme import Tone
+from courseshelf.ui.work_dialog import WorkDialog
 from courseshelf.url_parser import is_safe_https_url
 
 JOB_QUEUED = "queued"
@@ -305,7 +303,8 @@ class UploadManager(QObject):
         self.job_finished.emit(job)
         self.queue_changed.emit()
         self._stopping = False
-        QTimer.singleShot(0, self._start_next)
+        # 指定 self 為綁定物件：佇列物件被刪除時 Qt 會自動取消這次排程（PySide6 6.9 不會自動判斷）。
+        QTimer.singleShot(0, self, self._start_next)
 
 
 # ----------------------------------------------------------------------
@@ -324,18 +323,13 @@ class UploadStatusWidget(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        self.label = QLabel(self)
-        self.label.setObjectName("SecondaryLabel")
-        self.detail = QLabel(self)
-        self.detail.setObjectName("SecondaryLabel")
-        self.bar = QProgressBar(self)
+        self.label = label("", self, secondary=True)
+        self.detail = label("", self, secondary=True)
+        self.bar = fluent.ProgressBar(self)
         self.bar.setRange(0, 100)
         self.bar.setFixedWidth(120)
-        self.bar.setTextVisible(False)
-        self.btn_log = QPushButton(S.upload_btn_log, self)
-        self.btn_log.clicked.connect(self.show_log_requested.emit)
-        self.btn_stop = QPushButton(S.upload_btn_stop, self)
-        self.btn_stop.clicked.connect(manager.stop_all)
+        self.btn_log = button(S.upload_btn_log, self, small=True, on_click=self.show_log_requested.emit)
+        self.btn_stop = button(S.upload_btn_stop, self, small=True, on_click=manager.stop_all)
         for w in (self.label, self.detail, self.bar, self.btn_log, self.btn_stop):
             lay.addWidget(w)
         manager.queue_changed.connect(self.refresh)
@@ -362,11 +356,7 @@ class UploadStatusWidget(QWidget):
 # ----------------------------------------------------------------------
 
 
-def _mono_font():
-    return QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-
-
-class UploadPlanDialog(QDialog):
+class UploadPlanDialog(WorkDialog):
     """列出每門課「本機資料夾 → 遠端目標」，可改遠端、試跑、預覽與複製指令，按「開始上傳」後交給背景佇列。"""
 
     def __init__(
@@ -379,95 +369,55 @@ class UploadPlanDialog(QDialog):
         backfill: bool = True,
         parent=None,
     ) -> None:
-        super().__init__(parent)
+        super().__init__(S.upload_title, parent)
         self._targets = targets
         self._exe = exe
         self._extra_args = extra_args
-        self.setWindowTitle(S.upload_title)
-        self.resize(760, 560)
-        root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
-        root.setSpacing(8)
+        self.setMinimumSize(640, 520)
+        self.fit_to_screen(QSize(880, 780))
 
-        form = QFormLayout()
-        exe_label = QLabel(exe, self)
-        exe_label.setObjectName("SecondaryLabel")
-        exe_label.setWordWrap(True)
-        form.addRow(S.upload_exe_label, exe_label)
-        self.remote_edit = QLineEdit(remote, self)
-        self.remote_edit.setPlaceholderText(S.settings_rclone_remote_placeholder)
+        card = FormCard(self)
+        card.row(S.upload_exe_label, label(exe, card, secondary=True, wrap=True, selectable=True))
+        self.remote_edit = line_edit(card, remote, S.settings_rclone_remote_placeholder)
+        self.remote_edit.setAccessibleName(S.upload_remote_label.rstrip("：: "))
         self.remote_edit.textChanged.connect(self._schedule_refresh)
-        form.addRow(S.upload_remote_label, self.remote_edit)
+        self.lbl_remote_warn = Notice(card, Tone.CAUTION, S.upload_remote_invalid)
+        card.row(S.upload_remote_label, vbox(self.remote_edit, self.lbl_remote_warn))
         if extra_args.strip():
-            args_label = QLabel(extra_args.strip(), self)
-            args_label.setObjectName("SecondaryLabel")
-            args_label.setWordWrap(True)
-            form.addRow(S.upload_extra_label, args_label)
-        root.addLayout(form)
+            card.row(
+                S.upload_extra_label, label(extra_args.strip(), card, secondary=True, wrap=True, selectable=True)
+            )
+        self.body.addWidget(card)
 
-        self.lbl_remote_warn = QLabel(S.upload_remote_invalid, self)
-        self.lbl_remote_warn.setObjectName("DrawerWarn")
-        self.lbl_remote_warn.setWordWrap(True)
-        root.addWidget(self.lbl_remote_warn)
-
-        self.table = QTableWidget(len(targets), 3, self)
-        self.table.setHorizontalHeaderLabels([S.upload_col_course, S.upload_col_folder, S.upload_col_dest])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        self.table.setWordWrap(False)  # 換行時只會截斷最後一行，中間省略才有效
+        self.table = Grid(self, [S.upload_col_course, S.upload_col_folder, S.upload_col_dest], stretch=(2,))
+        self.table.setAccessibleName(S.upload_title)
         self.table.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.table.setColumnWidth(0, 200)
-        self.table.setColumnWidth(1, 240)
+        self.table.setColumnWidth(1, 280)
         for row, (course, folder) in enumerate(targets):
-            self.table.setItem(row, 0, QTableWidgetItem(course.title))
-            item = QTableWidgetItem(folder)
-            item.setToolTip(folder)
-            self.table.setItem(row, 1, item)
-            self.table.setItem(row, 2, QTableWidgetItem(""))
-        root.addWidget(self.table, stretch=2)
+            self.table.set_text(row, 0, course.title, course.title)
+            self.table.set_text(row, 1, folder, folder)
+            self.table.set_text(row, 2, "")
+        self.body.addWidget(self.table, 2)
 
-        self.chk_dry_run = QCheckBox(S.upload_dry_run, self)
+        self.chk_dry_run = check(S.upload_dry_run, self)
         self.chk_dry_run.toggled.connect(self._schedule_refresh)
-        root.addWidget(self.chk_dry_run)
-        self.chk_status = QCheckBox(S.upload_update_status, self)
-        self.chk_status.setChecked(True)
-        root.addWidget(self.chk_status)
-        self.chk_backfill = QCheckBox(S.upload_backfill, self)
-        self.chk_backfill.setChecked(backfill)
-        self.chk_backfill.setToolTip(S.upload_backfill_tip)
-        root.addWidget(self.chk_backfill)
+        self.chk_status = check(S.upload_update_status, self, checked=True)
+        self.chk_backfill = check(S.upload_backfill, self, checked=backfill, tip=S.upload_backfill_tip)
+        self.body.addLayout(vbox(self.chk_dry_run, self.chk_status, self.chk_backfill, spacing=2))
 
-        cmd_row = QHBoxLayout()
-        cmd_label = QLabel(S.upload_command_label, self)
-        cmd_row.addWidget(cmd_label)
-        cmd_row.addStretch(1)
-        self.btn_copy = QPushButton(S.upload_btn_copy_command, self)
-        self.btn_copy.clicked.connect(self.copy_commands)
-        cmd_row.addWidget(self.btn_copy)
-        root.addLayout(cmd_row)
-        self.command_view = QPlainTextEdit(self)
-        self.command_view.setReadOnly(True)
-        self.command_view.setFont(_mono_font())
-        self.command_view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.btn_copy = button(S.upload_btn_copy_command, self, icon="copy", on_click=self.copy_commands)
+        self.btn_copy.setAutoDefault(False)
+        self.body.addLayout(hbox((label(S.upload_command_label, self), 1), self.btn_copy))
+        self.command_view = MonoText(self, read_only=True)
+        self.command_view.setAccessibleName(S.upload_command_label.rstrip("：: "))
+        self.command_view.setMinimumHeight(72)
         self.command_view.setMaximumHeight(110)
-        root.addWidget(self.command_view, stretch=1)
+        self.body.addWidget(self.command_view, 1)
 
-        row = QHBoxLayout()
-        row.addStretch(1)
-        btn_cancel = QPushButton(S.upload_btn_cancel, self)
-        btn_cancel.clicked.connect(self.reject)
-        self.btn_start = QPushButton(S.upload_btn_start, self)
-        self.btn_start.setObjectName("PrimaryButton")
-        self.btn_start.setDefault(True)
-        self.btn_start.clicked.connect(self.accept)
-        row.addWidget(btn_cancel)
-        row.addWidget(self.btn_start)
-        root.addLayout(row)
+        self.btn_start = button(S.upload_btn_start, self, style=ButtonStyle.Accent, on_click=self.accept)
+        self.add_action(button(S.upload_btn_cancel, self, on_click=self.reject))
+        self.add_action(self.btn_start, default=True)
 
         self._refresh_timer = QTimer(self)
         self._refresh_timer.setSingleShot(True)
@@ -501,9 +451,7 @@ class UploadPlanDialog(QDialog):
         lines: list[str] = []
         for row, (_course, folder) in enumerate(self._targets):
             dest = remote_target_for(self.remote, folder) if valid else ""
-            item = self.table.item(row, 2)
-            item.setText(dest)
-            item.setToolTip(dest)
+            self.table.set_text(row, 2, dest, dest)
             if valid:
                 args = build_copy_args(folder, dest, self._extra_args, dry_run=self.dry_run, interactive=True)
                 lines.append(format_command_line(self._exe, args))
@@ -518,7 +466,7 @@ class UploadPlanDialog(QDialog):
         if cb is not None and text:
             cb.setText(text)
             self.btn_copy.setText(S.drawer_copied)
-            QTimer.singleShot(1300, lambda: self.btn_copy.setText(S.upload_btn_copy_command))
+            QTimer.singleShot(1300, self.btn_copy, lambda: self.btn_copy.setText(S.upload_btn_copy_command))
         return text
 
     def build_jobs(self) -> list[UploadJob]:
@@ -550,65 +498,43 @@ class UploadPlanDialog(QDialog):
 # ----------------------------------------------------------------------
 
 
-class UploadLogDialog(QDialog):
+class UploadLogDialog(WorkDialog):
     """非強制回應的視窗：佇列狀態、目前進度與 rclone 輸出。關掉只是隱藏，上傳繼續在背景進行。"""
 
     def __init__(self, manager: UploadManager, parent=None) -> None:
-        super().__init__(parent)
+        super().__init__(S.upload_log_title, parent)
         self._manager = manager
-        self.setWindowTitle(S.upload_log_title)
         self.setModal(False)
-        self.resize(760, 540)
-        root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(8)
+        self.setMinimumSize(600, 440)
+        self.fit_to_screen(QSize(880, 700))
 
-        self.table = QTableWidget(0, 3, self)
-        self.table.setHorizontalHeaderLabels([S.upload_col_course, S.upload_col_dest, S.upload_col_state])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.setWordWrap(False)  # 換行時只會截斷最後一行，中間省略才有效
+        self.table = Grid(
+            self, [S.upload_col_course, S.upload_col_dest, S.upload_col_state], stretch=(1,), empty=S.upload_idle
+        )
+        self.table.setAccessibleName(S.upload_log_title)
         self.table.setTextElideMode(Qt.TextElideMode.ElideMiddle)
-        self.table.setColumnWidth(0, 220)
-        self.table.setMaximumHeight(180)
-        root.addWidget(self.table)
+        self.table.setColumnWidth(0, 240)
+        self.table.setColumnWidth(2, 130)
+        self.table.setMinimumHeight(150)
+        self.body.addWidget(self.table, 2)
 
-        self.lbl_current = QLabel(self)
-        self.lbl_current.setObjectName("SecondaryLabel")
-        self.lbl_current.setWordWrap(True)
-        root.addWidget(self.lbl_current)
-        self.progress = QProgressBar(self)
-        self.progress.setRange(0, 100)
-        root.addWidget(self.progress)
+        self.lbl_current = label("", self, secondary=True, wrap=True)
+        self.body.addWidget(self.lbl_current)
+        self.progress = ProgressLine(self)
+        self.body.addWidget(self.progress)
 
-        self.log_view = QPlainTextEdit(self)
-        self.log_view.setReadOnly(True)
-        self.log_view.setFont(_mono_font())
-        self.log_view.setMaximumBlockCount(LOG_MAX_LINES)
-        self.log_view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.log_view = MonoText(self, read_only=True, max_lines=LOG_MAX_LINES)
+        self.log_view.setAccessibleName(S.upload_btn_log)
         self.log_view.setPlainText("\n".join(manager.log_lines))
-        root.addWidget(self.log_view, stretch=1)
+        self.body.addWidget(self.log_view, 3)
 
-        row = QHBoxLayout()
-        self.btn_stop = QPushButton(S.upload_btn_stop_all, self)
-        self.btn_stop.clicked.connect(manager.stop_all)
-        self.btn_clear = QPushButton(S.upload_btn_clear_finished, self)
-        self.btn_clear.clicked.connect(manager.clear_finished)
-        self.btn_copy_log = QPushButton(S.upload_btn_copy_log, self)
-        self.btn_copy_log.clicked.connect(self._copy_log)
-        btn_close = QPushButton(S.upload_btn_close, self)
-        btn_close.clicked.connect(self.hide)
-        row.addWidget(self.btn_stop)
-        row.addWidget(self.btn_clear)
-        row.addStretch(1)
-        row.addWidget(self.btn_copy_log)
-        row.addWidget(btn_close)
-        root.addLayout(row)
+        self.btn_stop = button(S.upload_btn_stop_all, self, on_click=manager.stop_all)
+        self.btn_clear = button(S.upload_btn_clear_finished, self, on_click=manager.clear_finished)
+        self.btn_copy_log = button(S.upload_btn_copy_log, self, icon="copy", on_click=self._copy_log)
+        self.add_side_action(self.btn_stop)
+        self.add_side_action(self.btn_clear)
+        self.add_action(self.btn_copy_log)
+        self.add_action(button(S.upload_btn_close, self, on_click=self.hide))
 
         manager.queue_changed.connect(self.refresh)
         manager.job_progress.connect(self._on_progress)
@@ -619,14 +545,9 @@ class UploadLogDialog(QDialog):
         jobs = self._manager.jobs
         self.table.setRowCount(len(jobs))
         for row, job in enumerate(jobs):
-            for col, text in enumerate((job.title, job.dest, job.state_label())):
-                item = self.table.item(row, col)
-                if item is None:
-                    item = QTableWidgetItem()
-                    self.table.setItem(row, col, item)
-                item.setText(text)
-                if col == 2 and job.message:
-                    item.setToolTip(job.message)
+            self.table.set_text(row, 0, job.title, job.title)
+            self.table.set_text(row, 1, job.dest, job.dest)
+            self.table.set_text(row, 2, job.state_label(), job.message)
         self.btn_stop.setEnabled(self._manager.is_busy())
         self.btn_clear.setEnabled(any(j.finished for j in jobs))
         self._update_current()
@@ -641,9 +562,9 @@ class UploadLogDialog(QDialog):
 
     def _update_current(self) -> None:
         job = self._manager.current
+        self.lbl_current.setVisible(job is not None)
+        self.progress.setVisible(job is not None)
         if job is None:
-            self.lbl_current.setText(S.upload_idle)
-            self.progress.setValue(0)
             return
         detail = stats_detail(job.stats)
         self.lbl_current.setText(f"{job.title}\n{job.source}  →  {job.dest}" + (f"\n{detail}" if detail else ""))
@@ -665,18 +586,16 @@ RCLONE_MISSING_OPEN_DOWNLOAD = "download"
 
 def show_rclone_missing(parent: QWidget | None) -> str:
     """友善提示沒找到 rclone；回傳使用者選的後續動作（開設定／開下載頁／空字串）。"""
-    box = QMessageBox(parent)
-    box.setIcon(QMessageBox.Icon.Information)
-    box.setWindowTitle(S.rclone_missing_title)
-    box.setText(S.rclone_missing_msg)
-    btn_settings = box.addButton(S.rclone_missing_open_settings, QMessageBox.ButtonRole.ActionRole)
-    btn_download = box.addButton(S.rclone_missing_open_download, QMessageBox.ButtonRole.ActionRole)
-    box.addButton(QMessageBox.StandardButton.Close)
-    box.exec()
-    clicked = box.clickedButton()
-    if clicked is btn_download:
+    choice = choose(
+        parent,
+        S.rclone_missing_title,
+        S.rclone_missing_msg,
+        S.rclone_missing_open_download,
+        S.rclone_missing_open_settings,
+    )
+    if choice == PRIMARY:
         QDesktopServices.openUrl(QUrl(RCLONE_DOWNLOAD_URL))
         return RCLONE_MISSING_OPEN_DOWNLOAD
-    if clicked is btn_settings:
+    if choice == SECONDARY:
         return RCLONE_MISSING_OPEN_SETTINGS
     return ""

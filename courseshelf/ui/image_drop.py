@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt, Signal
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, QStandardPaths, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QDragEnterEvent,
@@ -20,9 +20,6 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
-    QLabel,
-    QMessageBox,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -32,9 +29,14 @@ from courseshelf.image_store import (
     ImageStore,
     UnsupportedImageError,
     get_placeholder_info,
+    image_extension,
     is_supported_image_file,
 )
+from courseshelf.naming import sanitize_folder_name
 from courseshelf.ui.cover import paint_placeholder
+from courseshelf.ui.fluent import Role, button, label
+from courseshelf.ui.messages import inform
+from courseshelf.ui.theme import current_colors
 
 
 def qimage_to_png_bytes(qimage: QImage) -> bytes:
@@ -118,7 +120,7 @@ class _ImagePreviewCanvas(QWidget):
         painter.setClipPath(path)
 
         if self._pixmap is not None and not self._pixmap.isNull():
-            painter.fillRect(rect, QColor("#151820"))
+            painter.fillRect(rect, self.palette().window())
             scaled = self._pixmap.scaled(
                 rect.size().toSize(),
                 Qt.AspectRatioMode.KeepAspectRatio,
@@ -128,9 +130,9 @@ class _ImagePreviewCanvas(QWidget):
             y = rect.top() + (rect.height() - scaled.height()) / 2.0
             painter.drawPixmap(int(x), int(y), scaled)
         else:
-            label, bg_hex = get_placeholder_info(self._instructor, self._title)
+            name, bg_hex = get_placeholder_info(self._instructor, self._title)
             top_area = QRectF(rect.left(), rect.top() + 18, rect.width(), 72)
-            paint_placeholder(painter, rect, label, bg_hex, 26, label_area=top_area)
+            paint_placeholder(painter, rect, name, bg_hex, 26, label_area=top_area)
 
             hint_font = QFont(self.font())
             hint_font.setPointSize(9)
@@ -141,8 +143,9 @@ class _ImagePreviewCanvas(QWidget):
 
         painter.restore()
 
+        colors = current_colors()
         border_pen = QPen(
-            QColor("#4C86F9") if self._drag_active else QColor(140, 150, 170, 140),
+            QColor(colors.accent if self._drag_active else colors.border_strong),
             2.5 if self._drag_active else 1.2,
             Qt.PenStyle.DashLine if self._pixmap is None else Qt.PenStyle.SolidLine,
         )
@@ -173,6 +176,7 @@ class ImagePickerWidget(QWidget):
         self._pending_bytes: bytes | None = None
         self._pending_hint_name: str = ""
         self._ocr_busy: bool = False
+        self._download_name = ""
 
         self.setAcceptDrops(True)
 
@@ -187,17 +191,12 @@ class ImagePickerWidget(QWidget):
         btn_row.setContentsMargins(0, 0, 0, 0)
         btn_row.setSpacing(6)
 
-        self.btn_choose = QPushButton(S.img_btn_choose, self)
-        self.btn_paste = QPushButton(S.img_btn_paste, self)
-        self.btn_screenshot = QPushButton(S.img_btn_web_screenshot, self)
-        self.btn_ocr = QPushButton(S.img_btn_ocr, self)
-        self.btn_remove = QPushButton(S.img_btn_remove, self)
-
-        self.btn_choose.clicked.connect(self.choose_file_dialog)
-        self.btn_paste.clicked.connect(self.paste_from_clipboard)
-        self.btn_screenshot.clicked.connect(self.screenshot_requested.emit)
-        self.btn_ocr.clicked.connect(self.ocr_requested.emit)
-        self.btn_remove.clicked.connect(self.clear_image)
+        self.btn_choose = button(S.img_btn_choose, self, on_click=self.choose_file_dialog)
+        self.btn_paste = button(S.img_btn_paste, self, on_click=self.paste_from_clipboard)
+        self.btn_screenshot = button(S.img_btn_web_screenshot, self, on_click=self.screenshot_requested.emit)
+        self.btn_ocr = button(S.img_btn_ocr, self, on_click=self.ocr_requested.emit)
+        self.btn_download = button(S.img_btn_download, self, tip=S.img_btn_download_tip, on_click=self.download_image)
+        self.btn_remove = button(S.img_btn_remove, self, on_click=self.clear_image)
 
         # 兩排按鈕：英文標籤較長，擠在同一排會把編輯視窗撐出橫向捲軸
         btn_row.addWidget(self.btn_choose)
@@ -209,13 +208,12 @@ class ImagePickerWidget(QWidget):
         tool_row.setContentsMargins(0, 0, 0, 0)
         tool_row.setSpacing(6)
         tool_row.addWidget(self.btn_screenshot)
+        tool_row.addWidget(self.btn_download)
         tool_row.addWidget(self.btn_ocr)
         tool_row.addStretch(1)
         layout.addLayout(tool_row)
 
-        self.status_label = QLabel("", self)
-        self.status_label.setObjectName("SecondaryLabel")
-        self.status_label.setWordWrap(True)
+        self.status_label = label("", self, Role.Caption, secondary=True, wrap=True)
         self.status_label.hide()
         layout.addWidget(self.status_label)
 
@@ -245,6 +243,7 @@ class ImagePickerWidget(QWidget):
             self.status_label.hide()
 
     def set_placeholder_context(self, instructor: str, title: str) -> None:
+        self._download_name = " - ".join(part.strip() for part in (instructor, title) if part.strip())
         self._canvas.set_placeholder_context(instructor, title)
 
     def has_image(self) -> bool:
@@ -271,7 +270,7 @@ class ImagePickerWidget(QWidget):
     ) -> bool:
         qimg = QImage.fromData(raw_bytes)
         if qimg.isNull():
-            QMessageBox.warning(self, S.error_dialog_title, S.img_unsupported_msg)
+            inform(self, S.error_dialog_title, S.img_unsupported_msg)
             return False
         self._pending_bytes = raw_bytes
         self._pending_hint_name = hint_name
@@ -285,12 +284,12 @@ class ImagePickerWidget(QWidget):
     def load_from_file(self, file_path: Path | str, *, user_initiated: bool = False) -> bool:
         path = Path(file_path)
         if not path.is_file() or not is_supported_image_file(path):
-            QMessageBox.warning(self, S.error_dialog_title, S.img_unsupported_msg)
+            inform(self, S.error_dialog_title, S.img_unsupported_msg)
             return False
         try:
             raw_bytes = path.read_bytes()
         except OSError as exc:
-            QMessageBox.warning(self, S.error_dialog_title, str(exc))
+            inform(self, S.error_dialog_title, str(exc))
             return False
         return self.load_from_bytes(raw_bytes, hint_name=path.name, user_initiated=user_initiated)
 
@@ -307,9 +306,30 @@ class ImagePickerWidget(QWidget):
     def paste_from_clipboard(self) -> bool:
         raw = extract_clipboard_image_bytes()
         if raw is None:
-            QMessageBox.information(self, S.app_title, S.img_clipboard_empty_msg)
+            inform(self, S.app_title, S.img_clipboard_empty_msg)
             return False
         return self.load_from_bytes(raw, hint_name="clipboard.png", user_initiated=True)
+
+    def download_image(self) -> None:
+        """把目前的封面存到使用者選的位置，檔名預設是「講師 - 標題」。"""
+        raw = self.get_current_image_bytes()
+        extension = image_extension(raw) if raw else ""
+        if not raw or not extension:
+            inform(self, S.error_dialog_title, S.img_download_missing)
+            return
+        name = sanitize_folder_name(self._download_name, fallback=S.placeholder_course_label) + extension
+        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
+        selected, _ = QFileDialog.getSaveFileName(
+            self, S.img_download_title, str(Path(folder) / name), f"{extension[1:].upper()} (*{extension})"
+        )
+        if not selected:
+            return
+        try:
+            Path(selected).write_bytes(raw)
+        except OSError as exc:
+            inform(self, S.error_dialog_title, S.img_download_failed.format(error=exc.strerror or exc))
+            return
+        self.set_status_message(S.img_download_done.format(path=selected))
 
     def clear_image(self) -> None:
         self._pending_bytes = None
@@ -399,4 +419,5 @@ class ImagePickerWidget(QWidget):
     def _update_buttons(self) -> None:
         has_img = self.has_image()
         self.btn_remove.setEnabled(has_img)
+        self.btn_download.setEnabled(has_img)
         self.btn_ocr.setEnabled(has_img and not self._ocr_busy)

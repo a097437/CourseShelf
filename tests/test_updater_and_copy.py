@@ -14,7 +14,7 @@ from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
 
-from courseshelf import updater
+from courseshelf import __version__, updater
 from courseshelf.backup import create_auto_safety_backup, import_backup_zip
 from courseshelf.db import CourseDatabase
 from courseshelf.exporter import format_courses_as_text
@@ -309,7 +309,7 @@ def test_auto_update_banner_one_click_upgrade_and_data_preservation(
     # 1. 背景自動檢查完成後，應顯示非阻斷式更新橫幅
     win.start_update_check(manual=False)
     _wait_until(lambda: win.update_banner.isVisible())
-    assert "9.9.0" in win.update_banner_label.text()
+    assert "9.9.0" in win.update_banner.message()
 
     # 2. 開啟更新對話框並執行「一鍵下載並安裝更新」
     def _trigger_one_click_install() -> None:
@@ -363,3 +363,14 @@ def test_auto_update_banner_one_click_upgrade_and_data_preservation(
 
     verify_db.close()
     db_after.close()
+
+
+def test_version_is_the_same_everywhere() -> None:
+    """版本號寫在三個地方，發布前要一起改。"""
+    root = Path(__file__).resolve().parents[1]
+    project = (root / "pyproject.toml").read_text(encoding="utf-8")
+    installer = (root / "installer" / "CourseShelf.iss").read_text(encoding="utf-8-sig")
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert f'version = "{__version__}"' in project
+    assert f'#define MyAppVersion "{__version__}"' in installer
+    assert f"## [{__version__}]" in changelog

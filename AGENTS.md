@@ -12,7 +12,8 @@
 
 課程收藏簿（CourseShelf）：管理線上課程收藏的 Windows 10/11 原生桌面程式。
 
-- Python 3.11+（本機開發用 3.15，GitHub Actions 打包用 3.12），PySide6（Qt Widgets），SQLite，Pillow。
+- Python 3.11～3.13（本機開發用 3.13，GitHub Actions 打包用 3.12），PySide6 6.9.3（Qt Widgets），FluentQt 1.13.5，SQLite，Pillow。
+- 介面從 v1.6.0 起全部使用 FluentQt 元件，經過見交接紀錄。
 - 進入點：`python -m courseshelf`（`courseshelf/__main__.py`）。
 - 目前版本：見 `courseshelf/__init__.py` 的 `__version__`。版本號同時寫在 `pyproject.toml` 與 `installer/CourseShelf.iss`，三處要一起改。
 
@@ -30,6 +31,12 @@
 | `courseshelf/url_parser.py`、`web_fetcher.py`、`image_ocr.py` | 網址辨識、網頁擷取、Windows 離線 OCR |
 | `courseshelf/updater.py` | 檢查 GitHub 新版與下載安裝檔 |
 | `courseshelf/settings_store.py` | `settings.json`（`AppSettings`） |
+| `courseshelf/ui/theme.py` | **所有介面配色**：FluentQt 色票加上使用者選的主題色系（`ColorFamily`），換算成 `ThemeColors`，再套到調色盤、樣式表與自繪卡片 |
+| `courseshelf/ui/fluent.py` | **建立 FluentQt 元件的共用函式**：文字、按鈕、選單、膠囊、提示列；換主題時用 `tint_icons` 重新上色 |
+| `courseshelf/ui/work_dialog.py` | 各工作視窗的共用外框 `WorkDialog`：原生標題列、內容區 `body`、底部按鈕列 |
+| `courseshelf/ui/messages.py` | 確認、提示與輸入一行文字的小視窗：`confirm`、`inform`、`choose`、`ask_text` |
+| `courseshelf/ui/icons.py` | 圖示：`ICONS` 把用途對應到 FluentQt 內附的 Fluent UI System Icons |
+| `courseshelf/ui/steps.py` | 五段保存刻度（下載、解壓、上傳、歸檔、雙備份）的計算與繪製，卡片與詳細面板共用 |
 | `courseshelf/ui/` | 介面：`main_window.py`、`detail_drawer.py`、`sidebar.py`、`course_form_dialog.py` 等 |
 
 ## 必須遵守的規則
@@ -47,6 +54,39 @@
 7. **不可覆寫使用者的系統剪貼簿**。測試若一定要用，先存起來、結束後還原；截圖腳本不可呼叫會寫入剪貼簿的功能。
 8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。
 
+## FluentQt 與 PySide6 6.9 注意事項
+
+- **版本綁定**：FluentQt 1.13.5 要求 `PySide6-Essentials==6.9.3`、`shiboken6==6.9.3`，只支援 Python 3.11～3.13。升級 FluentQt 時，`pyproject.toml` 與 `requirements.txt` 的版本要一起改。
+- **介面技能**：FluentQt 相關工作以 `build-fluentqt-gui` 技能為準。`pyside6-fluent-ui` 是用樣式表（QSS）調出 Fluent 外觀，只當參考，不要用 QSS 覆蓋 FluentQt 元件。
+- **顏色一律讀 `ThemeColors`**：狀態膠囊用 `Tone`，不要在元件裡寫死色碼。新增或調整色系改 `theme.py` 的 `_FAMILIES`，`tests/test_theme.py` 會檢查每個色系的文字對比。
+- **樣式表只管一般 Qt 元件**：選擇器寫成 `.QPushButton`（前面有點），才不會連繼承自它的 FluentQt 元件一起改掉；程式自己的子類別要另外列名。把一般 Qt 元件換成 FluentQt 元件後，用不到的樣式要一起刪掉。
+- **不使用 `QMessageBox`、`QInputDialog`**：一律用 `ui/messages.py`，按鈕寫具體動作（「刪除」「取消」），不寫「是／否」。會損失資料的動作不可設 `safe=True`，焦點才會停在取消。
+- **`ContentDialog` 不可直接給上層視窗**：給了就會畫在那個視窗裡面，小視窗會切到內容，外層關掉或沒顯示時 `exec()` 不會結束。`MessageDialog` 固定用獨立視窗，再設定擁有者並置中。
+- **等寬與大量文字用 `MonoText`**（`QPlainTextEdit`）：指令、日誌、目錄樹、查重清單。FluentQt 的 `TextEdit` 載入兩萬行要一秒以上，這是刻意的例外。
+- **勾選清單用 `Grid`**（`DataGrid`）：FluentQt 的 `ListView` 不會畫勾選框。`TreeView` 自帶的表頭套不到樣式表，要換成一般 `QHeaderView`。
+- **`SettingCard` 的說明會換行**：高度預設固定成單行，要把卡片與群組的尺寸政策改成依寬度決定高度（見 `SettingsDialog`）。
+- **不要對 FluentQt 內部子元件呼叫 `metaObject()`**：會隨機當掉，只用 `findChildren`。
+- **`PropertyPanel` 會受樣式表影響**：只要程式設了任何樣式表，它就會畫上視窗底色，蓋住後面的卡片。目前沒有用到。
+- **主視窗是 FluentQt 的 `Window`，不是 `QMainWindow`**：沒有選單列，全部功能收在指令列的「更多」選單。新增動作時要放進其中一個子選單，快捷鍵才會自動掛到視窗上（`tests/test_fluent_main_window.py` 會檢查）。`statusBar()` 回傳自製的 `StatusStrip`。
+- **窄視窗的詳細面板**：小於 1100 像素時移進 `DrawerView`。它的 `isOpen()` 要等動畫結束才會變，判斷開關要用 `is_drawer_visible()`。
+- **PySide6 綁定的缺口**：`ListView`、`DataGrid` 的 `setSelectionMode` 會出現 `NameError`，要寫成 `QAbstractItemView.setSelectionMode(清單, 模式)`；`FluentMenu.addMenu("文字")` 會得到一般 `QMenu`，子選單一律用 `fluent.submenu()`。
+- **不使用 FluentQt 的 `CommandBar`**：它會留下重複的隱藏按鈕與英文名稱，改用自製的 `CommandRow`。
+- **FluentQt 自帶英文文字**（視窗按鈕、清除搜尋、關閉提示等）：新增元件時要把提示與朗讀名稱換成 `S` 裡的文字，測試會檢查。
+- **計時器一律指定綁定物件**：寫成 `QTimer.singleShot(毫秒, self, 函式)`。PySide6 6.9 不會在物件刪除後自動取消排程，觸發時會出現 `RuntimeError`。
+- **不要對 Qt 內部建立的選單呼叫 `QAction.menu()`**（例如選單列的「更多」按鈕）。PySide6 6.9 在暫時物件被回收時，會連帶刪掉真正的選單。
+- **離屏模式的中文會變方框**：FluentQt 自帶的字型不含中文，桌面版靠 Windows 補字。測試與健檢截圖用的離屏模式沒有補字，判斷畫面時要用真正的 Windows 視窗。
+- **玻璃材質**：`ThemeColors.material` 是實際套用的材質，高對比或系統不支援時一定是實色。主視窗底層由 `MainWindow.paintEvent` 疊上 `glass_window`，內容區與詳細面板用 `Surface` 疊上 `glass_surface`；課程卡片與工作視窗維持實色。
+  - 透明程度的上限（`_CLEAREST`）是實測出來的，保證最差的背景下文字仍有 4.5:1。要改就要重新量測，並更新 `tests/test_window_glass.py` 的實測值。
+  - FluentQt 的 `ListView` 在半透明視窗上會把自己的範圍清成全透明，`NavList.paintEvent` 會把底色補回去。新增清單放在主視窗時也要這樣處理。
+  - Windows 會把沒在使用的視窗玻璃換成實色，所以開著自己的對話框時用 `set_window_lit` 維持玻璃。
+  - 玻璃是 Windows 合成的，`grab()` 與離屏模式都看不到，要用真正的視窗檢查。
+- **`ClearScroll`**：FluentQt 的捲動區每次換主題都會把底色加回來，要在 `onThemeUpdated` 再清一次。
+- **圖示**：不要自己畫。在 `icons.py` 的 `ICONS` 加一筆「用途: Fluent 圖示名稱」，再用 `icon="用途"` 或 `make_icon` 取用。完整名稱在 FluentQt 內嵌的 `:/res/icons/FluentQtIcons.json`（約 2,860 種，只有線條款）。
+- **畫到一半不可拋出錯誤**：`QPainter` 還沒結束就中斷，Qt 會直接中止整個程式；先檢查參數再開始畫。
+- **無法改寫的英文**：`SelectorBar` 分頁的朗讀說明（Item 1 of 2）由 FluentQt 內部產生，沒有開放設定。`InfoBar` 的嚴重程度可以用 `setAccessibleDescription` 改寫。
+- **安裝檔**：`installer/CourseShelf.iss` 的 `[InstallDelete]` 會在升級時先清掉 `{app}\_internal`，避免不同版本的 Qt 檔案混在一起。只能清這個資料夾，不可動到使用者資料。
+- **打包**：`_fluentqt.pyd` 直接連結 Qt6Qml、Qt6Quick 等 DLL（FluentQt 選用的 QML 橋接功能，不是網頁元件，本程式不使用）。`CourseShelf.spec` 裡的執行期掛鉤 `packaging/pyi_rth_fluentqt_dlls.py` 和 `collect_data_files("fluentqt")` 缺一不可，少了任一項，打包後的程式都無法啟動。
+
 ## 測試
 
 ```powershell
@@ -54,8 +94,9 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 125 個測試，必須全部通過才能提交。
-- GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。
+- 目前共 284 個測試，必須全部通過才能提交。
+- GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
+- `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
 
 ## 打包與發布
@@ -74,6 +115,100 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-22 · Claude Code → Codex（下載封面與網頁截圖修正）
+
+- **已完成**：
+  - 封面區新增「下載圖片」，存下目前的封面，檔名是「講師 - 標題」。
+  - 網頁截圖寬度提高到 1920 像素。Coloso 課程頁會等標題與講師名字淡入完成才拍（`_HERO_READY_JS`）。
+  - 修正 Edge 截圖失敗並留在背景的問題：Edge 會重新啟動自己，要帶 `--edge-skip-compat-layer-relaunch`（`_HEADLESS_ARGS`）。**啟動瀏覽器一律用 `_HEADLESS_ARGS`，關閉一律用 `_stop_browser`**，否則會留下沒關閉的程序。
+- **使用者的決定**：曾做過「從網頁列出圖片挑選下載」的視窗（提交 `e7aabb5`），使用者看過後決定只要含標題與名字的主視覺截圖，已撤回，不要再加回來。
+- **目前狀態**：經使用者同意，已併入 `feat/fluentqt-migration`（PR #7）並推送，尚未合併到 `main`。284 個測試通過；以兩門 Coloso 課程實測，打包後的程式也能截圖，拍完沒有殘留的瀏覽器。
+- **已知限制**：封面存進程式時仍會縮到最寬 1600 像素（`image_store.py`），所以儲存課程後再下載是 1600 像素寬。
+- **下一步**：使用者要求新增「資料庫健檢與清理」與「課程大綱純文字快照」，先提出計畫，確認後才開始寫程式。
+
+### 2026-12-22 · Claude Code → Codex（玻璃效果）
+
+- **已完成**：
+  - 設定新增「視窗材質」（實色、柔和玻璃、清透玻璃）與「透明程度」滑桿，存在 `settings.json` 的 `window_material` 與 `glass_transparency`。預設實色，外觀不變。
+  - 修正切換深淺色或色系後，詳細面板變成灰底的瑕疵（v1.6.0 改版時就有，獨立成一個提交）。
+- **目前狀態**：276 個測試通過，已隨上一筆併入 PR #7。
+- **尚未驗證**：Windows 關閉「透明效果」或開啟省電模式時的樣子（會改到使用者的系統設定）、Windows 10，以及跨螢幕移動。
+- **下一步**：見上一筆。
+
+### 2026-12-22 · Claude Code → Codex（FluentQt 遷移・階段 5，v1.6.0 發布準備）
+
+- **已完成**：
+  - 版本號改為 v1.6.0（三處），新增測試檢查三處與更新紀錄是否一致。
+  - 掃描主視窗與 15 種視窗的所有文字、提示與朗讀內容，修正提示列的英文朗讀；刪除 37 個沒用到的文字。
+  - README 中英文版加上新介面截圖與功能說明。截圖用示範資料，不含使用者路徑。
+  - 安裝檔升級時會先清掉舊的 `_internal`。
+  - 應使用者要求，把自製圖示全部換成 FluentQt 內附的 Fluent UI System Icons。
+- **目前狀態**：分支 `feat/fluentqt-migration` 已推送並開 PR，尚未合併，也沒有發布。250 個測試通過（單一行程），三組健檢都是 0；主視窗另以 100%、125%、150%、200% 縮放截圖檢查。打包後的 v1.6.0 中英文都能啟動、編輯並正常結束。用 v1.5.1 程式碼產生的課程、設定與視窗大小，新版開啟後完全沿用；把新版直接蓋在 v1.5.1 的檔案上也能啟動。
+- **已知問題（v1.4.0 就有，與本次改版無關）**：備份用「合併」匯入時，同一份備份裡共用雲端連結或額外資源連結的課程，只會匯入第一門，其餘被當成重複略過；「全部取代」不受影響。位置在 `backup.py` 的 `import_backup_zip`：每匯入一門就把連結加進比對清單。
+- **尚未驗證**：真正的安裝檔升級、rclone 上傳、跨螢幕縮放與螢幕閱讀器也還沒實測。
+- **安裝檔編譯**：已在分支手動執行 [Windows 工作流程](https://github.com/a097437/CourseShelf/actions/runs/50953052803)，測試、打包與 Inno Setup 編譯都成功。
+- **下一步**：詢問使用者是否合併 PR #7。推送 `v1.6.0` 標籤（正式發布）前要另外詢問。
+
+### 2026-12-22 · Claude Code → Codex（FluentQt 遷移・階段 4）
+
+- **已完成**：
+  - 所有工作視窗換成 FluentQt：新增／編輯課程、購買、設定、匯入備份、更新、批次查重、複製選擇、目錄樹、改名、解壓、Rclone 上傳與日誌。外框共用 `WorkDialog`，標題列維持 Windows 原生。
+  - 確認、提示、輸入與錯誤訊息改用 `ui/messages.py`，按鈕改成具體動作。系統的選檔視窗維持原生。
+  - 複製選擇改成表格，雲端連結與封面各有一欄；設定改成一項一張卡片。
+  - 樣式表只剩選單、提示、等寬文字、自動完成清單、查重表頭、捲軸與主視窗的兩個區塊。
+  - 修正英文介面的 Coloso 站名仍是中文：`url_parser.py` 在載入時就取了文字。**不要在模組最外層讀 `S.欄位`**，要在函式裡讀（測試會檢查）。
+- **目前狀態**：分支 `feat/fluentqt-migration`，版本仍為 v1.5.1。階段 2 到 4 都還沒提交，也沒有推送。215 個測試通過（單一行程）。12 種工作視窗與訊息視窗以繁中淺色、繁中深色、英文淺色、英文高對比在 Windows 上截圖檢查，沒有被壓縮的按鈕或橫向捲軸；三組健檢都是 0。打包後的程式實際開過新增、設定、查重、編輯與刪除確認，正常結束。
+- **已知問題**：~~`i18n.py` 有約 35 個改版前就沒用到的欄位，尚未清理。~~ 已在階段 5 清掉 37 個。
+- **尚未驗證**：跨螢幕縮放、螢幕閱讀器、真正的 rclone 上傳、真的下載並安裝更新。
+- **下一步**：階段 5。處理上面的已知問題，更新 README 截圖，版本改為 v1.6.0，再開 PR。推送、合併與發布前先問使用者。
+
+### 2026-12-22 · Claude Code → Codex（FluentQt 遷移・階段 3）
+
+- **已完成**：
+  - 主視窗改用 FluentQt，版面照選定的「封面書架」：標題列放搜尋框，左側導覽、中間封面卡片、右側詳細面板。工具列、篩選、批次操作列、狀態列、掃描與上傳進度也都換成 FluentQt 元件。
+  - 每張卡片底部有五段保存刻度；上傳時卡片與詳細面板會顯示百分比。清單檢視維持原本的欄位，沒有刻度。
+  - 連結快過期時，卡片上方出現黃色提示列，可直接切到該檢視；關掉後這次執行不再出現。
+  - 視窗小於 1100 像素時詳細面板改為點課程後滑出，小於 900 像素時導覽收成圖示。最小寬度從 920 降為 760。
+  - 中文介面的確認視窗按鈕與輸入框右鍵選單改為中文（啟動時載入 Qt 的繁中翻譯）。
+- **與設計規格的差異**：指令列用自製的 `CommandRow`，不用 `CommandBar`；寬視窗沒選課程時，詳細面板仍固定顯示說明文字，避免版面跳動讓按兩下點到別張卡片。`locked_decisions` 沒有更動。
+- **目前狀態**：分支 `feat/fluentqt-migration`，版本仍為 v1.5.1，尚未推送。161 個測試通過，三組健檢的重疊、溢出與壓縮都是 0。打包後的程式已用真正的 Windows 視窗確認啟動、標題列拖曳區、最大化、還原與結束。
+- **尚未驗證**：跨螢幕縮放、螢幕閱讀器、Windows 的貼齊版面選單、真正的 rclone 上傳進度（百分比用替代資料測過）。
+- **下一步**：階段 4，把各個視窗換成 FluentQt：新增／編輯課程、設定、購買、批次查重、複製選擇、錯誤訊息、資料夾工具、Rclone 上傳。
+
+### 2026-12-22 · Claude Code → Codex（FluentQt 遷移・階段 2）
+
+- **已完成**：
+  - 啟動時初始化 FluentQt。`ThemeManager` 一次同步 FluentQt 主題、一般 Qt 元件的調色盤與樣式表，以及自繪卡片。調色盤的每個角色都有指定，淺色主題不會再混進 Windows 的深色與系統強調色。
+  - 「設定 → 色彩模式」新增「高對比」。選「跟隨系統」時，Windows 開啟對比佈景主題也會切換成高對比。
+  - 使用者要求加入莫蘭迪主題色系：霧藍、鼠尾草綠、乾燥玫瑰、藕紫、燕麥奶茶，淺色與深色都有，存在 `settings.json` 的 `color_family`。預設仍是圖示藍；高對比使用固定配色，不套用色系。
+  - 課程卡片改用語意色：處理中用強調色、需要動手用黃色、已歸檔用綠色、連結過期與檔案損毀用紅色，標籤一律中性色。
+  - `implementation_spec` 的 `semantic_tokens` 依實作更新三項；`locked_decisions` 沒有更動。
+- **目前狀態**：分支 `feat/fluentqt-migration`，版本仍為 v1.5.1，尚未推送。151 個測試通過。三組健檢（繁中淺色 100%、英文深色 150%、英文高對比 125%）的重疊、溢出與壓縮都是 0。打包後的程式能啟動，也會記住色彩模式與色系。版面還是原本的，封面書架的排版從階段 3 開始換。
+- **尚未驗證**：真的開啟 Windows 對比佈景主題時的切換（會改到使用者的系統設定，只用替換函式測過）。高對比是固定的黑底配色，不會讀取使用者在 Windows 自訂的對比顏色。
+- **已知問題**：~~中文介面的確認視窗按鈕（Yes／No）與輸入框右鍵選單是英文。~~ 已在階段 3 修正。
+- **下一步**：階段 3，主視窗。工具列、搜尋、排序、篩選、批次操作列、左側導覽與右側詳細面板換成 FluentQt 元件，版面照 `implementation_spec`。
+
+### 2026-12-22 · Claude Code → Codex（FluentQt 遷移・階段 1）
+
+- **已完成**：依 `build-fluentqt-gui` 技能做出三款完整視窗概念，說明見 [docs/design/fluentqt/README.md](docs/design/fluentqt/README.md)。
+  - A 封面書架、B 保存流程看板、C 目錄帳本，淺色與深色各一張，都用 `concepts/fixture.py` 的同一批 501 門示範資料，在 Windows 原生視窗繪製後截圖。
+  - **使用者已選定 A「封面書架」**（未說明理由，紀錄中照實註明）。`design-brief.json` 已填入 `approval` 與 `implementation_spec`，通過 `validate_design_brief.py` 正式階段檢查（PASS）。
+  - README 另列出現有 Qt 元件可換成的 FluentQt 元件，以及可新增的功能。
+- **目前狀態**：分支 `feat/fluentqt-migration`。設計檔案在提交 `73e9a10`，程式介面還沒改。
+- **FluentQt 實測發現**：`ScrollView` 會替內容與檢視區填上視窗底色，卡片之間會多一層灰底，要在顯示後關掉 `autoFillBackground`（見 `concept_cover_shelf.py` 的 `_ShelfHost`）。水平 `Stepper` 每步約需 140 像素，340 像素寬的面板放不下五步。
+- **下一步**：階段 2。啟動時初始化 FluentQt、主題接上現有設定並加入高對比、處理一般 Qt 元件的配色。實作要對照 `implementation_spec`；`locked_decisions` 若要更動，先問使用者。
+
+### 2026-12-22 · Claude Code → Codex（FluentQt 遷移・階段 0）
+
+- **已完成**：使用者同意把介面全部換成 FluentQt，分 0～5 階段進行。
+  - 安裝 Python 3.13.17 並用它重建 `.venv`。舊的 3.15 環境改名為 `.venv-py315` 保留，已加入 `.gitignore`。
+  - 相依套件改為 FluentQt 1.13.5 與 PySide6-Essentials 6.9.3，`requirements.txt`、`pyproject.toml`、README、CONTRIBUTING 與第三方授權已同步更新。
+  - 修正 PySide6 6.9 下的兩個問題：所有 `QTimer.singleShot` 改為指定綁定物件；英文介面測試不再呼叫 `act.menu()`（拿掉前後收集到的介面文字完全相同）。
+  - 打包設定加入 FluentQt 需要的掛鉤與資料檔。最小測試程式打包後能載入 FluentQt 並切換深淺色，課程收藏簿本身打包後也能正常啟動。
+- **目前狀態**：分支 `feat/fluentqt-migration`。125 個測試在新環境（3.13／6.9.3）和舊環境（3.15／6.12.1）都通過。程式介面還沒用到 FluentQt，版本仍為 v1.5.1，尚未推送。
+- **已知問題**：FluentQt 只替自己的元件換色，一般 Qt 視窗的背景仍跟 Windows 系統色，淺色主題會出現深色背景。階段 2 要處理。
+- **下一步**：階段 1。依 `build-fluentqt-gui` 技能的 art-direction 規定，用同一批 501 門示範課程做三款完整視窗概念圖，交給使用者選一款。選定後才進入階段 2：啟動時初始化 FluentQt、主題接上現有設定並加入高對比、一般 Qt 元件的配色。
 
 ### 2026-12-22 · Claude Code → Codex（PR #4 健檢工具合併）
 

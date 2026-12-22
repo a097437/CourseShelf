@@ -1,15 +1,23 @@
 """課程卡片網格與清單檢視的自訂繪製 Delegate。
 
-v1.4 版面：
-- 標題下方是「講師 · 平台」，價格靠右。
-- 縮圖上最多一個角落徽章（連結過期／快到期 > 願望清單 > 觀看進度）。
+卡片（封面書架）：
+- 16:10 封面、最多兩行課名、「講師 · 平台」、價格與狀態膠囊，最下方是五段保存刻度。
+- 狀態膠囊只顯示最需要注意的一項（連結到期 > 上傳中 > 檔案異常 > 願望清單 > 保存狀態）。
+- 字幕、素材、標籤與筆記放在滑鼠停留的提示與右側詳細面板。
+
+清單：
 - 屬性徽章（處理狀態、完整性、字幕、素材、雲端、硬碟）與 #標籤之間有分隔線。
-- 沒有筆記時改顯示本機資料夾資訊，不再顯示「（尚無筆記）」。
-- 勾選框只在滑鼠移上、已勾選或批次模式時出現；滑鼠移上時右上角出現快捷按鈕。
+- 沒有筆記時改顯示本機資料夾資訊。
+
+共用：
+- 勾選框只在滑鼠移上、已勾選或批次模式時出現；滑鼠移上時封面右上角出現快捷按鈕。
 """
 
 from __future__ import annotations
 
+import html
+
+import fluentqt as fluent
 from PySide6.QtCore import QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip
@@ -35,8 +43,10 @@ from courseshelf.ui.course_model import (
     INFO_ROLE,
     SITE_LABEL_ROLE,
 )
+from courseshelf.ui.fluent import paint_chip
 from courseshelf.ui.icons import draw_icon
-from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors
+from courseshelf.ui.steps import paint_steps, step_state
+from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors, Tone
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
 from courseshelf.url_parser import CLOUD_BAIDU, CLOUD_GDRIVE, detect_cloud_provider, is_safe_https_url
 
@@ -52,17 +62,14 @@ _ACTION_ICONS = {
     ACTION_EDIT: "edit",
 }
 
-# 處理狀態徽章的色相（淺色主題文字色；底色取同色半透明）
-WARN_HUE = "#854B00"
-DANGER_HUE = "#A2222C"
-SUCCESS_HUE = "#006544"
-STATUS_COLORS: dict[str, str] = {
-    DownloadStatus.DOWNLOADING.value: WARN_HUE,
-    DownloadStatus.PENDING_EXTRACT.value: WARN_HUE,
-    DownloadStatus.PENDING_UPLOAD.value: "#154BA6",
-    DownloadStatus.UPLOADED_CLOUD.value: SUCCESS_HUE,
-    DownloadStatus.ARCHIVED_HDD.value: "#5634AC",
-    DownloadStatus.DUAL_BACKUP.value: SUCCESS_HUE,
+# 處理狀態徽章的語意：處理中用強調色，需要動手用警示色，已歸檔用成功色
+STATUS_TONES: dict[str, Tone] = {
+    DownloadStatus.DOWNLOADING.value: Tone.ACCENT,
+    DownloadStatus.PENDING_EXTRACT.value: Tone.CAUTION,
+    DownloadStatus.PENDING_UPLOAD.value: Tone.ACCENT,
+    DownloadStatus.UPLOADED_CLOUD.value: Tone.ACCENT,
+    DownloadStatus.ARCHIVED_HDD.value: Tone.SUCCESS,
+    DownloadStatus.DUAL_BACKUP.value: Tone.SUCCESS,
 }
 
 # 徽章種類
@@ -121,10 +128,10 @@ def hover_actions_for(course: Course) -> list[str]:
     return actions
 
 
-def corner_badge_for(course: Course, expiry: ExpiryState | None) -> tuple[str, str] | None:
-    """縮圖角落唯一的徽章：（文字, 底色）。"""
+def expiry_badge_for(course: Course, expiry: ExpiryState | None) -> tuple[str, Tone] | None:
+    """來源連結已過期或快到期時的徽章。"""
     if expiry == ExpiryState.EXPIRED:
-        return S.card_expired, DANGER_HUE
+        return S.card_expired, Tone.CRITICAL
     if expiry == ExpiryState.SOON:
         from datetime import date
 
@@ -133,33 +140,65 @@ def corner_badge_for(course: Course, expiry: ExpiryState | None) -> tuple[str, s
         except ValueError:
             days = 0
         text = S.card_expires_today if days <= 0 else S.card_expires_in.format(days=days)
-        return text, WARN_HUE
-    if course.is_wishlist:
-        return S.ownership_wishlist, "#7A4FD1"
-    if course.watch_status == WatchStatus.COMPLETED.value:
-        return S.watch_completed, SUCCESS_HUE
-    if course.watch_status == WatchStatus.WATCHING.value:
-        return S.watch_watching, "#2A66DA"
+        return text, Tone.CAUTION
     return None
 
 
-def attr_badges_for(course: Course) -> list[tuple[str, str]]:
-    """屬性徽章（文字, 色相；空字串代表一般灰色）。"""
-    badges: list[tuple[str, str]] = []
-    if not course.is_wishlist and course.download_status in STATUS_COLORS:
-        short = {
-            DownloadStatus.DOWNLOADING.value: S.dl_downloading,
-            DownloadStatus.PENDING_EXTRACT.value: S.dl_short_pending_extract,
-            DownloadStatus.PENDING_UPLOAD.value: S.dl_short_pending_upload,
-            DownloadStatus.UPLOADED_CLOUD.value: S.dl_short_uploaded_cloud,
-            DownloadStatus.ARCHIVED_HDD.value: S.dl_short_archived_hdd,
-            DownloadStatus.DUAL_BACKUP.value: S.dl_short_dual_backup,
-        }[course.download_status]
-        badges.append((short, STATUS_COLORS[course.download_status]))
+def watch_badge_for(course: Course) -> tuple[str, Tone] | None:
+    if course.watch_status == WatchStatus.COMPLETED.value:
+        return S.watch_completed, Tone.SUCCESS
+    if course.watch_status == WatchStatus.WATCHING.value:
+        return S.watch_watching, Tone.ACCENT
+    return None
+
+
+def corner_badge_for(course: Course, expiry: ExpiryState | None) -> tuple[str, Tone] | None:
+    """清單縮圖角落唯一的徽章：（文字, 語意）。"""
+    badge = expiry_badge_for(course, expiry)
+    if badge is None and course.is_wishlist:
+        badge = S.ownership_wishlist, Tone.NEUTRAL
+    return badge or watch_badge_for(course)
+
+
+def _status_badge(course: Course) -> tuple[str, Tone]:
+    short = {
+        DownloadStatus.DOWNLOADING.value: S.dl_downloading,
+        DownloadStatus.PENDING_EXTRACT.value: S.dl_short_pending_extract,
+        DownloadStatus.PENDING_UPLOAD.value: S.dl_short_pending_upload,
+        DownloadStatus.UPLOADED_CLOUD.value: S.dl_short_uploaded_cloud,
+        DownloadStatus.ARCHIVED_HDD.value: S.dl_short_archived_hdd,
+        DownloadStatus.DUAL_BACKUP.value: S.dl_short_dual_backup,
+    }.get(course.download_status, S.dl_not_downloaded)
+    return short, STATUS_TONES.get(course.download_status, Tone.NEUTRAL)
+
+
+def card_pill_for(
+    course: Course, expiry: ExpiryState | None, upload_percent: int | None = None
+) -> tuple[str, Tone, str]:
+    """卡片上唯一的狀態膠囊：（文字, 語意, 圖示）。"""
+    badge = expiry_badge_for(course, expiry)
+    if badge is not None:
+        return badge[0], badge[1], "clock"
+    if upload_percent is not None:
+        return S.card_uploading.format(percent=upload_percent), Tone.ACCENT, ""
+    if course.integrity_status == IntegrityStatus.DEFECTIVE.value:
+        return S.integrity_defective, Tone.CRITICAL, ""
+    if course.is_wishlist:
+        return S.ownership_wishlist, Tone.NEUTRAL, "heart"
     if course.integrity_status == IntegrityStatus.ONGOING.value:
-        badges.append((S.integrity_ongoing, WARN_HUE))
+        return S.integrity_ongoing, Tone.CAUTION, ""
+    return *_status_badge(course), ""
+
+
+def attr_badges_for(course: Course) -> list[tuple[str, Tone]]:
+    """屬性徽章（文字, 語意）。"""
+    badges: list[tuple[str, Tone]] = []
+    if not course.is_wishlist and course.download_status in STATUS_TONES:
+        badges.append(_status_badge(course))
+    if course.integrity_status == IntegrityStatus.ONGOING.value:
+        badges.append((S.integrity_ongoing, Tone.CAUTION))
     elif course.integrity_status == IntegrityStatus.DEFECTIVE.value:
-        badges.append((S.integrity_defective, DANGER_HUE))
+        badges.append((S.integrity_defective, Tone.CRITICAL))
     sub_short = {
         SubtitleType.ZH_TW.value: S.badge_sub_zh_tw,
         SubtitleType.ZH_CN.value: S.badge_sub_zh_cn,
@@ -168,35 +207,48 @@ def attr_badges_for(course: Course) -> list[tuple[str, str]]:
         SubtitleType.NONE.value: S.badge_sub_none,
     }
     if course.subtitle_type in sub_short:
-        badges.append((sub_short[course.subtitle_type], ""))
+        badges.append((sub_short[course.subtitle_type], Tone.NEUTRAL))
     if course.has_assets:
-        badges.append((S.attr_has_assets, ""))
+        badges.append((S.attr_has_assets, Tone.NEUTRAL))
     if course.cloud_url.strip():
         provider = detect_cloud_provider(course.cloud_url)
         if provider == CLOUD_BAIDU:
-            badges.append((S.badge_baidu, ""))
+            badges.append((S.badge_baidu, Tone.NEUTRAL))
         elif provider == CLOUD_GDRIVE:
-            badges.append(("GDrive", ""))
+            badges.append(("GDrive", Tone.NEUTRAL))
     if course.archive_media_label.strip():
-        badges.append((course.archive_media_label.strip(), ""))
+        badges.append((course.archive_media_label.strip(), Tone.NEUTRAL))
     return badges
+
+
+def card_tooltip(course: Course, info: tuple[str, list[str], bool] | None) -> str:
+    """卡片放不下的內容：完整課名、屬性、標籤，以及筆記或資料夾資訊。"""
+    lines = [course.title]
+    if badges := attr_badges_for(course):
+        lines.append(" · ".join(text for text, _tone in badges))
+    if course.tags:
+        lines.append(" ".join(f"#{t}" for t in course.tags))
+    if info:
+        lines.extend(info[1])
+    # 提示支援 HTML，課名或筆記裡的符號要先跳脫，才不會被當成標籤
+    return "<br>".join(html.escape(line) for line in lines)
 
 
 class CourseItemDelegate(QStyledItemDelegate):
     """在 QListView 中高效繪製「卡片檢視」與「清單檢視」。"""
 
-    CARD_OUTER_WIDTH = 284
-    CARD_MIN_WIDTH = 250
-    CARD_BODY_HEIGHT = 158
-    CARD_MARGIN = 8
+    CARD_OUTER_WIDTH = 204  # 理想寬度；四欄以內放不下時可以縮到 CARD_MIN_WIDTH
+    CARD_MIN_WIDTH = 168
+    CARD_MARGIN = 6
+    CARD_PAD = 8
 
     LIST_ROW_HEIGHT = 118
-    LIST_MARGIN_X = 10
+    LIST_MARGIN_X = 4
     LIST_MARGIN_Y = 5
 
     CHECKBOX_SIZE = 22
-    ACTION_SIZE = 28
-    ACTION_GAP = 4
+    ACTION_SIZE = 24
+    ACTION_GAP = 2
 
     def __init__(
         self,
@@ -210,6 +262,19 @@ class CourseItemDelegate(QStyledItemDelegate):
         self._view_mode = ViewMode.GRID
         self._check_mode = False
         self._hover_pos: QPoint | None = None
+        self._uploads: dict[int, int] = {}
+        role = fluent.FontRole
+        self._title_font = fluent.font_for_role(role.BodyStrong)
+        self._caption_font = fluent.font_for_role(role.Caption)
+        self._title_fm = QFontMetrics(self._title_font)
+        self._caption_fm = QFontMetrics(self._caption_font)
+
+    def set_uploads(self, uploads: dict[int, int]) -> None:
+        """正在上傳的課程與百分比。"""
+        self._uploads = dict(uploads)
+
+    def upload_percent(self, course: Course) -> int | None:
+        return self._uploads.get(int(course.id)) if course.id is not None else None
 
     def set_colors(self, colors: ThemeColors) -> None:
         self._colors = colors
@@ -231,16 +296,23 @@ class CourseItemDelegate(QStyledItemDelegate):
             if view is not None:
                 # IconMode 在可視區內還會預留捲軸寬度，固定扣除以免捲軸出現時欄數跳動。
                 available = view.width() - 2 * view.verticalScrollBar().sizeHint().width()
-                columns = max(1, available // self.CARD_MIN_WIDTH)
-                width = max(self.CARD_MIN_WIDTH, min(460, available // columns))
-            thumb_height = round((width - 2 * self.CARD_MARGIN) * 9 / 16)
-            return QSize(width, thumb_height + self.CARD_BODY_HEIGHT + 2 * self.CARD_MARGIN)
+                columns = max(1, available // self.CARD_OUTER_WIDTH, min(4, available // self.CARD_MIN_WIDTH))
+                width = max(self.CARD_MIN_WIDTH, min(320, available // columns))
+            inset = self.CARD_MARGIN + self.CARD_PAD
+            return QSize(width, round((width - 2 * inset) * 10 / 16) + self._card_body_height() + 2 * inset)
         viewport_width = view.viewport().width() if view is not None else 760
         return QSize(max(1, viewport_width - 8), self.LIST_ROW_HEIGHT)
 
     # ------------------------------------------------------------------
     # 幾何
     # ------------------------------------------------------------------
+
+    def _card_body_height(self) -> int:
+        """封面以下的高度：兩行課名、講師、價格與膠囊、保存刻度。"""
+        return 8 + 2 * self._title_fm.height() + 4 + self._caption_fm.height() + 6 + self._pill_height() + 9 + 4
+
+    def _pill_height(self) -> int:
+        return self._caption_fm.height() + 6
 
     def _card_rect(self, outer: QRect) -> QRectF:
         m = self.CARD_MARGIN
@@ -251,8 +323,9 @@ class CourseItemDelegate(QStyledItemDelegate):
 
     def thumb_rect(self, outer: QRect) -> QRectF:
         if self._view_mode == ViewMode.GRID:
-            card = self._card_rect(outer)
-            return QRectF(card.left(), card.top(), card.width(), round(card.width() * 9.0 / 16.0))
+            pad = self.CARD_PAD
+            cover = self._card_rect(outer).adjusted(pad, pad, -pad, -pad)
+            return QRectF(cover.left(), cover.top(), cover.width(), round(cover.width() * 10 / 16))
         row = self._row_rect(outer)
         pad = 8
         h = row.height() - pad * 2
@@ -262,7 +335,7 @@ class CourseItemDelegate(QStyledItemDelegate):
     def checkbox_rect(self, outer_rect: QRect) -> QRect:
         """勾選框實際繪製位置（縮圖左上角）。"""
         thumb = self.thumb_rect(outer_rect)
-        inset = 7
+        inset = 5
         return QRect(int(thumb.left()) + inset, int(thumb.top()) + inset, self.CHECKBOX_SIZE, self.CHECKBOX_SIZE)
 
     def checkbox_hit_rect(self, outer_rect: QRect) -> QRect:
@@ -275,8 +348,8 @@ class CourseItemDelegate(QStyledItemDelegate):
         total = len(actions) * s + (len(actions) - 1) * gap
         if self._view_mode == ViewMode.GRID:
             thumb = self.thumb_rect(outer_rect)
-            right = int(thumb.right()) - 7
-            top = int(thumb.top()) + 7
+            right = int(thumb.right()) - 5
+            top = int(thumb.top()) + 5
         else:
             row = self._row_rect(outer_rect)
             right = int(row.right()) - 12
@@ -343,6 +416,9 @@ class CourseItemDelegate(QStyledItemDelegate):
                 }
                 QToolTip.showText(event.globalPos(), tips[action], view)
                 return True
+            if self._view_mode == ViewMode.GRID:
+                QToolTip.showText(event.globalPos(), card_tooltip(course, index.data(INFO_ROLE)), view, option.rect)
+                return True
         return super().helpEvent(event, view, option, index)
 
     # ------------------------------------------------------------------
@@ -353,11 +429,12 @@ class CourseItemDelegate(QStyledItemDelegate):
         c = self._colors
         is_selected, is_hovered, is_checked = state
         bg = QColor(c.bg_card_selected if is_selected else c.bg_card_hover if is_hovered else c.bg_card)
-        border = QColor(c.border_selected if is_selected else c.border_strong if is_hovered else c.border)
+        border = QColor(c.accent if is_selected else c.border_strong if is_hovered else c.border)
         width = 2.0 if is_selected else 1.0
         if is_checked and not is_selected:
-            border = QColor(c.border_selected)
-            width = 2.0
+            # 粗外框只代表「選取中」；已勾選的課程用淡色底和勾選框表示
+            bg = QColor(c.bg_card_selected)
+            border = QColor(c.accent)
         return bg, border, width
 
     def _paint_checkbox(self, painter: QPainter, box: QRect, is_checked: bool) -> None:
@@ -408,7 +485,7 @@ class CourseItemDelegate(QStyledItemDelegate):
                 painter.setPen(QPen(QColor(c.border_strong), 1.0))
                 painter.drawPath(path)
                 icon_color = QColor(c.text_secondary)
-            draw_icon(painter, _ACTION_ICONS[action], r.adjusted(6, 6, -6, -6), icon_color)
+            draw_icon(painter, _ACTION_ICONS[action], r.adjusted(5, 5, -5, -5), icon_color)
         painter.restore()
 
     def _paint_thumbnail_or_placeholder(self, painter: QPainter, rect: QRectF, course: Course, *, font_pt: int) -> None:
@@ -432,42 +509,42 @@ class CourseItemDelegate(QStyledItemDelegate):
         label, bg_hex = get_placeholder_info(course.instructor, course.title)
         paint_placeholder(painter, rect, label, bg_hex, font_pt)
 
-    def _paint_corner_badge(self, painter: QPainter, thumb: QRectF, course: Course, expiry) -> None:
-        badge = corner_badge_for(course, expiry)
+    def _paint_corner_badge(self, painter: QPainter, thumb: QRectF, badge: tuple[str, Tone] | None) -> None:
         if badge is None:
             return
-        text, hue = badge
+        text, tone = badge
+        bg, fg = self._colors.solid_tone(tone)
         font = QFont(painter.font())
         font.setPointSize(8)
         font.setBold(True)
         painter.setFont(font)
         fm = QFontMetrics(font)
         h = fm.height() + 6
-        check_width = 14 if hue == SUCCESS_HUE else 0
+        check_width = 14 if tone == Tone.SUCCESS else 0
         w = min(fm.horizontalAdvance(text) + 14 + check_width, thumb.width() - 12)
         rect = QRectF(thumb.left() + 6, thumb.bottom() - 6 - h, w, h)
         path = QPainterPath()
         path.addRoundedRect(rect, 5.0, 5.0)
-        painter.fillPath(path, QColor(hue))
+        painter.fillPath(path, QColor(bg))
+        if tone == Tone.NEUTRAL:  # 中性底色可能和封面圖接近，加外框分開
+            painter.setPen(QPen(QColor(self._colors.border_strong), 1.0))
+            painter.drawPath(path)
         if check_width:
-            draw_icon(painter, "check", QRectF(rect.x() + 5, rect.center().y() - 6, 12, 12), QColor("white"))
+            draw_icon(painter, "check", QRectF(rect.x() + 5, rect.center().y() - 6, 12, 12), QColor(fg))
             rect.adjust(check_width, 0, 0, 0)
-        painter.setPen(Qt.GlobalColor.white)
+        painter.setPen(QColor(fg))
         painter.drawText(rect, Qt.AlignmentFlag.AlignCenter,
                          fm.elidedText(text, Qt.TextElideMode.ElideRight, int(rect.width() - 8)))
 
-    def _tinted(self, hue: str) -> tuple[QColor, QColor]:
-        """依主題把色相轉成（底色, 文字色）。"""
-        base = QColor(hue)
-        bg = QColor(base)
-        if self._colors.is_dark:
-            bg.setAlpha(70)
-            # 降低飽和度的同時提高亮度，深色底上的藍紫字也能維持可讀性。
-            fg = QColor.fromHsl(base.hslHue(), 185, 205)
-        else:
-            bg.setAlpha(30)
-            fg = base
-        return bg, fg
+    def _paint_pill(self, painter: QPainter, rect: QRectF, text: str, tone: Tone) -> None:
+        bg, fg = (QColor(color) for color in self._colors.tone(tone))
+        path = QPainterPath()
+        path.addRoundedRect(rect, 4.5, 4.5)
+        painter.fillPath(path, bg)
+        painter.setPen(fg)
+        if self._colors.is_high_contrast:  # 高對比的膠囊和卡片同為黑底，靠外框分辨
+            painter.drawPath(path)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
 
     def _paint_badge_row(
         self,
@@ -486,14 +563,14 @@ class CourseItemDelegate(QStyledItemDelegate):
         fm = QFontMetrics(tag_font)
         pill_h = fm.height() + 5
 
-        items: list[tuple[str, str, str]] = [(t, _K_ATTR, hue) for t, hue in attr_badges_for(course)]
-        items += [(f"#{t}", _K_TAG, "") for t in course.tags]
+        items: list[tuple[str, str, Tone]] = [(t, _K_ATTR, tone) for t, tone in attr_badges_for(course)]
+        items += [(f"#{t}", _K_TAG, Tone.NEUTRAL) for t in course.tags]
         if not items:
             return top
         x = left
         right_edge = left + max_width
         prev_kind = ""
-        for idx, (text, kind, hue) in enumerate(items):
+        for idx, (text, kind, tone) in enumerate(items):
             if prev_kind == _K_ATTR and kind == _K_TAG:
                 # 屬性與標籤之間的分隔線
                 if x + 9 >= right_edge:
@@ -510,26 +587,11 @@ class CourseItemDelegate(QStyledItemDelegate):
                 more = f"+{remaining}"
                 more_w = fm.horizontalAdvance(more) + 12
                 if x + more_w <= right_edge:
-                    r = QRectF(x, top, more_w, pill_h)
-                    path = QPainterPath()
-                    path.addRoundedRect(r, 4.5, 4.5)
-                    painter.fillPath(path, QColor(c.site_bg))
-                    painter.setPen(QColor(c.site_fg))
-                    painter.drawText(r, Qt.AlignmentFlag.AlignCenter, more)
+                    self._paint_pill(painter, QRectF(x, top, more_w, pill_h), more, Tone.NEUTRAL)
                 break
             draw_w = min(pill_w, right_edge - x)
-            r = QRectF(x, top, draw_w, pill_h)
-            path = QPainterPath()
-            path.addRoundedRect(r, 4.5, 4.5)
-            if kind == _K_TAG:
-                bg, fg = QColor(c.tag_bg), QColor(c.tag_fg)
-            elif hue:
-                bg, fg = self._tinted(hue)
-            else:
-                bg, fg = QColor(c.site_bg), QColor(c.site_fg)
-            painter.fillPath(path, bg)
-            painter.setPen(fg)
-            painter.drawText(r, Qt.AlignmentFlag.AlignCenter, fm.elidedText(text, Qt.TextElideMode.ElideRight, max(10, int(draw_w - 10))))
+            shown = fm.elidedText(text, Qt.TextElideMode.ElideRight, max(10, int(draw_w - 10)))
+            self._paint_pill(painter, QRectF(x, top, draw_w, pill_h), shown, tone)
             x += int(draw_w) + 5
         return top + pill_h
 
@@ -587,79 +649,64 @@ class CourseItemDelegate(QStyledItemDelegate):
         parts = [course.instructor.strip() or S.card_no_instructor]
         if site_label:
             parts.append(site_label)
-        return "  ·  ".join(parts)
+        return " · ".join(parts)
 
     # ------------------------------------------------------------------
     # 卡片檢視
     # ------------------------------------------------------------------
 
-    def _paint_grid_card(self, painter, outer_rect, course, site_label, state, expiry, info) -> None:
+    def _paint_grid_card(self, painter, outer_rect, course, site_label, state, expiry, _info) -> None:
         c = self._colors
         card = self._card_rect(outer_rect)
         bg, border, border_w = self._frame_colors(state)
-        card_path = QPainterPath()
-        card_path.addRoundedRect(card, 8.0, 8.0)
-        painter.fillPath(card_path, bg)
+        painter.setPen(QPen(border, border_w))
+        painter.setBrush(bg)
+        edge = border_w / 2
+        painter.drawRoundedRect(card.adjusted(edge, edge, -edge, -edge), 8.0, 8.0)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
 
         thumb = self.thumb_rect(outer_rect)
+        cover_path = QPainterPath()
+        cover_path.addRoundedRect(thumb, 6.0, 6.0)
         painter.save()
-        painter.setClipPath(card_path)
-        self._paint_thumbnail_or_placeholder(painter, thumb, course, font_pt=24)
-        self._paint_corner_badge(painter, thumb, course, expiry)
+        painter.setClipPath(cover_path)
+        self._paint_thumbnail_or_placeholder(painter, thumb, course, font_pt=20)
+        self._paint_corner_badge(painter, thumb, watch_badge_for(course))
         painter.restore()
 
-        painter.setPen(QPen(QColor(c.border), 1.0))
-        painter.drawLine(QPointF(card.left(), thumb.bottom()), QPointF(card.right(), thumb.bottom()))
-        painter.setPen(QPen(border, border_w))
-        painter.drawPath(card_path)
+        left, width = int(thumb.left()), int(thumb.width())
+        align_left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        y = int(thumb.bottom()) + 8
 
-        pad = 14
-        left = int(card.left()) + pad
-        width = int(card.width()) - pad * 2
-        y = int(thumb.bottom()) + 12
-        base_font = painter.font()
-
-        # 標題（最多兩行）
-        title_font = QFont(base_font)
-        title_font.setPointSize(11)
-        title_font.setBold(True)
-        painter.setFont(title_font)
-        tfm = QFontMetrics(title_font)
+        # 課名固定佔兩行，同一列卡片的資訊才會對齊
+        tfm, cfm = self._title_fm, self._caption_fm
+        painter.setFont(self._title_font)
         painter.setPen(QColor(c.text_primary))
-        line1, line2 = _wrap_two_lines(course.title, tfm, width)
-        for ln in (line1, line2):
-            if ln:
-                painter.drawText(QRect(left, y, width, tfm.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, ln)
-                y += tfm.height()
-        y += 6
+        for n, line in enumerate(_wrap_two_lines(course.title, tfm, width)):
+            painter.drawText(QRect(left, y + n * tfm.height(), width, tfm.height()), align_left, line)
+        y += 2 * tfm.height() + 4
 
-        # 講師 · 平台（左）＋ 價格（右）
-        meta_font = QFont(base_font)
-        meta_font.setPointSize(9)
-        mfm = QFontMetrics(meta_font)
+        painter.setFont(self._caption_font)
+        painter.setPen(QColor(c.text_secondary))
+        meta = cfm.elidedText(self._meta_text(course, site_label), Qt.TextElideMode.ElideRight, width)
+        painter.drawText(QRect(left, y, width, cfm.height()), align_left, meta)
+        y += cfm.height() + 6
+
+        # 價格（左）＋ 狀態膠囊（右）；放不下時先縮短價格，狀態保持完整
+        percent = self.upload_percent(course)
+        text, tone, icon = card_pill_for(course, expiry, percent)
+        pill_h = self._pill_height()
+        pill_w = min(width, cfm.horizontalAdvance(text) + (34 if icon else 18))
+        paint_chip(painter, QRectF(left + width - pill_w, y, pill_w, pill_h), text, c, tone, icon)
+        price_w = width - pill_w - 6
         price = format_price(course.price_amount, course.price_currency)
-        price_w = 0
-        if price:
-            price_font = QFont(meta_font)
-            price_font.setBold(True)
-            painter.setFont(price_font)
-            pfm = QFontMetrics(price_font)
-            price_w = pfm.horizontalAdvance(price) + 4
-            painter.setPen(QColor(c.text_muted if course.is_wishlist else c.text_primary))
-            painter.drawText(QRect(left + width - price_w, y, price_w, mfm.height() + 2), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, price)
-        painter.setFont(meta_font)
-        painter.setPen(QColor(c.text_secondary if course.instructor.strip() else c.text_muted))
-        meta_w = max(20, width - price_w - (8 if price_w else 0))
-        painter.drawText(
-            QRect(left, y, meta_w, mfm.height() + 2),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            mfm.elidedText(self._meta_text(course, site_label), Qt.TextElideMode.ElideRight, meta_w),
-        )
-        y += mfm.height() + 11
-
-        y = self._paint_badge_row(painter, base_font, course, left, y, width)
-        y += 7
-        self._paint_info(painter, base_font, info, left, y, width, int(card.bottom()) - 8, max_lines=2)
+        if price and price_w > 20:
+            painter.setPen(QColor(c.text_secondary if course.is_wishlist else c.text_primary))
+            painter.drawText(
+                QRect(left, y, price_w, pill_h), align_left, cfm.elidedText(price, Qt.TextElideMode.ElideRight, price_w)
+            )
+        y += pill_h + 9
+        paint_steps(painter, QRectF(left, y, width, 4), step_state(course, percent), c)
 
     # ------------------------------------------------------------------
     # 清單檢視
@@ -679,7 +726,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         painter.save()
         painter.setClipPath(clip)
         self._paint_thumbnail_or_placeholder(painter, thumb, course, font_pt=16)
-        self._paint_corner_badge(painter, thumb, course, expiry)
+        self._paint_corner_badge(painter, thumb, corner_badge_for(course, expiry))
         painter.restore()
         painter.setPen(QPen(border, border_w))
         painter.drawPath(row_path)

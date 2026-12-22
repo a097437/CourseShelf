@@ -4,6 +4,8 @@
 from pathlib import Path
 import sys
 
+from PyInstaller.utils.hooks import collect_data_files
+
 project_root = Path(SPECPATH)
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
@@ -11,6 +13,8 @@ if str(project_root) not in sys.path:
 assets_src = project_root / "courseshelf" / "assets"
 win_icon = project_root / "assets" / "icon.ico"
 png_icon = project_root / "assets" / "icon.png"
+# FluentQt 打包後需要的執行期掛鉤（補上 Qt DLL 搜尋路徑），說明見檔案開頭
+fluentqt_dll_hook = project_root / "packaging" / "pyi_rth_fluentqt_dlls.py"
 
 block_cipher = None
 
@@ -42,13 +46,15 @@ a = Analysis(
     binaries=[],
     datas=[
         (str(assets_src), "courseshelf/assets"),
+        # FluentQt 從模組所在資料夾讀取 _icon_aliases.json，缺少會無法啟動；型別提示檔不需要
+        *collect_data_files("fluentqt", excludes=["**/*.pyi", "**/py.typed"]),
     ],
     hiddenimports=[
         "PIL._tkinter_finder",
     ],
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=[str(fluentqt_dll_hook)],
     excludes=EXCLUDED_MODULES,
     win_no_prefer_redirects=False,
     win_private_assemblies=False,

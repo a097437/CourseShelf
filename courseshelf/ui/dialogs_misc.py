@@ -5,28 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QProcess, QThread, QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import QCloseEvent, QDesktopServices, QFont, QGuiApplication
-from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QDialog,
-    QFileDialog,
-    QFormLayout,
-    QFrame,
-    QGroupBox,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QMessageBox,
-    QPlainTextEdit,
-    QProgressBar,
-    QPushButton,
-    QRadioButton,
-    QScrollArea,
-    QVBoxLayout,
-    QWidget,
-)
+import fluentqt as fluent
+from PySide6.QtCore import QProcess, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QCloseEvent, QDesktopServices
+from PySide6.QtWidgets import QButtonGroup, QFileDialog, QLineEdit, QSizePolicy, QVBoxLayout, QWidget
 
 from courseshelf import __version__
 from courseshelf.extractors import detect_extractors
@@ -34,59 +16,63 @@ from courseshelf.i18n import DEFAULT_LANGUAGE, LANGUAGE_CHOICES, S, normalize_la
 from courseshelf.naming import DEFAULT_FOLDER_TEMPLATE
 from courseshelf import rclone as rclone_mod
 from courseshelf.rclone import detect_rclone, is_valid_remote, parse_listremotes, remote_name
-from courseshelf.models import ThemeMode, UpdateCheckResult
-from courseshelf.ui.theme import ThemeManager
+from courseshelf.models import ColorFamily, ThemeMode, UpdateCheckResult, WindowMaterial
+from courseshelf.ui.fluent import (
+    ButtonStyle,
+    ClearScroll,
+    Notice,
+    ProgressLine,
+    Role,
+    button,
+    combo,
+    label,
+    line_edit,
+    text_box,
+)
+from courseshelf.ui.form_widgets import hbox
+from courseshelf.ui.icons import make_icon
+from courseshelf.ui.messages import confirm
+from courseshelf.ui.theme import ThemeColors, ThemeManager, Tone, family_accent, glass_supported
+from courseshelf.ui.work_dialog import MARGIN, WorkDialog
 from courseshelf.updater import GITHUB_RELEASES_PAGE_URL, download_update_installer
 
 
-class BackupImportModeDialog(QDialog):
+class BackupImportModeDialog(WorkDialog):
     """詢問使用者要以「合併」還是「全部取代」方式匯入備份檔。"""
 
     def __init__(self, zip_filename: str, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(S.import_mode_title)
-        self.setMinimumWidth(460)
+        super().__init__(S.import_mode_title, parent)
+        self.setMinimumWidth(500)
         self._selected_mode = "merge"
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(12)
-
-        prompt = QLabel(S.import_mode_prompt.format(filename=zip_filename), self)
-        prompt.setWordWrap(True)
-        layout.addWidget(prompt)
-
-        self.radio_merge = QRadioButton(S.import_mode_merge_label, self)
+        self.body.addWidget(label(S.import_mode_prompt.format(filename=zip_filename), self, wrap=True))
+        self.radio_merge = self._option(S.import_mode_merge_label, S.import_mode_merge_desc)
+        self.radio_replace = self._option(S.import_mode_replace_label, S.import_mode_replace_desc)
+        # 兩個選項在不同的卡片裡，要放進同一組才會互斥
+        self._group = QButtonGroup(self)
+        self._group.addButton(self.radio_merge)
+        self._group.addButton(self.radio_replace)
         self.radio_merge.setChecked(True)
-        merge_desc = QLabel(S.import_mode_merge_desc, self)
-        merge_desc.setObjectName("SecondaryLabel")
-        merge_desc.setWordWrap(True)
-        merge_desc.setContentsMargins(24, 0, 0, 6)
+        self.body.addStretch(1)
 
-        self.radio_replace = QRadioButton(S.import_mode_replace_label, self)
-        replace_desc = QLabel(S.import_mode_replace_desc, self)
-        replace_desc.setObjectName("SecondaryLabel")
-        replace_desc.setWordWrap(True)
-        replace_desc.setContentsMargins(24, 0, 0, 6)
+        self.add_action(button(S.import_btn_cancel, self, on_click=self.reject))
+        self.add_action(
+            button(S.import_btn_confirm, self, style=ButtonStyle.Accent, on_click=self._on_confirm), default=True
+        )
 
-        layout.addWidget(self.radio_merge)
-        layout.addWidget(merge_desc)
-        layout.addWidget(self.radio_replace)
-        layout.addWidget(replace_desc)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch(1)
-        btn_cancel = QPushButton(S.import_btn_cancel, self)
-        btn_ok = QPushButton(S.import_btn_confirm, self)
-        btn_ok.setObjectName("PrimaryButton")
-        btn_ok.setDefault(True)
-
-        btn_cancel.clicked.connect(self.reject)
-        btn_ok.clicked.connect(self._on_confirm)
-
-        btn_row.addWidget(btn_cancel)
-        btn_row.addWidget(btn_ok)
-        layout.addLayout(btn_row)
+    def _option(self, title: str, description: str) -> fluent.RadioButton:
+        card = fluent.Card(self)
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(14, 10, 14, 12)
+        lay.setSpacing(4)
+        radio = fluent.RadioButton(title, card)
+        radio.setAccessibleDescription(description)
+        lay.addWidget(radio)
+        note = label(description, card, Role.Caption, secondary=True, wrap=True)
+        note.setContentsMargins(32, 0, 0, 0)
+        lay.addWidget(note)
+        self.body.addWidget(card)
+        return radio
 
     @property
     def selected_mode(self) -> str:
@@ -97,7 +83,18 @@ class BackupImportModeDialog(QDialog):
         self.accept()
 
 
-class SettingsDialog(QDialog):
+class _WideRow(QWidget):
+    """設定卡片的操作區只給到建議寬度，回報一個很大的寬度才會撐滿整張卡片。"""
+
+    def __init__(self, *items: QWidget | tuple[QWidget, int]) -> None:
+        super().__init__()
+        self.setLayout(hbox(*items))
+
+    def sizeHint(self) -> QSize:
+        return QSize(4000, super().sizeHint().height())
+
+
+class SettingsDialog(WorkDialog):
     """設定對話框：顯示資料存放與備份位置、切換外觀主題與管理自動檢查新版本。"""
 
     def __init__(
@@ -115,193 +112,205 @@ class SettingsDialog(QDialog):
         language: str = DEFAULT_LANGUAGE,
         parent=None,
     ) -> None:
-        super().__init__(parent)
+        super().__init__(S.settings_title, parent)
         self._data_dir = Path(data_dir)
         self._rclone_probe: QProcess | None = None
         self._backups_dir = self._data_dir / "backups"
         self._theme_manager = theme_manager
         self._on_check_update_callback = on_check_update_callback
-
-        self.setWindowTitle(S.settings_title)
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(600)
 
         # 設定項目放在可捲動區域：螢幕較矮的筆電也看得到底部的按鈕
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 16)
-        outer.setSpacing(10)
-        self.scroll = QScrollArea(self)
+        self.scroll = ClearScroll(self)
+        self.scroll.setHorizontalScrollMode(ClearScroll.ScrollMode.Disabled)
         self.scroll.setWidgetResizable(True)
-        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        content = QWidget(self.scroll)
-        content.setObjectName("SettingsContent")
-        root = QVBoxLayout(content)
-        root.setContentsMargins(20, 18, 20, 4)
-        root.setSpacing(14)
+        self._content = QWidget(self.scroll)
+        root = QVBoxLayout(self._content)
+        root.setContentsMargins(MARGIN, 4, MARGIN, 16)
+        root.setSpacing(20)
+        root.addWidget(self._build_data_group())
+        root.addWidget(self._build_appearance_group(language))
+        root.addWidget(self._build_update_group(auto_check_updates))
+        root.addWidget(self._build_folder_group(folder_name_template, extractor_path))
+        root.addWidget(self._build_rclone_group(rclone_path, rclone_remote, rclone_extra_args))
+        root.addStretch(1)
+        cards = [*self._content.findChildren(fluent.SettingGroup), *self._content.findChildren(fluent.SettingCard)]
+        for box in cards:
+            # 預設固定成單行說明的高度，說明換行時會被切掉；改成依實際寬度決定高度
+            policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+            policy.setHeightForWidth(True)
+            box.setSizePolicy(policy)
+        self.scroll.setWidget(self._content)
+        self.body.setContentsMargins(0, 8, 0, 0)
+        self.body.addWidget(self.scroll)
 
-        # 1. 資料存放位置與更新保護
-        data_group = QGroupBox(S.settings_data_group, self)
-        data_layout = QVBoxLayout(data_group)
-        data_layout.setSpacing(8)
+        self.add_action(
+            button(S.settings_btn_close, self, style=ButtonStyle.Accent, on_click=self.accept), default=True
+        )
+        self.fit_to_screen(QSize(720, 800))
 
-        desc = QLabel(S.settings_data_desc, data_group)
-        desc.setObjectName("SecondaryLabel")
-        desc.setWordWrap(True)
-        data_layout.addWidget(desc)
+    # ---- 各組設定 ----
+    def _card(
+        self, group: fluent.SettingGroup, icon: str, title: str, description: str, action: QWidget, *, wide: bool = False
+    ) -> fluent.SettingCard:
+        """`wide=True` 把操作區放在說明下方並撐滿寬度，給路徑這類要較長空間的欄位。"""
+        card = fluent.SettingCard(icon, title, description, group)
+        mode = fluent.SettingCard.LayoutMode
+        card.setLayoutMode(mode.Stacked if wide else mode.Inline)
+        card.setActionWidget(action)
+        field = action.findChild(QLineEdit) if isinstance(action, _WideRow) else action
+        if field is not None and not isinstance(field, fluent.Button):
+            field.setAccessibleName(title)
+            field.setAccessibleDescription(description)
+        group.addCard(card)
+        return card
 
-        path_row = QHBoxLayout()
-        path_row.setSpacing(8)
-        self.path_edit = QLineEdit(str(self._data_dir), data_group)
+    def _build_data_group(self) -> fluent.SettingGroup:
+        group = fluent.SettingGroup(S.settings_data_group, "", self._content)
+        self.path_edit = line_edit(group, str(self._data_dir))
         self.path_edit.setReadOnly(True)
-        self.btn_open_dir = QPushButton(S.settings_btn_open_folder, data_group)
-        self.btn_open_dir.clicked.connect(self._open_data_folder)
-        self.btn_open_backups = QPushButton(S.settings_btn_open_backups, data_group)
-        self.btn_open_backups.clicked.connect(self._open_backups_folder)
-        path_row.addWidget(self.path_edit, stretch=1)
-        path_row.addWidget(self.btn_open_dir)
-        path_row.addWidget(self.btn_open_backups)
-        data_layout.addLayout(path_row)
+        self.path_edit.setCursorPosition(0)
+        self.btn_open_dir = button(S.settings_btn_open_folder, group, on_click=self._open_data_folder)
+        self.btn_open_backups = button(S.settings_btn_open_backups, group, on_click=self._open_backups_folder)
+        row = _WideRow((self.path_edit, 1), self.btn_open_dir, self.btn_open_backups)
+        self._card(group, fluent.Icons.Folder, S.settings_data_title, S.settings_data_desc, row, wide=True)
+        return group
 
-        root.addWidget(data_group)
-
-        # 2. 外觀主題
-        appearance_group = QGroupBox(S.settings_appearance_group, self)
-        app_form = QFormLayout(appearance_group)
-        app_form.setContentsMargins(14, 14, 14, 14)
-
-        self.theme_combo = QComboBox(appearance_group)
-        self.theme_combo.addItem(S.settings_theme_system, ThemeMode.SYSTEM.value)
-        self.theme_combo.addItem(S.settings_theme_light, ThemeMode.LIGHT.value)
-        self.theme_combo.addItem(S.settings_theme_dark, ThemeMode.DARK.value)
-
-        current_idx = self.theme_combo.findData(self._theme_manager.mode.value)
-        if current_idx >= 0:
-            self.theme_combo.setCurrentIndex(current_idx)
-
+    def _build_appearance_group(self, language: str) -> fluent.SettingGroup:
+        group = fluent.SettingGroup(S.settings_appearance_group, "", self._content)
+        self.theme_combo = combo(
+            group,
+            [
+                (S.settings_theme_system, ThemeMode.SYSTEM.value),
+                (S.settings_theme_light, ThemeMode.LIGHT.value),
+                (S.settings_theme_dark, ThemeMode.DARK.value),
+                (S.settings_theme_high_contrast, ThemeMode.HIGH_CONTRAST.value),
+            ],
+        )
+        self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(self._theme_manager.mode.value)))
         self.theme_combo.currentIndexChanged.connect(self._on_theme_changed)
-        app_form.addRow(S.settings_theme_label, self.theme_combo)
+        self._card(group, fluent.Icons.Brightness, S.settings_theme_label, "", self.theme_combo)
 
-        self.language_combo = QComboBox(appearance_group)
-        for code, name in LANGUAGE_CHOICES:
-            self.language_combo.addItem(name, code)
-        lang_idx = self.language_combo.findData(normalize_language(language))
-        self.language_combo.setCurrentIndex(max(lang_idx, 0))
+        self.family_combo = combo(group)
+        for family, name in (
+            (ColorFamily.DEFAULT, S.settings_family_default),
+            (ColorFamily.MORANDI_BLUE, S.settings_family_morandi_blue),
+            (ColorFamily.MORANDI_SAGE, S.settings_family_morandi_sage),
+            (ColorFamily.MORANDI_ROSE, S.settings_family_morandi_rose),
+            (ColorFamily.MORANDI_MAUVE, S.settings_family_morandi_mauve),
+            (ColorFamily.MORANDI_OAT, S.settings_family_morandi_oat),
+        ):
+            self.family_combo.addItem(make_icon("swatch", family_accent(family)), name, family.value)
+        self.family_combo.setCurrentIndex(self.family_combo.findData(self._theme_manager.family.value))
+        self.family_combo.currentIndexChanged.connect(self._on_family_changed)
+        self.card_family = self._card(group, fluent.Icons.Color, S.settings_family_label, "", self.family_combo)
+
+        self.material_combo = combo(
+            group,
+            [
+                (S.settings_material_solid, WindowMaterial.SOLID.value),
+                (S.settings_material_mica, WindowMaterial.MICA.value),
+                (S.settings_material_acrylic, WindowMaterial.ACRYLIC.value),
+            ],
+        )
+        self.material_combo.setCurrentIndex(self.material_combo.findData(self._theme_manager.material.value))
+        self.material_combo.currentIndexChanged.connect(
+            lambda _i: self._theme_manager.set_material(WindowMaterial(self.material_combo.currentData()))
+        )
+        self.card_material = self._card(group, fluent.Icons.Desktop, S.settings_material_label, "", self.material_combo)
+
+        self.transparency_slider = fluent.Slider(Qt.Orientation.Horizontal, group)
+        self.transparency_slider.setRange(0, 100)
+        self.transparency_slider.setSingleStep(5)
+        self.transparency_slider.setPageStep(20)
+        self.transparency_slider.setValue(self._theme_manager.transparency)
+        self.transparency_slider.valueChanged.connect(self._theme_manager.set_transparency)
+        self.card_transparency = self._card(
+            group, fluent.Icons.View, S.settings_transparency_label, "", self.transparency_slider
+        )
+        for signal in (self._theme_manager.theme_changed, self._theme_manager.glass_changed):
+            signal.connect(self._refresh_appearance_rows)
+        self._refresh_appearance_rows(self._theme_manager.colors)
+
+        self.language_combo = combo(group, [(name, code) for code, name in LANGUAGE_CHOICES])
+        self.language_combo.setCurrentIndex(max(0, self.language_combo.findData(normalize_language(language))))
         self._initial_language = self.language
-        self.lbl_language_note = QLabel(S.settings_language_restart, appearance_group)
-        self.lbl_language_note.setObjectName("SecondaryLabel")
-        self.lbl_language_note.setWordWrap(True)
-        app_form.addRow(S.settings_language_label, self.language_combo)
-        app_form.addRow("", self.lbl_language_note)
+        self._card(
+            group, fluent.Icons.World, S.settings_language_label, S.settings_language_restart, self.language_combo
+        )
+        for box in (
+            self.theme_combo, self.family_combo, self.material_combo, self.transparency_slider, self.language_combo
+        ):
+            box.setMinimumWidth(220)
+        return group
 
-        root.addWidget(appearance_group)
+    def _build_update_group(self, auto_check: bool) -> fluent.SettingGroup:
+        group = fluent.SettingGroup(S.settings_update_group, "", self._content)
+        self.btn_check_update_now = button(S.settings_btn_check_now, group, on_click=self._on_check_now_clicked)
+        version = S.settings_current_version_label.format(version=__version__)
+        self._card(group, fluent.Icons.Info, version, "", self.btn_check_update_now)
+        self.switch_auto_update = fluent.ToggleSwitch(group)
+        self.switch_auto_update.setIsOn(auto_check)
+        self._card(group, fluent.Icons.Sync, S.settings_auto_check_checkbox, "", self.switch_auto_update)
+        return group
 
-        # 3. 版本與自動更新檢查
-        update_group = QGroupBox(S.settings_update_group, self)
-        upd_layout = QVBoxLayout(update_group)
-        upd_layout.setContentsMargins(14, 12, 14, 12)
-        upd_layout.setSpacing(8)
-
-        ver_row = QHBoxLayout()
-        lbl_ver = QLabel(S.settings_current_version_label.format(version=__version__), update_group)
-        ver_row.addWidget(lbl_ver)
-        ver_row.addStretch(1)
-
-        self.btn_check_update_now = QPushButton(S.settings_btn_check_now, update_group)
-        self.btn_check_update_now.clicked.connect(self._on_check_now_clicked)
-        ver_row.addWidget(self.btn_check_update_now)
-        upd_layout.addLayout(ver_row)
-
-        self.chk_auto_update = QCheckBox(S.settings_auto_check_checkbox, update_group)
-        self.chk_auto_update.setChecked(auto_check_updates)
-        upd_layout.addWidget(self.chk_auto_update)
-
-        root.addWidget(update_group)
-
-        # 4. 本機資料夾工具
-        folder_group = QGroupBox(S.settings_folder_group, self)
-        folder_form = QFormLayout(folder_group)
-        folder_form.setContentsMargins(14, 14, 14, 14)
-        self.template_edit = QLineEdit(folder_name_template, folder_group)
-        self.template_edit.setPlaceholderText(DEFAULT_FOLDER_TEMPLATE)
-        folder_form.addRow(S.settings_template_label, self.template_edit)
-        tool_row = QHBoxLayout()
-        self.extractor_edit = QLineEdit(extractor_path, folder_group)
-        self.extractor_edit.setPlaceholderText(S.settings_extractor_auto)
-        self.extractor_edit.setClearButtonEnabled(True)
-        btn_browse = QPushButton(S.settings_extractor_browse, folder_group)
-        btn_browse.clicked.connect(self._browse_extractor)
-        tool_row.addWidget(self.extractor_edit, stretch=1)
-        tool_row.addWidget(btn_browse)
-        folder_form.addRow(S.settings_extractor_label, tool_row)
-        self.lbl_extractor = QLabel(folder_group)
-        self.lbl_extractor.setObjectName("SecondaryLabel")
-        self.lbl_extractor.setWordWrap(True)
-        folder_form.addRow("", self.lbl_extractor)
+    def _build_folder_group(self, template: str, extractor: str) -> fluent.SettingGroup:
+        group = fluent.SettingGroup(S.settings_folder_group, "", self._content)
+        self.template_edit = line_edit(group, template, DEFAULT_FOLDER_TEMPLATE)
+        self._card(
+            group,
+            fluent.Icons.Edit,
+            S.settings_template_label,
+            S.rename_fields_hint,
+            _WideRow((self.template_edit, 1)),
+            wide=True,
+        )
+        self.extractor_edit = line_edit(group, extractor, S.settings_extractor_auto, clear=True)
+        browse = button(S.settings_extractor_browse, group, on_click=self._browse_extractor)
+        self.card_extractor = self._card(
+            group, fluent.Icons.File, S.settings_extractor_label, "", _WideRow((self.extractor_edit, 1), browse), wide=True
+        )
         self.extractor_edit.editingFinished.connect(self._refresh_extractor_label)
         self._refresh_extractor_label()
-        root.addWidget(folder_group)
+        return group
 
-        # 5. Rclone 雲端上傳
-        rclone_group = QGroupBox(S.settings_rclone_group, self)
-        rclone_form = QFormLayout(rclone_group)
-        rclone_form.setContentsMargins(14, 14, 14, 14)
-        rclone_row = QHBoxLayout()
-        self.rclone_edit = QLineEdit(rclone_path, rclone_group)
-        self.rclone_edit.setPlaceholderText(S.settings_rclone_auto)
-        self.rclone_edit.setClearButtonEnabled(True)
-        btn_rclone_browse = QPushButton(S.settings_extractor_browse, rclone_group)
-        btn_rclone_browse.clicked.connect(self._browse_rclone)
-        rclone_row.addWidget(self.rclone_edit, stretch=1)
-        rclone_row.addWidget(btn_rclone_browse)
-        rclone_form.addRow(S.settings_rclone_path_label, rclone_row)
-        self.lbl_rclone = QLabel(rclone_group)
-        self.lbl_rclone.setObjectName("SecondaryLabel")
-        self.lbl_rclone.setWordWrap(True)
-        rclone_form.addRow("", self.lbl_rclone)
-        remote_row = QHBoxLayout()
-        self.remote_edit = QLineEdit(rclone_remote, rclone_group)
-        self.remote_edit.setPlaceholderText(S.settings_rclone_remote_placeholder)
-        self.btn_rclone_test = QPushButton(S.settings_rclone_test, rclone_group)
-        self.btn_rclone_test.clicked.connect(self.check_rclone_remotes)
-        remote_row.addWidget(self.remote_edit, stretch=1)
-        remote_row.addWidget(self.btn_rclone_test)
-        rclone_form.addRow(S.settings_rclone_remote_label, remote_row)
-        self.rclone_args_edit = QLineEdit(rclone_extra_args, rclone_group)
-        self.rclone_args_edit.setPlaceholderText(S.settings_rclone_args_placeholder)
-        rclone_form.addRow(S.settings_rclone_args_label, self.rclone_args_edit)
-        self.lbl_rclone_check = QLabel(S.settings_rclone_hint, rclone_group)
-        self.lbl_rclone_check.setObjectName("SecondaryLabel")
-        self.lbl_rclone_check.setWordWrap(True)
-        rclone_form.addRow("", self.lbl_rclone_check)
+    def _build_rclone_group(self, path: str, remote: str, extra_args: str) -> fluent.SettingGroup:
+        group = fluent.SettingGroup(S.settings_rclone_group, "", self._content)
+        self.rclone_edit = line_edit(group, path, S.settings_rclone_auto, clear=True)
+        browse = button(S.settings_extractor_browse, group, on_click=self._browse_rclone)
+        self.card_rclone = self._card(
+            group, fluent.Icons.Upload, S.settings_rclone_path_label, "", _WideRow((self.rclone_edit, 1), browse), wide=True
+        )
+        self.remote_edit = line_edit(group, remote, S.settings_rclone_remote_placeholder)
+        self.btn_rclone_test = button(S.settings_rclone_test, group, on_click=self.check_rclone_remotes)
+        self._card(
+            group,
+            fluent.Icons.Cloud,
+            S.settings_rclone_remote_label,
+            S.settings_rclone_hint,
+            _WideRow((self.remote_edit, 1), self.btn_rclone_test),
+            wide=True,
+        )
+        self.notice_rclone = Notice(group)
+        group.addCard(self.notice_rclone)
+        self.notice_rclone.setText("")  # 加進群組時會被顯示出來；有檢查結果才要出現
+        self.rclone_args_edit = line_edit(group, extra_args, S.settings_rclone_args_placeholder)
+        self._card(
+            group,
+            fluent.Icons.Settings,
+            S.settings_rclone_args_label,
+            "",
+            _WideRow((self.rclone_args_edit, 1)),
+            wide=True,
+        )
         self.rclone_edit.editingFinished.connect(self._refresh_rclone_label)
         self.remote_edit.editingFinished.connect(self._validate_remote)
         self._refresh_rclone_label()
-        root.addWidget(rclone_group)
-
-        # 關閉按鈕
-        btn_row = QHBoxLayout()
-        btn_row.addStretch(1)
-        btn_close = QPushButton(S.settings_btn_close, self)
-        btn_close.setObjectName("PrimaryButton")
-        btn_close.clicked.connect(self.accept)
-        btn_row.addWidget(btn_close)
-        btn_row.setContentsMargins(20, 0, 20, 0)
-        root.addStretch(1)
-        self.scroll.setWidget(content)
-        outer.addWidget(self.scroll, stretch=1)
-        outer.addLayout(btn_row)
-        self._fit_to_screen(content)
-
-    def _fit_to_screen(self, content: QWidget) -> None:
-        hint = content.sizeHint()
-        screen = self.screen() or QGuiApplication.primaryScreen()
-        avail = screen.availableGeometry().height() if screen is not None else 900
-        height = min(hint.height() + 70, int(avail * 0.88))
-        self.resize(max(self.minimumWidth(), hint.width() + 24), height)
+        return group
 
     @property
     def auto_check_updates(self) -> bool:
-        return self.chk_auto_update.isChecked()
+        return self.switch_auto_update.isOn()
 
     @property
     def folder_name_template(self) -> str:
@@ -340,22 +349,21 @@ class SettingsDialog(QDialog):
 
     def _refresh_rclone_label(self) -> str:
         exe = detect_rclone(self.rclone_path)
-        self.lbl_rclone.setText(S.settings_rclone_found.format(path=exe) if exe else S.settings_rclone_missing)
+        self.card_rclone.setDescription(
+            S.settings_rclone_found.format(path=exe) if exe else S.settings_rclone_missing
+        )
         self.btn_rclone_test.setEnabled(bool(exe))
         return exe
 
     def _set_rclone_check(self, text: str, *, warn: bool = False) -> None:
-        self.lbl_rclone_check.setText(text)
-        self.lbl_rclone_check.setObjectName("DrawerWarn" if warn else "SecondaryLabel")
-        self.lbl_rclone_check.style().unpolish(self.lbl_rclone_check)
-        self.lbl_rclone_check.style().polish(self.lbl_rclone_check)
+        self.notice_rclone.set_message(text, Tone.CAUTION if warn else Tone.ACCENT)
 
     def _validate_remote(self) -> bool:
         remote = self.rclone_remote
         if remote and not is_valid_remote(remote):
             self._set_rclone_check(S.settings_rclone_remote_invalid, warn=True)
             return False
-        self._set_rclone_check(S.settings_rclone_hint)
+        self._set_rclone_check("")
         return True
 
     def check_rclone_remotes(self) -> None:
@@ -374,7 +382,7 @@ class SettingsDialog(QDialog):
         # --ask-password=false：設定檔有加密時直接失敗，不會卡著等輸入
         proc.start(program, [*prefix, "listremotes", "--ask-password=false"])
         proc.closeWriteChannel()
-        QTimer.singleShot(15000, lambda: proc.kill() if self._rclone_probe is proc else None)
+        QTimer.singleShot(15000, proc, lambda: proc.kill() if self._rclone_probe is proc else None)
 
     def _on_rclone_probe_error(self, proc: QProcess, error: QProcess.ProcessError) -> None:
         if error == QProcess.ProcessError.FailedToStart and self._rclone_probe is proc:
@@ -424,9 +432,10 @@ class SettingsDialog(QDialog):
     def _refresh_extractor_label(self) -> None:
         found = detect_extractors(custom_path=self.extractor_path)
         if found:
-            self.lbl_extractor.setText(S.settings_extractor_found.format(name=found[0].display_name, path=found[0].exe))
+            text = S.settings_extractor_found.format(name=found[0].display_name, path=found[0].exe)
         else:
-            self.lbl_extractor.setText(S.settings_extractor_missing)
+            text = S.settings_extractor_missing
+        self.card_extractor.setDescription(text)
 
     def _open_data_folder(self) -> None:
         self._data_dir.mkdir(parents=True, exist_ok=True)
@@ -443,6 +452,31 @@ class SettingsDialog(QDialog):
         except ValueError:
             mode = ThemeMode.SYSTEM
         self._theme_manager.set_theme_mode(mode)
+
+    def _on_family_changed(self) -> None:
+        self._theme_manager.set_color_family(ColorFamily(self.family_combo.currentData()))
+
+    def _refresh_appearance_rows(self, colors: ThemeColors) -> None:
+        """高對比使用固定配色與實色底，玻璃材質還要看 Windows 版本。"""
+        self.family_combo.setEnabled(not colors.is_high_contrast)
+        self.card_family.setDescription(S.settings_family_high_contrast_note if colors.is_high_contrast else "")
+
+        supported = glass_supported()
+        self.material_combo.setEnabled(supported and not colors.is_high_contrast)
+        if not supported:
+            material_note = S.settings_material_unsupported
+        elif colors.is_high_contrast:
+            material_note = S.settings_material_high_contrast_note
+        else:
+            material_note = S.settings_material_desc
+        self.card_material.setDescription(material_note)
+
+        self.transparency_slider.setEnabled(colors.is_glass)
+        self.card_transparency.setDescription(
+            S.settings_transparency_desc.format(percent=self._theme_manager.transparency)
+            if colors.is_glass
+            else S.settings_transparency_off
+        )
 
     def _on_check_now_clicked(self) -> None:
         if self._on_check_update_callback is not None:
@@ -477,7 +511,7 @@ class _UpdateDownloadThread(QThread):
             self.download_finished.emit("", str(exc))
 
 
-class UpdateDialog(QDialog):
+class UpdateDialog(WorkDialog):
     """顯示最新版本資訊、更新日誌、資料安全保護說明與一鍵下載安裝流程。"""
 
     def __init__(
@@ -488,7 +522,7 @@ class UpdateDialog(QDialog):
         download_fn: Callable[..., Path] = download_update_installer,
         parent=None,
     ) -> None:
-        super().__init__(parent)
+        super().__init__(S.update_dialog_title.format(latest=update_info.latest_version), parent)
         self.update_info = update_info
         self._pre_update_backup_fn = pre_update_backup_fn
         self._download_fn = download_fn
@@ -496,86 +530,39 @@ class UpdateDialog(QDialog):
         self.downloaded_installer_path: Path | None = None
         self.created_backup_path: Path | None = None
 
-        self.setWindowTitle(S.update_dialog_title.format(latest=update_info.latest_version))
-        self.setMinimumWidth(560)
-        self.setMinimumHeight(420)
+        self.setMinimumSize(560, 420)
+        self.fit_to_screen(QSize(620, 560))
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(22, 18, 22, 18)
-        root.setSpacing(12)
-
-        header = QLabel(S.update_dialog_header, self)
-        h_font = QFont(header.font())
-        h_font.setPointSize(13)
-        h_font.setBold(True)
-        header.setFont(h_font)
-        root.addWidget(header)
-
-        versions_lbl = QLabel(
-            S.update_dialog_versions.format(
-                current=update_info.current_version,
-                latest=update_info.latest_version,
-            ),
-            self,
+        self.body.addWidget(label(S.update_dialog_header, self, Role.BodyLargeStrong, wrap=True))
+        versions = S.update_dialog_versions.format(
+            current=update_info.current_version, latest=update_info.latest_version
         )
-        versions_lbl.setObjectName("SecondaryLabel")
-        root.addWidget(versions_lbl)
+        self.body.addWidget(label(versions, self, secondary=True))
+        self.body.addWidget(Notice(self, Tone.ACCENT, S.update_dialog_safety_note))
 
-        # 資料安全保護提示框
-        safety_box = QFrame(self)
-        safety_box.setObjectName("SafetyNoteBox")
-        safety_layout = QVBoxLayout(safety_box)
-        safety_layout.setContentsMargins(12, 10, 12, 10)
-        safety_lbl = QLabel(S.update_dialog_safety_note, safety_box)
-        safety_lbl.setObjectName("UpdateBannerText")
-        safety_lbl.setWordWrap(True)
-        safety_layout.addWidget(safety_lbl)
-        root.addWidget(safety_box)
-
-        notes_lbl = QLabel(S.update_dialog_notes_label, self)
-        root.addWidget(notes_lbl)
-
-        self.notes_view = QPlainTextEdit(self)
-        self.notes_view.setReadOnly(True)
-        self.notes_view.setPlainText(
-            update_info.release_notes.strip() or S.update_dialog_notes_empty
-        )
-        root.addWidget(self.notes_view, stretch=1)
+        self.body.addWidget(label(S.update_dialog_notes_label, self, Role.BodyStrong))
+        self.notes_view = text_box(self, read_only=True)
+        self.notes_view.setPlainText(update_info.release_notes.strip() or S.update_dialog_notes_empty)
+        self.notes_view.setAccessibleName(S.update_dialog_notes_label.rstrip("：: "))
+        self.body.addWidget(self.notes_view, 1)
 
         # 下載進度區（點擊一鍵更新後顯示）
-        self.progress_label = QLabel("", self)
-        self.progress_label.setObjectName("SecondaryLabel")
-        self.progress_label.setVisible(False)
-        root.addWidget(self.progress_label)
+        self.progress_label = label("", self, Role.Caption, secondary=True, wrap=True)
+        self.progress_label.hide()
+        self.body.addWidget(self.progress_label)
+        self.progress_bar = ProgressLine(self)
+        self.progress_bar.hide()
+        self.body.addWidget(self.progress_bar)
 
-        self.progress_bar = QProgressBar(self)
-        self.progress_bar.setRange(0, 100)
-        self.progress_bar.setValue(0)
-        self.progress_bar.setVisible(False)
-        root.addWidget(self.progress_bar)
-
-        # 下方按鈕列
-        btn_row = QHBoxLayout()
-        btn_row.setSpacing(10)
-
-        self.btn_open_release = QPushButton(S.update_btn_open_release, self)
-        self.btn_open_release.clicked.connect(self._open_release_page)
-        btn_row.addWidget(self.btn_open_release)
-
-        btn_row.addStretch(1)
-
-        self.btn_later = QPushButton(S.update_btn_later, self)
-        self.btn_later.clicked.connect(self.reject)
-        btn_row.addWidget(self.btn_later)
-
-        self.btn_install_now = QPushButton(S.update_btn_install_now, self)
-        self.btn_install_now.setObjectName("PrimaryButton")
-        self.btn_install_now.setDefault(True)
+        self.btn_open_release = button(S.update_btn_open_release, self, icon="open", on_click=self._open_release_page)
+        self.add_side_action(self.btn_open_release)
+        self.btn_later = button(S.update_btn_later, self, on_click=self.reject)
+        self.btn_install_now = button(
+            S.update_btn_install_now, self, style=ButtonStyle.Accent, on_click=self.start_download_and_install
+        )
         self.btn_install_now.setEnabled(bool(update_info.installer_url.strip()))
-        self.btn_install_now.clicked.connect(self.start_download_and_install)
-        btn_row.addWidget(self.btn_install_now)
-
-        root.addLayout(btn_row)
+        self.add_action(self.btn_later)
+        self.add_action(self.btn_install_now, default=True)
 
     def _open_release_page(self) -> None:
         url = self.update_info.release_url.strip() or GITHUB_RELEASES_PAGE_URL
@@ -589,7 +576,7 @@ class UpdateDialog(QDialog):
         self.btn_later.setEnabled(False)
         self.progress_label.setVisible(True)
         self.progress_bar.setVisible(True)
-        self.progress_bar.setRange(0, 0)
+        self.progress_bar.setIsIndeterminate(True)
         self.progress_label.setText(S.update_progress_backup)
 
         # 1. 先在主執行緒對開啟中的資料庫與圖片目錄建立完整保險備份
@@ -618,7 +605,7 @@ class UpdateDialog(QDialog):
         if total_bytes > 0:
             total_mb = total_bytes / (1024 * 1024)
             pct = min(100, max(0, int(downloaded_bytes * 100 / total_bytes)))
-            self.progress_bar.setRange(0, 100)
+            self.progress_bar.setIsIndeterminate(False)
             self.progress_bar.setValue(pct)
             self.progress_label.setText(
                 S.update_progress_downloading.format(
@@ -628,14 +615,14 @@ class UpdateDialog(QDialog):
                 )
             )
         else:
-            self.progress_bar.setRange(0, 0)
+            self.progress_bar.setIsIndeterminate(True)
             self.progress_label.setText(
                 S.update_progress_downloading_unknown.format(downloaded_mb=dl_mb)
             )
 
     def _on_download_finished(self, installer_path_str: str, error_msg: str) -> None:
         if installer_path_str and not error_msg:
-            self.progress_bar.setRange(0, 100)
+            self.progress_bar.setIsIndeterminate(False)
             self.progress_bar.setValue(100)
             self.progress_label.setText(S.update_progress_launching)
             self.downloaded_installer_path = Path(installer_path_str)
@@ -647,14 +634,8 @@ class UpdateDialog(QDialog):
         self.progress_bar.setVisible(False)
         self.progress_label.setVisible(False)
 
-        reply = QMessageBox.warning(
-            self,
-            S.update_download_failed_title,
-            S.update_download_failed_msg.format(error=error_msg or "Unknown error"),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes,
-        )
-        if reply == QMessageBox.StandardButton.Yes:
+        text = S.update_download_failed_msg.format(error=error_msg or "Unknown error")
+        if confirm(self, S.update_download_failed_title, text, S.update_btn_open_release, safe=True):
             self._open_release_page()
 
     def closeEvent(self, event: QCloseEvent) -> None:

@@ -4,24 +4,81 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import QDate, Qt
-from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QDateEdit,
-    QHBoxLayout,
-    QHeaderView,
-    QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
-    QVBoxLayout,
-    QWidget,
-)
+import fluentqt as fluent
+from PySide6.QtCore import QDate, QLocale, Qt
+from PySide6.QtGui import QStandardItem
+from PySide6.QtWidgets import QAbstractItemView, QFormLayout, QHBoxLayout, QLayout, QVBoxLayout, QWidget
 
-from courseshelf.i18n import S
+from courseshelf.i18n import LANG_EN, S, current_language
 from courseshelf.models import CourseResource, normalize_iso_date
+from courseshelf.ui.fluent import ButtonStyle, Grid, Role, button, label
 from courseshelf.url_parser import parse_cloud_share_text
 
-_UNSET_DATE = QDate(2000, 1, 1)
+
+def _calendar_locale() -> QLocale:
+    """月份與星期跟著介面語言，不跟著 Windows 的地區設定。"""
+    if current_language() == LANG_EN:
+        return QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
+    return QLocale(QLocale.Language.Chinese, QLocale.Script.TraditionalHanScript, QLocale.Country.Taiwan)
+
+
+def hbox(*items: QWidget | tuple[QWidget, int], spacing: int = 8) -> QHBoxLayout:
+    """並排的欄位；要跟著變寬的寫成（元件, 比例），都沒寫就靠左。"""
+    lay = QHBoxLayout()
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(spacing)
+    for item in items:
+        widget, stretch = item if isinstance(item, tuple) else (item, 0)
+        lay.addWidget(widget, stretch)
+    if not any(isinstance(item, tuple) for item in items):
+        lay.addStretch(1)
+    return lay
+
+
+def vbox(*widgets: QWidget, spacing: int = 6) -> QVBoxLayout:
+    lay = QVBoxLayout()
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(spacing)
+    for widget in widgets:
+        lay.addWidget(widget)
+    return lay
+
+
+class FormCard(fluent.Card):
+    """一組相關欄位：上方是標題，下面每列左邊名稱、右邊欄位。"""
+
+    def __init__(self, parent: QWidget, title: str = "") -> None:
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 16)
+        lay.setSpacing(12)
+        if title:
+            lay.addWidget(label(title, self, Role.BodyStrong))
+        self.form = QFormLayout()
+        self.form.setContentsMargins(0, 0, 0, 0)
+        self.form.setHorizontalSpacing(16)
+        self.form.setVerticalSpacing(10)
+        self.form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        lay.addLayout(self.form)
+        self._labels: list[QWidget] = []
+
+    def row(self, text: str, field: QWidget | QLayout) -> None:
+        name = label(text, self)
+        if isinstance(field, QWidget):
+            name.setBuddy(field)
+            if not field.accessibleName():
+                field.setAccessibleName(text.rstrip("：: "))
+        self._labels.append(name)
+        self.form.addRow(name, field)
+
+    @staticmethod
+    def align(*cards: "FormCard") -> None:
+        """讓多張卡片的欄位從同一條垂直線開始。"""
+        names = [name for card in cards for name in card._labels]
+        width = max(name.sizeHint().width() for name in names)
+        for name in names:
+            name.setMinimumWidth(width)
 
 
 class OptionalDateField(QWidget):
@@ -32,17 +89,18 @@ class OptionalDateField(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        self.date_edit = QDateEdit(self)
-        self.date_edit.setCalendarPopup(True)
+        self.date_edit = fluent.CalendarDatePicker(self)
+        self.date_edit.setLocale(_calendar_locale())
         self.date_edit.setDisplayFormat("yyyy-MM-dd")
-        self.date_edit.setMinimumDate(_UNSET_DATE)
-        self.date_edit.setMaximumDate(QDate(2100, 12, 31))
-        self.date_edit.setSpecialValueText(S.form_date_unset)
-        self.date_edit.setMinimumWidth(130)
+        self.date_edit.setDateRange(QDate(2000, 1, 1), QDate(2100, 12, 31))
+        self.date_edit.setPlaceholderText(S.form_date_unset)
+        self.date_edit.setMinimumWidth(150)
+        self.date_edit.setAutoDefault(False)
         self.date_edit.dateChanged.connect(self._sync_clear_button)
         lay.addWidget(self.date_edit)
-        self.btn_clear = QPushButton(S.form_btn_clear_date, self)
-        self.btn_clear.clicked.connect(lambda: self.set_iso(""))
+        self.btn_clear = button(
+            S.form_btn_clear_date, self, style=ButtonStyle.Subtle, on_click=lambda: self.set_iso("")
+        )
         lay.addWidget(self.btn_clear)
         lay.addStretch(1)
         self.set_iso("")
@@ -53,15 +111,12 @@ class OptionalDateField(QWidget):
             d = date.fromisoformat(iso)
             self.date_edit.setDate(QDate(d.year, d.month, d.day))
         else:
-            self.date_edit.setDate(_UNSET_DATE)
-            today = date.today()
-            # 打開日曆時直接跳到本月，而不是 2000 年
-            self.date_edit.calendarWidget().setCurrentPage(today.year, today.month)
+            self.date_edit.clearDate()
         self._sync_clear_button()
 
     def iso(self) -> str:
         qd = self.date_edit.date()
-        if qd == _UNSET_DATE or not qd.isValid():
+        if not qd.isValid():
             return ""
         return f"{qd.year():04d}-{qd.month():02d}-{qd.day():02d}"
 
@@ -79,33 +134,33 @@ class ResourceTable(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(5)
-        self.table = QTableWidget(0, 4, self)
-        self.table.setHorizontalHeaderLabels([S.res_col_label, S.res_col_url, S.res_col_passcode, S.res_col_archive])
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(self.COL_LABEL, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(self.COL_URL, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(self.COL_PASSCODE, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(self.COL_ARCHIVE, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.setColumnWidth(self.COL_LABEL, 110)
-        self.table.verticalHeader().setVisible(False)
+        self.table = Grid(
+            self,
+            [S.res_col_label, S.res_col_url, S.res_col_passcode, S.res_col_archive],
+            stretch=(self.COL_URL,),
+            empty=S.res_empty,
+        )
+        for col, width in ((self.COL_LABEL, 110), (self.COL_PASSCODE, 90), (self.COL_ARCHIVE, 140)):
+            self.table.setColumnWidth(col, width)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        QAbstractItemView.setSelectionMode(self.table, QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(
             QAbstractItemView.EditTrigger.DoubleClicked
             | QAbstractItemView.EditTrigger.EditKeyPressed
             | QAbstractItemView.EditTrigger.AnyKeyPressed
             | QAbstractItemView.EditTrigger.SelectedClicked
         )
-        self.table.itemChanged.connect(self._on_item_changed)
+        self.table.cells.itemChanged.connect(self._on_item_changed)
         self._splitting = False
         lay.addWidget(self.table)
 
         btns = QHBoxLayout()
         btns.setSpacing(6)
-        self.btn_add = QPushButton(S.form_btn_add_resource, self)
-        self.btn_add.clicked.connect(lambda: self.add_row(focus=True))
+        self.btn_add = button(S.form_btn_add_resource, self, on_click=lambda: self.add_row(focus=True))
         btns.addWidget(self.btn_add)
-        self.btn_remove = QPushButton(S.form_btn_remove_resource, self)
-        self.btn_remove.clicked.connect(self.remove_selected)
+        self.btn_remove = button(
+            S.form_btn_remove_resource, self, style=ButtonStyle.Subtle, on_click=self.remove_selected
+        )
         btns.addWidget(self.btn_remove)
         btns.addStretch(1)
         lay.addLayout(btns)
@@ -116,28 +171,23 @@ class ResourceTable(QWidget):
         row = self.table.rowCount()
         self._splitting = True
         try:
-            self.table.insertRow(row)
-            for col, value in (
-                (self.COL_LABEL, res.label),
-                (self.COL_URL, res.url),
-                (self.COL_PASSCODE, res.passcode),
-                (self.COL_ARCHIVE, res.archive_password),
-            ):
-                self.table.setItem(row, col, QTableWidgetItem(value))
+            values = (res.label, res.url, res.passcode, res.archive_password)  # 順序與 COL_* 相同
+            self.table.cells.appendRow([QStandardItem(value) for value in values])
         finally:
             self._splitting = False
         self._update_height()
         if focus:
-            self.table.setCurrentCell(row, self.COL_LABEL)
-            self.table.editItem(self.table.item(row, self.COL_LABEL))
+            index = self.table.cells.index(row, self.COL_LABEL)
+            self.table.setCurrentIndex(index)
+            self.table.edit(index)
         return row
 
     def remove_selected(self) -> None:
-        rows = sorted({idx.row() for idx in self.table.selectedIndexes()}, reverse=True)
-        if not rows and self.table.currentRow() >= 0:
-            rows = [self.table.currentRow()]
+        rows = sorted({idx.row() for idx in self.table.selectionModel().selectedIndexes()}, reverse=True)
+        if not rows and self.table.currentIndex().isValid():
+            rows = [self.table.currentIndex().row()]
         for row in rows:
-            self.table.removeRow(row)
+            self.table.cells.removeRow(row)
         self._update_height()
 
     def set_resources(self, resources: list[CourseResource]) -> None:
@@ -163,7 +213,7 @@ class ResourceTable(QWidget):
                 out.append(res)
         return out
 
-    def _on_item_changed(self, item: QTableWidgetItem) -> None:
+    def _on_item_changed(self, item: QStandardItem) -> None:
         if self._splitting or item.column() != self.COL_URL:
             return
         raw = item.text().strip()
@@ -176,13 +226,14 @@ class ResourceTable(QWidget):
             item.setText(parsed.cloud_url)
             for col, value in ((self.COL_PASSCODE, parsed.passcode), (self.COL_ARCHIVE, parsed.archive_password)):
                 cell = self.table.item(row, col)
-                if value and (cell is None or not cell.text().strip()):
-                    self.table.setItem(row, col, QTableWidgetItem(value))
+                if value and not cell.text().strip():
+                    cell.setText(value)
         finally:
             self._splitting = False
 
     def _update_height(self) -> None:
         rows = max(1, min(self.table.rowCount(), 4))
         row_h = self.table.verticalHeader().defaultSectionSize()
-        header_h = self.table.horizontalHeader().sizeHint().height()
+        header = self.table.horizontalHeader()
+        header_h = max(header.sizeHint().height(), header.minimumHeight(), header.height())
         self.table.setFixedHeight(header_h + rows * row_h + 6)

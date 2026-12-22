@@ -201,10 +201,11 @@ def test_batch_check_dialog_runs_in_background_and_copies(qapp: QApplication, tm
             CheckCategory.OWNED, CheckCategory.SIMILAR, CheckCategory.WISHLIST,
             CheckCategory.NOT_OWNED, CheckCategory.NOT_OWNED,
         ]
-        assert dlg.tree.topLevelItemCount() == 4
-        assert dlg.tree.topLevelItem(0).text(0) == S.batch_check_cat_count.format(name=S.batch_check_cat_owned, count=1)
-        assert dlg.tree.topLevelItem(0).child(0).text(2) == S.batch_check_reason_url
-        assert dlg.tree.topLevelItem(1).child(0).text(2) == S.batch_check_reason_name.format(percent=86)
+        owned_group, similar_group = dlg.found.item(0), dlg.found.item(1)
+        assert dlg.found.rowCount() == 4
+        assert owned_group.text() == S.batch_check_cat_count.format(name=S.batch_check_cat_owned, count=1)
+        assert owned_group.child(0, 2).text() == S.batch_check_reason_url
+        assert similar_group.child(0, 2).text() == S.batch_check_reason_name.format(percent=86)
         assert dlg.btn_run.text() == S.batch_check_run and dlg.btn_copy.isEnabled()
 
         assert dlg.copy_not_owned() == "背景绘制大全\n新課 A\n新課 B"
@@ -216,7 +217,7 @@ def test_batch_check_dialog_runs_in_background_and_copies(qapp: QApplication, tm
         win.search_edit.setText("找不到的字")
         win.flush_search()
         assert win.course_model.find_row_by_id(owned.id) < 0
-        dlg._on_item_double_clicked(dlg.tree.topLevelItem(0).child(0), 0)
+        dlg.tree.doubleClicked.emit(owned_group.child(0, 1).index())
         assert win.get_selected_course().id == owned.id and win.search_edit.text() == ""
 
         dlg.set_text("提取码: abcd")

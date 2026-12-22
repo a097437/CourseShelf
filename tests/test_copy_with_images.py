@@ -260,7 +260,7 @@ def test_search_treats_percent_and_underscore_literally(db) -> None:
 def test_replace_import_makes_safety_backup_first(
     qapp: QApplication, tmp_path: Path, monkeypatch
 ) -> None:
-    from PySide6.QtWidgets import QFileDialog, QMessageBox
+    from PySide6.QtWidgets import QFileDialog
 
     from courseshelf.backup import export_backup_zip
     from courseshelf.ui import main_window as mw
@@ -288,10 +288,8 @@ def test_replace_import_makes_safety_backup_first(
                 return self.DialogCode.Accepted
 
         monkeypatch.setattr(mw, "BackupImportModeDialog", _ReplaceMode)
-        monkeypatch.setattr(
-            QMessageBox, "warning", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
-        )
-        monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+        monkeypatch.setattr(mw, "confirm", lambda *a, **k: True)
+        monkeypatch.setattr(mw, "inform", lambda *a, **k: None)
 
         assert not list(win.paths.backups_dir.glob("auto-before-replace-import-*.zip"))
         win.action_import_backup()
