@@ -18,6 +18,9 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} ({#MyAppEnglishName}) {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+; 安裝檔本身的檔案資訊不能跟著語言變，固定用繁體中文
+VersionInfoDescription=課程收藏簿 Setup
+VersionInfoProductName=課程收藏簿
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
