@@ -9,7 +9,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import fluentqt as fluent
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QAbstractListModel, QEvent, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal,
+)
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -17,12 +19,13 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QSizePolicy,
     QStyleOptionViewItem,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
 
 from courseshelf.i18n import S
-from courseshelf.models import Course, DownloadStatus, format_size_bytes, status_after_hdd_archive
+from courseshelf.models import BOARD_SCALE_DEFAULT, Course, DownloadStatus, format_size_bytes, status_after_hdd_archive
 from courseshelf.ui.course_delegate import (
     ACTION_NEXT_STEP,
     CourseItemDelegate,
@@ -34,7 +37,7 @@ from courseshelf.ui.course_delegate import (
 from courseshelf.ui.course_drag import MIME_COURSES, dragged_ids
 from courseshelf.ui.course_list import CourseListView
 from courseshelf.ui.course_model import COURSE_ROLE, EXPIRY_ROLE, CourseListModel
-from courseshelf.ui.fluent import ButtonStyle, ClearScroll, Role, button, label, paint_chip, tint_icons
+from courseshelf.ui.fluent import ClearScroll, Role, button, label, paint_chip, tint_icons
 from courseshelf.ui.icons import draw_icon
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors, Tone
 
@@ -121,24 +124,55 @@ class LaneModel(QAbstractListModel):
 
 
 class BoardDelegate(CourseItemDelegate):
-    """看板的小卡片：小封面、課名、講師與大小；有需要注意的事才多一行膠囊。"""
+    """看板的卡片：上面大封面，下面課名、講師與大小；有需要注意的事才多一行膠囊。
+
+    大小調到 `COMPACT_BELOW` 以下時改用小封面，一次看到更多課程。
+    """
 
     CARD_MARGIN = 4
     CARD_PAD = 9
+    COMPACT_BELOW = 75
     COVER = 46
-    CHECKBOX_SIZE = 18
-    ACTIONS_ON_COVER = False
-
     COVER_SMALL = 34
-    STACK_BELOW = 190  # 卡片比這個窄時，課名改成佔滿整行，封面移到下面
+    STACK_BELOW = 190  # 小封面的卡片比這個窄時，課名改成佔滿整行，封面移到下面
+
+    _scale = BOARD_SCALE_DEFAULT
+
+    def set_scale(self, percent: int) -> None:
+        self._scale = percent
+
+    @property
+    def is_large(self) -> bool:
+        return self._scale >= self.COMPACT_BELOW
+
+    @property
+    def ACTIONS_ON_COVER(self) -> bool:  # noqa: N802
+        return self.is_large
+
+    @property
+    def CHECKBOX_SIZE(self) -> int:  # noqa: N802
+        return CourseItemDelegate.CHECKBOX_SIZE if self.is_large else 18
 
     def _is_stacked(self, outer: QRect) -> bool:
         return outer.width() < self.STACK_BELOW
 
-    def _text_height(self, stacked: bool) -> int:
+    def _cover_height(self, width: float) -> int:
+        """大封面的高度：100% 以上是完整的 16:9，往下調就變矮。"""
+        return round(width * 9 / 16 * min(1.0, self._scale / 100))
+
+    def _title_rows(self, title: str, width: int) -> int:
+        """大封面的卡片，課名佔幾行；一行就放得下時不留空白。"""
+        return 1 if self._title_fm.horizontalAdvance(title) <= width else 2
+
+    def _content_height(self, outer_width: int, course: Course | None) -> int:
         """膠囊以上的高度。"""
         title, line = 2 * self._title_fm.height(), self._caption_fm.height()
-        if stacked:
+        if self.is_large:
+            inner = outer_width - 2 * (self.CARD_MARGIN + self.CARD_PAD)
+            if course is not None:
+                title = self._title_rows(course.title, inner) * self._title_fm.height()
+            return self._cover_height(inner) + 8 + title + 3 + line
+        if outer_width < self.STACK_BELOW:
             return title + 5 + max(self.COVER_SMALL, 2 * line)
         return max(self.COVER, title + 2 + line)
 
@@ -146,8 +180,8 @@ class BoardDelegate(CourseItemDelegate):
         """沒有需要注意的事就不留膠囊那一行，同樣的高度能看到更多課程。"""
         view = option.widget
         width = view.viewport().width() if view is not None else 200
-        height = self._text_height(width < self.STACK_BELOW) + 2 * (self.CARD_MARGIN + self.CARD_PAD)
         course = index.data(COURSE_ROLE)
+        height = self._content_height(width, course) + 2 * (self.CARD_MARGIN + self.CARD_PAD)
         if course is not None and self.pill_for(course, index.data(EXPIRY_ROLE), self.upload_percent(course)):
             height += 7 + self._pill_height()
         return QSize(width, height)
@@ -155,12 +189,17 @@ class BoardDelegate(CourseItemDelegate):
     def thumb_rect(self, outer: QRect) -> QRectF:
         card = self._card_rect(outer)
         x, y = card.left() + self.CARD_PAD, card.top() + self.CARD_PAD
+        if self.is_large:
+            width = card.width() - 2 * self.CARD_PAD
+            return QRectF(x, y, width, self._cover_height(width))
         if self._is_stacked(outer):
             return QRectF(x, y + 2 * self._title_fm.height() + 5, self.COVER_SMALL, self.COVER_SMALL)
         return QRectF(x, y, self.COVER, self.COVER)
 
     def checkbox_rect(self, outer_rect: QRect) -> QRect:
-        """封面很小，勾選框貼著左上角，才看得到後面的圖。"""
+        if self.is_large:
+            return super().checkbox_rect(outer_rect)
+        # 封面很小，勾選框貼著左上角，才看得到後面的圖
         thumb = self.thumb_rect(outer_rect)
         return QRect(int(thumb.left()) + 2, int(thumb.top()) + 2, self.CHECKBOX_SIZE, self.CHECKBOX_SIZE)
 
@@ -187,6 +226,8 @@ class BoardDelegate(CourseItemDelegate):
         return super().action_tip(action, course)
 
     def _actions_origin(self, outer: QRect) -> tuple[int, int]:
+        if self.is_large:
+            return super()._actions_origin(outer)
         card = self._card_rect(outer)
         return int(card.right()) - 6, int(card.bottom()) - 6 - self.ACTION_SIZE
 
@@ -209,19 +250,26 @@ class BoardDelegate(CourseItemDelegate):
         card = self._card_rect(outer_rect)
         self._paint_card_frame(painter, card, state)
         thumb = self.thumb_rect(outer_rect)
-        stacked = self._is_stacked(outer_rect)
-        self._paint_rounded_cover(painter, thumb, course, radius=5, font_pt=8 if stacked else 10)
+        large = self.is_large
+        stacked = not large and self._is_stacked(outer_rect)
+        self._paint_rounded_cover(
+            painter, thumb, course, radius=6 if large else 5, font_pt=18 if large else 8 if stacked else 10
+        )
 
         align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         elide = Qt.TextElideMode.ElideRight
         tfm, cfm = self._title_fm, self._caption_fm
         edge, beside = int(card.left()) + self.CARD_PAD, int(thumb.right()) + 9
         right = int(card.right()) - self.CARD_PAD
-        left = edge if stacked else beside
-        y = int(card.top()) + self.CARD_PAD - (0 if stacked else 2)
+        left = edge if large or stacked else beside
+        if large:
+            y = int(thumb.bottom()) + 8
+        else:
+            y = int(card.top()) + self.CARD_PAD - (0 if stacked else 2)
         painter.setFont(self._title_font)
         painter.setPen(QColor(c.text_primary))
-        for n, line in enumerate(wrap_two_lines(course.title, tfm, right - left)):
+        rows = self._title_rows(course.title, right - left) if large else 2
+        for n, line in enumerate(wrap_two_lines(course.title, tfm, right - left)[:rows]):
             painter.drawText(QRect(left, y + n * tfm.height(), right - left, tfm.height()), align, line)
 
         painter.setFont(self._caption_font)
@@ -230,12 +278,12 @@ class BoardDelegate(CourseItemDelegate):
         size = format_size_bytes(course.folder_size_bytes) if course.folder_size_bytes else ""
         if stacked:
             lines = [name, size] if size else [name]
-            y = int(thumb.center().y() - len(lines) * cfm.height() / 2)
+            left, y = beside, int(thumb.center().y() - len(lines) * cfm.height() / 2)
         else:
             lines = [f"{name} · {size}" if size else name]
-            y += 2 * tfm.height() + 2
+            y += rows * tfm.height() + (3 if large else 2)
         for n, line in enumerate(lines):
-            area = QRect(beside, y + n * cfm.height(), right - beside, cfm.height())
+            area = QRect(left, y + n * cfm.height(), right - left, cfm.height())
             painter.drawText(area, align, cfm.elidedText(line, elide, area.width()))
 
         if pill := self.pill_for(course, expiry, self.upload_percent(course)):
@@ -266,36 +314,118 @@ class _LaneList(CourseListView):
         super().keyPressEvent(event)
 
 
+class _StageBar(QWidget):
+    """看板上方的進度條：每一段的長度是那個階段的課程數，下面直接寫數量與名稱。"""
+
+    BAR = 8
+    GAP = 3
+    LEFT, RIGHT = CourseItemDelegate.CARD_MARGIN, 12  # 和下面的欄位對齊
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.colors: ThemeColors = LIGHT_COLORS
+        self._stages: list[tuple[str, int]] = []
+        self._strong = fluent.font_for_role(fluent.FontRole.BodyStrong)
+        self._small = fluent.font_for_role(fluent.FontRole.Caption)
+        self._line = QFontMetrics(self._strong).height()
+        self.setFixedHeight(4 + self.BAR + 5 + self._line + 6)
+
+    def set_stages(self, stages: list[tuple[str, int]]) -> None:
+        self._stages = stages
+        self.setAccessibleName(S.fmt_status_separator.join(self.tip(n) for n in range(len(stages))))
+        self.update()
+
+    def tip(self, n: int) -> str:
+        name, count = self._stages[n]
+        total = sum(c for _name, c in self._stages)
+        return S.board_lane_tip.format(name=name, count=count, percent=round(100 * count / total) if total else 0)
+
+    def segments(self) -> list[QRectF]:
+        """每一段的位置：照數量分配長度，但至少放得下自己的文字。"""
+        if not self._stages:
+            return []
+        strong, small = QFontMetrics(self._strong), QFontMetrics(self._small)
+        room = self.width() - self.LEFT - self.RIGHT - self.GAP * (len(self._stages) - 1)
+        least = [strong.horizontalAdvance(str(c)) + 5 + small.horizontalAdvance(name) + 6 for name, c in self._stages]
+        if sum(least) >= room:
+            widths = [w * room / sum(least) for w in least]
+        else:
+            widths = [0.0] * len(least)
+            free = set(range(len(least)))
+            while True:  # 比例太小的先給最小長度，剩下的再依數量分
+                left = room - sum(least[n] for n in range(len(least)) if n not in free)
+                total = sum(self._stages[n][1] for n in free)
+                share = {n: left * self._stages[n][1] / total if total else left / len(free) for n in free}
+                short = {n for n in free if share[n] < least[n]}
+                if not short:
+                    break
+                free -= short
+            widths = [share[n] if n in free else least[n] for n in range(len(least))]
+        x, result = float(self.LEFT), []
+        for width in widths:
+            result.append(QRectF(x, 4, width, self.BAR))
+            x += width + self.GAP
+        return result
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.ToolTip:
+            x = event.pos().x()
+            hit = next((n for n, box in enumerate(self.segments()) if box.left() <= x <= box.right()), None)
+            QToolTip.showText(event.globalPos(), "" if hit is None else self.tip(hit), self)
+            return True
+        return super().event(event)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        c = self.colors
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        strong, small = QFontMetrics(self._strong), QFontMetrics(self._small)
+        for (name, count), box, color in zip(self._stages, self.segments(), c.stages):
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(color if count else c.step_rail))
+            painter.drawRoundedRect(box, self.BAR / 2, self.BAR / 2)
+            top, number = box.bottom() + 5, str(count)
+            painter.setFont(self._strong)
+            painter.setPen(QColor(c.text_primary))
+            painter.drawText(QPointF(box.left() + 1, top + strong.ascent()), number)
+            x = box.left() + 1 + strong.horizontalAdvance(number) + 5
+            painter.setFont(self._small)
+            painter.setPen(QColor(c.text_secondary))
+            text = small.elidedText(name, Qt.TextElideMode.ElideRight, int(box.right() - x))
+            painter.drawText(QPointF(x, top + strong.ascent()), text)
+        painter.end()
+
+
 class _LaneHeader(QWidget):
-    """欄名、數量、這一欄佔的比例，以及下一步要做什麼。"""
+    """欄名、數量，以及下一步要做什麼；顏色和上方進度條的那一段相同。"""
 
     PAD = 12
 
-    def __init__(self, icon: str, parent: QWidget) -> None:
+    def __init__(self, icon: str, stage: int, parent: QWidget) -> None:
         super().__init__(parent)
-        self._icon, self._name, self._hint = icon, "", ""
-        self._count, self._share = 0, 0.0
+        self._icon, self._stage, self._name, self._hint = icon, stage, "", ""
+        self._count = 0
         self.colors: ThemeColors = LIGHT_COLORS
         role = fluent.FontRole
         self._strong, self._big, self._small = (
             fluent.font_for_role(r) for r in (role.BodyStrong, role.Subtitle, role.Caption)
         )
         self._top = QFontMetrics(self._big).height()
-        self.setFixedHeight(10 + self._top + 6 + 4 + 7 + QFontMetrics(self._small).height() + 6)
+        self.setFixedHeight(10 + self._top + 6 + 3 + 7 + QFontMetrics(self._small).height() + 6)
 
-    def set_content(self, name: str, count: int, share: float, hint: str) -> None:
-        self._name, self._count, self._share, self._hint = name, count, share, hint
-        tip = S.board_lane_tip.format(name=name, count=count, percent=round(share * 100))
+    def set_content(self, name: str, count: int, hint: str, tip: str) -> None:
+        self._name, self._count, self._hint = name, count, hint
         self.setAccessibleName(tip)
         self.setToolTip(f"{tip}\n{hint}")
         self.update()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         c, left, right = self.colors, self.PAD, self.width() - self.PAD
+        stage = QColor(c.stages[self._stage])
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         row = QRectF(left, 10, right - left, self._top)
-        draw_icon(painter, self._icon, QRectF(left, row.center().y() - 8, 16, 16), QColor(c.text_accent))
+        draw_icon(painter, self._icon, QRectF(left, row.center().y() - 8, 16, 16), stage)
         number = str(self._count)
         number_w = QFontMetrics(self._big).horizontalAdvance(number)
         painter.setPen(QColor(c.text_primary))
@@ -308,24 +438,15 @@ class _LaneHeader(QWidget):
             QRectF(left + 24, row.top(), room, row.height()),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, name,
         )
-        track = QRectF(left, row.bottom() + 6, right - left, 4)
-        if c.is_high_contrast:  # 高對比不靠深淺分辨，軌道只畫外框
-            painter.setPen(QPen(QColor(c.text_primary), 1))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRoundedRect(track.adjusted(0.5, 0.5, -0.5, -0.5), 2, 2)
-        else:
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(c.step_rail))
-            painter.drawRoundedRect(track, 2, 2)
-        if self._share > 0:
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(c.accent))
-            painter.drawRoundedRect(QRectF(track.left(), track.top(), max(4.0, track.width() * self._share), 4), 2, 2)
+        line = QRectF(left, row.bottom() + 6, right - left, 3)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(stage)
+        painter.drawRoundedRect(line, 1.5, 1.5)
         painter.setFont(self._small)
         painter.setPen(QColor(c.text_secondary))
         fm = QFontMetrics(self._small)
         painter.drawText(
-            QRectF(left, track.bottom() + 7, right - left, fm.height()), Qt.AlignmentFlag.AlignLeft,
+            QRectF(left, line.bottom() + 7, right - left, fm.height()), Qt.AlignmentFlag.AlignLeft,
             fm.elidedText(self._hint, Qt.TextElideMode.ElideRight, right - left),
         )
         painter.end()
@@ -336,14 +457,14 @@ class LaneWidget(QFrame):
 
     courses_dropped = Signal(list)
 
-    def __init__(self, lane: Lane, source: CourseListModel, delegate: BoardDelegate, parent: QWidget) -> None:
+    def __init__(self, stage: int, source: CourseListModel, delegate: BoardDelegate, parent: QWidget) -> None:
         super().__init__(parent)
         self._colors = LIGHT_COLORS
         self._drop_target = False
         self.on_drag_move: Callable[[QPoint], None] = lambda _pos: None
         self.setAcceptDrops(True)
         self.model = LaneModel(source, self)
-        self.header = _LaneHeader(lane.icon, self)
+        self.header = _LaneHeader(LANES[stage].icon, stage, self)
         self.list = _LaneList(self)
         view = self.list
         view.setObjectName("CourseListView")
@@ -371,9 +492,6 @@ class LaneWidget(QFrame):
         inner.addWidget(view, 1)
         inner.addWidget(self.empty, 1)
         lay.addLayout(inner, 1)
-        self.footer = QVBoxLayout()
-        self.footer.setContentsMargins(6, 4, 6, 0)
-        lay.addLayout(self.footer)
 
     def set_rows(self, rows: list[int], ids: list[int]) -> None:
         bar = self.list.verticalScrollBar()
@@ -435,10 +553,9 @@ class BoardView(QWidget):
     course_selected = Signal(object)  # 課程編號；None 是取消選取
     move_requested = Signal(list, int)  # 課程編號, 第幾欄
     undo_requested = Signal()
-    wishlist_requested = Signal()
     lane_menu_requested = Signal(int, QPoint)  # 第幾欄, 螢幕位置
 
-    LANE_MIN = 150
+    LANE_MIN = 190
     GAP = 8
     EDGE = 56  # 拖到離左右邊緣這麼近時自動捲動
     UNDO_MS = 12000
@@ -448,6 +565,7 @@ class BoardView(QWidget):
         self._source = source
         self._delegate = delegate
         self._syncing = False
+        self._scale = BOARD_SCALE_DEFAULT
         self.scroll = ClearScroll(self)
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -458,8 +576,8 @@ class BoardView(QWidget):
         row.setContentsMargins(CourseItemDelegate.CARD_MARGIN, 4, 12, 8)
         row.setSpacing(self.GAP)
         self.lanes: list[LaneWidget] = []
-        for n, spec in enumerate(LANES):
-            lane = LaneWidget(spec, source, delegate, body)
+        for n in range(len(LANES)):
+            lane = LaneWidget(n, source, delegate, body)
             lane.setMinimumWidth(self.LANE_MIN)
             lane.on_drag_move = self._scroll_while_dragging
             lane.courses_dropped.connect(lambda ids, n=n: self.move_requested.emit(ids, n))
@@ -472,12 +590,6 @@ class BoardView(QWidget):
             row.addWidget(lane, 1)
             self.lanes.append(lane)
         self.scroll.setWidget(body)
-        self.btn_wishlist = button(
-            S.board_wishlist.format(count=0), self.lanes[0], icon="heart", style=ButtonStyle.Subtle, small=True, on_click=self.wishlist_requested.emit
-        )
-        self.btn_wishlist.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.lanes[0].footer.addWidget(self.btn_wishlist)
-
         self.undo_bar = QWidget(self)
         bar = QHBoxLayout(self.undo_bar)
         bar.setContentsMargins(CourseItemDelegate.CARD_MARGIN, 0, 12, 4)
@@ -496,39 +608,58 @@ class BoardView(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
+        self.stage_bar = _StageBar(self)
+        lay.addWidget(self.stage_bar)
         lay.addWidget(self.scroll, 1)
         lay.addWidget(self.undo_bar)
         source.dataChanged.connect(lambda *_a: self.repaint_cards())
 
     # ---- 內容 ----
     def reload(self) -> None:
-        """依來源重新分欄；願望清單還沒開始保存，只在第一欄下面提示數量。"""
+        """依來源重新分欄。"""
         rows: list[list[int]] = [[] for _ in LANES]
         ids: list[list[int]] = [[] for _ in LANES]
-        wishes = dual = 0
+        dual = 0
         for n, course in enumerate(self._source.courses):
-            if course.is_wishlist:
-                wishes += 1
-                continue
             lane = lane_of(course)
             rows[lane].append(n)
             ids[lane].append(int(course.id))
             dual += course.download_status == DownloadStatus.DUAL_BACKUP.value
-        total = sum(map(len, rows))
         archived = len(rows[ARCHIVE_LANE])
         hints = (
             S.board_hint_download, S.board_hint_extract, S.board_hint_upload, S.board_hint_cloud,
             S.board_hint_archive.format(drive=archived - dual, dual=dual),
         )
+        names = lane_names()
+        self.stage_bar.set_stages([(name, len(lane_rows)) for name, lane_rows in zip(names, rows)])
         self._syncing = True
-        for lane, name, hint, lane_rows, lane_ids in zip(self.lanes, lane_names(), hints, rows, ids):
-            lane.set_rows(lane_rows, lane_ids)
-            lane.header.set_content(name, len(lane_rows), len(lane_rows) / total if total else 0.0, hint)
+        for n, lane in enumerate(self.lanes):
+            lane.set_rows(rows[n], ids[n])
+            lane.header.set_content(names[n], len(rows[n]), hints[n], self.stage_bar.tip(n))
             lane.list.setAccessibleName(lane.header.accessibleName())
         self._syncing = False
-        self.btn_wishlist.setText(S.board_wishlist.format(count=wishes))
-        self.btn_wishlist.setToolTip(S.board_wishlist_tip)
-        self.btn_wishlist.setVisible(wishes > 0)
+
+    # ---- 大小 ----
+    def set_scale(self, percent: int) -> None:
+        """100% 時五欄剛好放滿；往上調欄位變寬（可以左右捲動），往下調封面變小。"""
+        self._delegate.set_scale(percent)
+        self._scale = percent
+        self._fit_lanes()
+        for lane in self.lanes:
+            lane.list.doItemsLayout()
+
+    def _fit_lanes(self) -> None:
+        width = round(self.LANE_MIN * min(1.0, self._scale / 100))
+        if self._scale > 100:
+            margins = CourseItemDelegate.CARD_MARGIN + 12 + (len(LANES) - 1) * self.GAP
+            fit = (self.scroll.viewport().width() - margins) / len(LANES)
+            width = round(max(self.LANE_MIN, fit) * self._scale / 100)
+        for lane in self.lanes:
+            lane.setMinimumWidth(max(130, width))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit_lanes()
 
     @classmethod
     def full_width(cls) -> int:
@@ -551,6 +682,8 @@ class BoardView(QWidget):
             lane.list.viewport().update()
 
     def set_colors(self, colors: ThemeColors) -> None:
+        self.stage_bar.colors = colors
+        self.stage_bar.update()
         for lane in self.lanes:
             lane.set_colors(colors)
         tint_icons(self, colors)

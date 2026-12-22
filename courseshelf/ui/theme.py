@@ -64,6 +64,19 @@ _MORANDI_STATUS = {
 }
 
 
+# 保存流程五個階段的顏色：待下載、待解壓、待上傳、已上雲、已歸檔。
+# 相鄰兩色（尤其是黃與紅）對色弱的人也分得開；改動後要重新檢查，每一段旁邊一定要有文字
+_STAGES = {
+    "light": ("#5B6B82", "#BF8400", "#C2384A", "#2855B8", "#1F8A5B"),
+    "dark": ("#8E9DB5", "#C49318", "#D9546A", "#5C8BE8", "#35A574"),
+    "contrast": ("#FFFFFF", "#FFD400", "#FF8FA0", "#4CC2FF", "#3FF23F"),
+}
+_MORANDI_STAGES = {
+    "light": ("#6E7B8C", "#B08A3E", "#A34A55", "#4A6FAE", "#4F8A62"),
+    "dark": ("#98A4B3", "#C4A05A", "#BF6A78", "#6C93CF", "#68AB79"),
+}
+
+
 def family_accent(family: ColorFamily) -> str:
     """色系的代表色（設定選單的色票）。"""
     return _FAMILIES[family].accent
@@ -233,6 +246,8 @@ class ThemeColors:
     danger: str
     # 保存刻度還沒完成的段落
     step_rail: str
+    # 保存流程五個階段的顏色
+    stages: tuple[str, ...]
     # 主視窗的材質；玻璃材質時，視窗底與內容底改用這兩個半透明色
     material: WindowMaterial = WindowMaterial.SOLID
     glass_window: str = ""
@@ -310,6 +325,8 @@ def theme_colors(
         material = WindowMaterial.SOLID
     else:
         t |= token_overrides(family, material)["dark" if theme == Theme.Dark else "light"]
+    key = {Theme.Light: "light", Theme.Dark: "dark"}.get(theme, "contrast")
+    stages = (_STAGES if family == ColorFamily.DEFAULT or key == "contrast" else _MORANDI_STAGES)[key]
     canvas, layer = t["bgCanvas"], t["bgLayer"]
     accent = t["accentDefault"]
     # 強調色疊在底色上的淡色塊；淺色主題再淡一點，上面的灰字才夠清楚
@@ -351,6 +368,7 @@ def theme_colors(
         danger_bg=_over(t["systemCriticalBg"], layer),
         danger=_over(t["systemCritical"], layer),
         step_rail=_over(_alpha(t["textPrimary"], 0.16 if theme == Theme.Dark else 0.10), layer),
+        stages=stages,
         material=material,
     )
     if colors.is_high_contrast:

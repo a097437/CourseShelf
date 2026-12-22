@@ -398,6 +398,7 @@ PRE_MIGRATION_BACKUP_KEEP = 5
 
 # 快速檢視（左側欄）的識別字
 QUICK_VIEW_ALL = "all"
+QUICK_VIEW_BOARD = "board"
 QUICK_VIEW_WISHLIST = "wishlist"
 QUICK_VIEW_EXPIRING = "expiring"
 QUICK_VIEW_PENDING_WORK = "pending_work"
@@ -1353,7 +1354,7 @@ class CourseDatabase:
         """依搜尋關鍵字、多選標籤、快速檢視、歸檔位置、各項狀態與排序方式查詢課程清單。
 
         - 預設多選標籤採聯集，tag_match_all=True 改為交集。
-        - quick_view：all／wishlist／expiring／pending_work／needs_refill／cloud／trash。回收桶裡的課程只在 trash 出現，或指定 include_trashed。
+        - quick_view：all／board（願望清單以外）／wishlist／expiring／pending_work／needs_refill／cloud／trash。回收桶裡的課程只在 trash 出現，或指定 include_trashed。
         - media_label：只顯示歸檔在指定硬碟標籤的課程。
         - purchase_channel：只顯示指定購買管道；空字串代表「未填購買管道」，None 代表不篩選。
         - search_snapshots：搜尋時一併比對離線目錄樹快照（外接硬碟沒接上也搜得到）。
@@ -1419,6 +1420,8 @@ class CourseDatabase:
         view = (quick_view or QUICK_VIEW_ALL).strip()
         if view == QUICK_VIEW_WISHLIST:
             where_clauses.append(f"c.ownership = '{Ownership.WISHLIST.value}'")
+        elif view == QUICK_VIEW_BOARD:
+            where_clauses.append(f"c.ownership != '{Ownership.WISHLIST.value}'")
         elif view == QUICK_VIEW_EXPIRING:
             where_clauses.append(_EXPIRING_SQL)
             params.append(cutoff)
@@ -1550,7 +1553,8 @@ class CourseDatabase:
             (cutoff,),
         ).fetchone()
         trashed = self.count_courses(include_trashed=True) - int(row[0])
-        return QuickViewCounts(*(int(v) for v in row), trash=trashed)
+        # 看板不含還沒買的課程
+        return QuickViewCounts(*(int(v) for v in row), board=int(row[0]) - int(row[1]), trash=trashed)
 
     def list_media_label_counts(self) -> list[TagCount]:
         """已使用的歸檔媒體（硬碟）標籤與課程數，依名稱排序。"""

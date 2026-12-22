@@ -93,6 +93,7 @@ class Strings:
     action_view_grid: str = "卡片檢視"
     action_view_list: str = "清單檢視"
     action_view_board: str = "流程看板檢視"
+    action_collapse_sidebar: str = "收合側邊欄"
     action_focus_search: str = "搜尋課程(&F)"
     action_check_update: str = "檢查最新版本(&U)..."
     action_about: str = "關於課程收藏簿(&A)"
@@ -413,7 +414,6 @@ class Strings:
     # ------------------------------------------------------------------
     seg_view_grid: str = "卡片"
     seg_view_list: str = "清單"
-    seg_view_board: str = "看板"
     btn_toggle_drawer: str = "詳細面板"
     tooltip_toggle_drawer: str = "顯示或收合右側詳細面板（Ctrl+I）"
     action_toggle_drawer: str = "顯示詳細面板(&D)"
@@ -422,6 +422,10 @@ class Strings:
     nav_section_media: str = "歸檔位置"
     nav_section_tags: str = "分類標籤"
     nav_all: str = "全部課程"
+    nav_board: str = "流程看板"
+    nav_board_tip: str = "依保存進度分成五欄，拖曳課程就能改狀態"
+    nav_collapse: str = "收合側邊欄（Ctrl+B）"
+    nav_expand: str = "展開側邊欄（Ctrl+B）"
     nav_wishlist: str = "願望清單"
     nav_expiring: str = "連結快過期"
     nav_pending_work: str = "待整理"
@@ -890,8 +894,6 @@ class Strings:
     board_hint_archive: str = "硬碟 {drive} · 雙備份 {dual}"
     board_lane_tip: str = "{name}：{count} 門，占 {percent}%"
     board_empty: str = "把課程拖到這裡"
-    board_wishlist: str = "願望清單 {count} 門"
-    board_wishlist_tip: str = "願望清單的課程買了之後，會從這一欄開始"
     board_moved_one: str = "已把「{title}」移到「{lane}」"
     board_moved_many: str = "已把 {count} 門課移到「{lane}」"
     board_undo: str = "復原移動"
@@ -1240,6 +1242,7 @@ ENGLISH: dict[str, str] = {
     "action_view_grid": "Card view",
     "action_view_list": "List view",
     "action_view_board": "Pipeline board view",
+    "action_collapse_sidebar": "Collapse sidebar",
     "action_focus_search": "&Find courses",
     "action_check_update": "Check for &updates...",
     "action_about": "&About CourseShelf",
@@ -1499,7 +1502,6 @@ ENGLISH: dict[str, str] = {
     "btn_backup_menu": "Backup",
     "seg_view_grid": "Cards",
     "seg_view_list": "List",
-    "seg_view_board": "Board",
     "btn_toggle_drawer": "Details",
     "tooltip_toggle_drawer": "Show or hide the details panel (Ctrl+I)",
     "action_toggle_drawer": "Show &details panel",
@@ -1507,6 +1509,10 @@ ENGLISH: dict[str, str] = {
     "nav_section_media": "Archive location",
     "nav_section_tags": "Tags",
     "nav_all": "All courses",
+    "nav_board": "Pipeline board",
+    "nav_board_tip": "Five columns by backup step; drag a course to change its status",
+    "nav_collapse": "Collapse sidebar (Ctrl+B)",
+    "nav_expand": "Expand sidebar (Ctrl+B)",
     "nav_wishlist": "Wishlist",
     "nav_expiring": "Links expiring",
     "nav_pending_work": "To organize",
@@ -1966,8 +1972,6 @@ ENGLISH: dict[str, str] = {
     "board_hint_archive": "Drive {drive} · 2 backups {dual}",
     "board_lane_tip": "{name}: {count} courses, {percent}%",
     "board_empty": "Drag courses here",
-    "board_wishlist": "Wishlist: {count}",
-    "board_wishlist_tip": "Wishlist courses start in this column once you buy them",
     "board_moved_one": "Moved \"{title}\" to \"{lane}\"",
     "board_moved_many": "Moved {count} courses to \"{lane}\"",
     "board_undo": "Undo move",
@@ -2312,6 +2316,7 @@ SIMPLIFIED: dict[str, str] = {
     "action_view_grid": "卡片视图",
     "action_view_list": "列表视图",
     "action_view_board": "流程看板视图",
+    "action_collapse_sidebar": "收起侧边栏",
     "action_focus_search": "搜索课程(&F)",
     "action_check_update": "检查最新版本(&U)...",
     "action_about": "关于课程收藏簿(&A)",
@@ -2568,7 +2573,6 @@ SIMPLIFIED: dict[str, str] = {
     "error_detail_label": "错误信息：",
     "seg_view_grid": "卡片",
     "seg_view_list": "列表",
-    "seg_view_board": "看板",
     "btn_toggle_drawer": "详细面板",
     "tooltip_toggle_drawer": "显示或收起右侧详细面板（Ctrl+I）",
     "action_toggle_drawer": "显示详细面板(&D)",
@@ -2576,6 +2580,10 @@ SIMPLIFIED: dict[str, str] = {
     "nav_section_media": "归档位置",
     "nav_section_tags": "分类标签",
     "nav_all": "全部课程",
+    "nav_board": "流程看板",
+    "nav_board_tip": "按保存进度分成五栏，拖动课程就能改状态",
+    "nav_collapse": "收起侧边栏（Ctrl+B）",
+    "nav_expand": "展开侧边栏（Ctrl+B）",
     "nav_wishlist": "心愿单",
     "nav_expiring": "链接即将过期",
     "nav_pending_work": "待整理",
@@ -3035,8 +3043,6 @@ SIMPLIFIED: dict[str, str] = {
     "board_hint_archive": "硬盘 {drive} · 双备份 {dual}",
     "board_lane_tip": "{name}：{count} 门，占 {percent}%",
     "board_empty": "把课程拖到这里",
-    "board_wishlist": "心愿单 {count} 门",
-    "board_wishlist_tip": "心愿单的课程购买后，会从这一栏开始",
     "board_moved_one": "已把“{title}”移到“{lane}”",
     "board_moved_many": "已把 {count} 门课移到“{lane}”",
     "board_undo": "撤销移动",

@@ -7,9 +7,9 @@ from collections import defaultdict
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtWidgets import QMenu
 
-from courseshelf.db import QUICK_VIEW_TRASH, QUICK_VIEW_WISHLIST
+from courseshelf.db import QUICK_VIEW_ALL, QUICK_VIEW_BOARD
 from courseshelf.i18n import S
-from courseshelf.models import Course, ViewMode
+from courseshelf.models import BOARD_SCALE_MAX, BOARD_SCALE_MIN, Course, ViewMode
 from courseshelf.ui.board_view import ARCHIVE_LANE, lane_names, lane_of, status_for_lane
 from courseshelf.ui.error_dialog import run_safely
 from courseshelf.ui.fluent import menu
@@ -22,22 +22,37 @@ class BoardActions:
 
     # ---- 顯示 ----
     def shows_board(self) -> bool:
-        """願望清單與回收桶沒有保存流程，仍用卡片顯示。"""
-        return (
-            self._settings.get_view_mode() == ViewMode.BOARD
-            and self.sidebar.current_quick_view() not in (QUICK_VIEW_TRASH, QUICK_VIEW_WISHLIST)
-        )
+        return self.sidebar.current_quick_view() == QUICK_VIEW_BOARD
 
     def _show_course_page(self) -> None:
         on_board = self.shows_board()
         if on_board:
             self.board.reload()
         self.content_stack.setCurrentWidget(self.board if on_board else self.course_view)
-        # 看板的卡片大小固定
-        self.view_row.allow_optional(not on_board)
-        for act in self.card_size_actions:
-            act.setEnabled(not on_board)
+
+    def _sync_view_controls(self) -> None:
+        """看板沒有卡片與清單之分；大小拉桿則換成看板自己的範圍。"""
+        on_board = self.shows_board()
+        self.view_switch.setVisible(not on_board)
+        mode = self._settings.get_view_mode()
+        current = self.act_view_board if on_board else self.act_view_list if mode == ViewMode.LIST else self.act_view_grid
+        current.setChecked(True)
+        self._sync_card_slider()
         self._apply_breakpoints()
+
+    def use_view_mode(self, mode: ViewMode) -> None:
+        """從選單選卡片或清單；正在看板時先回到全部課程。"""
+        if self.shows_board():
+            self.sidebar.set_quick_view(QUICK_VIEW_ALL)
+        self.set_view_mode(mode)
+
+    def set_board_scale(self, percent: int) -> None:
+        self._settings.board_scale = max(BOARD_SCALE_MIN, min(BOARD_SCALE_MAX, percent))
+        self._sync_card_slider()
+        self.board.set_scale(self._settings.board_scale)
+        course = self.get_selected_course()
+        if course is not None:
+            self.board.reveal(int(course.id))
 
     def repaint_courses(self) -> None:
         self.course_view.viewport().update()

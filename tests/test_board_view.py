@@ -3,21 +3,22 @@
 from __future__ import annotations
 
 import pytest
+from fluentqt import Theme
 from PySide6.QtCore import QPoint, QPointF, QRect, Qt
-from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
+from PySide6.QtGui import QColor, QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtTest import QTest
 
-from courseshelf.db import QUICK_VIEW_ALL, QUICK_VIEW_TRASH, QUICK_VIEW_WISHLIST
+from courseshelf.db import QUICK_VIEW_ALL, QUICK_VIEW_BOARD, QUICK_VIEW_TRASH, QUICK_VIEW_WISHLIST
 from courseshelf.i18n import S
-from courseshelf.models import CourseInput, DownloadStatus as D, Ownership, ViewMode
+from courseshelf.models import BOARD_SCALE_MAX, BOARD_SCALE_MIN, ColorFamily, CourseInput, DownloadStatus as D, Ownership
 from courseshelf.settings_store import SettingsStore
-from courseshelf.ui import library_actions
+from courseshelf.ui import board_view, library_actions
 from courseshelf.ui.board_view import LANES, lane_names, status_for_lane
 from courseshelf.ui.course_delegate import ACTION_NEXT_STEP, wrap_two_lines
 from courseshelf.ui.course_drag import course_mime
 from courseshelf.ui.fluent import menu
 from courseshelf.ui.main_window import MainWindow
-from courseshelf.ui.theme import ThemeManager
+from courseshelf.ui.theme import ThemeManager, theme_colors
 
 
 @pytest.fixture
@@ -51,7 +52,7 @@ def win(make_window, add):
         add(f"課{n}", status)
     add("想買", ownership=Ownership.WISHLIST.value)
     window = make_window()
-    window.set_view_mode(ViewMode.BOARD)
+    window.sidebar.set_quick_view(QUICK_VIEW_BOARD)
     return window
 
 
@@ -91,11 +92,10 @@ def test_courses_are_grouped_by_step(win) -> None:
     first, last = win.board.lanes[0], win.board.lanes[-1]
     assert first.header.accessibleName() == S.board_lane_tip.format(name=S.board_lane_download, count=2, percent=29)
     assert S.board_hint_archive.format(drive=1, dual=1) in last.header.toolTip()
-    # 願望清單不在流程裡，按提示可以切過去看
-    assert win.board.btn_wishlist.text() == S.board_wishlist.format(count=1)
-    win.board.btn_wishlist.click()
-    assert win.sidebar.current_quick_view() == QUICK_VIEW_WISHLIST
-    assert win.content_stack.currentWidget() is win.course_view
+    # 還沒買的課程不在流程裡，左側的數量也不算
+    assert win.sidebar.quick_count(QUICK_VIEW_BOARD) == 7 and win.sidebar.quick_count(QUICK_VIEW_ALL) == 8
+    win.action_check_all_visible()
+    assert _id(win, "想買") not in win.course_model.checked_ids
 
 
 def test_drop_changes_status_and_can_be_undone(win) -> None:
@@ -143,6 +143,9 @@ def test_moving_keeps_the_other_fields(make_window, add) -> None:
 
 
 def test_click_selects_course_everywhere(qapp, win) -> None:
+    win.resize(1800, 860)  # 詳細面板固定在右側
+    _settle(qapp)
+
     def click(lane: int) -> None:
         view = win.board.lanes[lane].list
         spot = view.visualRect(view.model().index(0, 0)).center()
@@ -213,15 +216,100 @@ def test_check_a_whole_lane(qapp, win) -> None:
     assert win.course_model.checked_ids == {_id(win, "課4")}
 
 
-@pytest.mark.parametrize("width", [1100, 1300, 1440, 1700])
-def test_all_lanes_fit_and_panel_docks_only_when_there_is_room(qapp, win, width) -> None:
-    win.resize(width, 800)
+def _settle(qapp) -> None:
     for _ in range(20):
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("width, collapsed, docked", [(1300, False, False), (1440, False, False), (1800, False, True), (1500, True, False)])
+def test_all_lanes_fit_and_panel_docks_only_when_there_is_room(qapp, win, width, collapsed, docked) -> None:
+    win.set_sidebar_collapsed(collapsed)
+    win.resize(width, 800)
+    _settle(qapp)
     assert win.board.scroll.horizontalScrollBar().maximum() == 0
-    assert win._docked is (width >= win.BOARD_DOCK_MIN_WIDTH)
-    win.set_view_mode(ViewMode.GRID)
+    assert win._docked is docked
+    win.sidebar.set_quick_view(QUICK_VIEW_ALL)
     assert win._docked
+
+
+def test_card_size_on_the_board(qapp, win) -> None:
+    def card(lane: int = 2):
+        view = win.board.lanes[lane].list
+        view.executeDelayedItemsLayout()
+        return view.visualRect(view.model().index(0, 0))
+
+    cards_before = win._settings.card_size
+    normal = card()
+    cover = win.board_delegate.thumb_rect(normal)
+    assert cover.width() > normal.width() - 30 and abs(cover.width() * 9 / 16 - cover.height()) <= 1  # 封面佔滿整張卡片
+    win.card_slider.setValue(BOARD_SCALE_MIN)
+    _settle(qapp)
+    assert card().height() < normal.height() and not win.board_delegate.is_large
+    win.card_slider.setValue(BOARD_SCALE_MAX)
+    _settle(qapp)
+    assert card().width() > normal.width() and win.board.scroll.horizontalScrollBar().maximum() > 0
+    assert win._settings.card_size == cards_before  # 不影響卡片檢視的大小
+    win.sidebar.set_quick_view(QUICK_VIEW_ALL)
+    assert win.card_slider.value() == cards_before
+    win.sidebar.set_quick_view(QUICK_VIEW_BOARD)
+    assert win.card_slider.value() == BOARD_SCALE_MAX
+    win.reset_card_size()
+    _settle(qapp)
+    assert card().size() == normal.size()
+
+
+@pytest.mark.parametrize("scale", [BOARD_SCALE_MIN, 100, BOARD_SCALE_MAX])
+@pytest.mark.parametrize("title", ["Ink", "A very long course title that never fits on a single line of any card"])
+def test_text_stays_inside_the_card(win, monkeypatch, scale, title) -> None:
+    """記下畫了哪些文字，每一行都要在卡片裡，而且不可以疊在一起。"""
+    delegate = win.board_delegate
+    delegate.set_scale(scale)
+    course = win.db.get_course(_id(win, "課1"))
+    course.title, course.instructor = title, "Lee"
+    monkeypatch.setattr(delegate, "_paint_rounded_cover", lambda *_a, **_k: None)
+    drawn, pills = [], []
+    monkeypatch.setattr(board_view, "paint_chip", lambda _p, rect, *_a: pills.append(rect.toRect()))
+
+    class Painter:
+        def __getattr__(self, _name):
+            return lambda *_a: None
+
+        def drawText(self, rect, _flags, text) -> None:  # noqa: N802
+            if text:
+                drawn.append(rect)
+
+    for width in (170, 240):
+        drawn.clear()
+        pills.clear()
+        height = delegate._content_height(width, course) + 2 * (delegate.CARD_MARGIN + delegate.CARD_PAD)
+        outer = QRect(0, 0, width, height + 7 + delegate._pill_height())
+        delegate._paint_grid_card(Painter(), outer, course, "", (False, False, False), None, None)
+        boxes = drawn + pills
+        assert len(pills) == 1 and len(drawn) >= 2
+        assert all(outer.contains(box) for box in boxes)
+        assert not any(a.intersects(b) for n, a in enumerate(boxes) for b in boxes[n + 1:]), boxes
+
+
+def test_late_color_results_are_ignored_after_closing(win) -> None:
+    win._stop_library()
+    win.db.close()
+    win._on_cover_colors({"a.jpg": "x"})
+
+
+def test_stage_bar_follows_the_counts(qapp, win) -> None:
+    bar = win.board.stage_bar
+    _settle(qapp)
+    boxes = bar.segments()
+    assert len(boxes) == len(LANES) == len(bar.colors.stages)
+    assert boxes[0].left() == bar.LEFT and abs(boxes[-1].right() - (bar.width() - bar.RIGHT)) < 1
+    bar.set_stages([("待下載", 42), ("待解壓", 11), ("待上傳", 0), ("已上雲", 96), ("已歸檔", 301)])
+    widths = [box.width() for box in bar.segments()]
+    assert widths[4] > widths[3] > widths[0] and min(widths) >= 30  # 沒有課程的階段仍看得到名稱
+    assert "96" in bar.tip(3) and "21%" in bar.tip(3)
+    bar.set_stages([(name, 0) for name in lane_names()])
+    assert max(b.width() for b in bar.segments()) - min(b.width() for b in bar.segments()) < 1
+    bar.resize(120, bar.height())  # 很窄也不可以超出範圍
+    assert bar.segments()[-1].right() <= 120
 
 
 def test_cards_grow_only_when_there_is_something_to_say(qapp, win) -> None:
@@ -236,8 +324,9 @@ def test_cards_grow_only_when_there_is_something_to_say(qapp, win) -> None:
     win.board.set_uploads({})
     assert height(2) == plain
     course = win.db.get_course(_id(win, "課3"))
-    for wide in (126, 150, 240):  # 按鈕不會超出卡片
-        rect = QRect(0, 0, wide, 120)
+    for wide, scale in ((126, 50), (150, 50), (240, 50), (150, 100), (190, 100), (300, 180)):  # 按鈕不會超出卡片
+        win.board_delegate.set_scale(scale)
+        rect = QRect(0, 0, wide, 240)
         rects = win.board_delegate.hover_action_rects(rect, course)
         assert rects and all(rect.contains(r) for _a, r in rects) and rects[0][0] == ACTION_NEXT_STEP
         box = win.board_delegate.checkbox_hit_rect(rect)
@@ -264,25 +353,73 @@ def test_next_step_button_and_real_drag(qapp, win, monkeypatch) -> None:
     assert ACTION_NEXT_STEP not in win.board_delegate.actions_for(last)
 
 
-def test_trash_uses_cards_and_mode_is_saved(win, temp_paths) -> None:
-    win.move_to_trash([_id(win, "課0")])
-    win.sidebar.set_quick_view(QUICK_VIEW_TRASH)
-    assert win.content_stack.currentWidget() is win.course_view and win.card_slider.isVisible()
-    win.sidebar.set_quick_view(QUICK_VIEW_ALL)
-    assert win.content_stack.currentWidget() is win.board and win.card_slider.isHidden()
+def test_board_is_a_quick_view(win) -> None:
+    assert win.act_view_board.isChecked() and win.view_switch.isHidden() and win.card_slider.isVisible()
+    assert win.lbl_view_title.text() == S.nav_board
+    win.clear_all_filters()  # 清除篩選時留在看板
+    assert win.shows_board() and win.btn_reset_quick_filters.isHidden()
+    for view in (QUICK_VIEW_TRASH, QUICK_VIEW_WISHLIST, QUICK_VIEW_ALL):
+        win.sidebar.set_quick_view(view)
+        assert not win.shows_board() and win.content_stack.currentWidget() is not win.board
+    assert win.view_switch.isVisible() and win.act_view_grid.isChecked()
+    win.act_view_board.trigger()
+    assert win.content_stack.currentWidget() is win.board
+    win.act_view_list.trigger()  # 從選單選清單：離開看板
+    assert win.sidebar.current_quick_view() == QUICK_VIEW_ALL and win.act_view_list.isChecked()
+    assert win.content_stack.currentWidget() is win.course_view
+
+
+def test_sidebar_can_be_collapsed(qapp, win, temp_paths) -> None:
+    _settle(qapp)
+    before = win.shelf.width()
+    width = win.sidebar.width()
+    win.sidebar.btn_collapse.click()
+    _settle(qapp)
+    assert win.sidebar.is_compact() and win.act_collapse_sidebar.isChecked()
+    assert win.shelf.width() > before + 100 and win.sidebar.rail_expand.isVisible()
+    row = win.sidebar.rail_list.row_of(QUICK_VIEW_ALL)
+    win.sidebar.rail_list.set_selected(row)
+    assert not win.shows_board()
+    win.resize(800, 700)  # 視窗太窄時不能展開
+    _settle(qapp)
+    assert win.sidebar.rail_expand.isHidden() and not win.act_collapse_sidebar.isEnabled()
+    win.resize(1500, 860)
+    _settle(qapp)
+    win.sidebar.rail_expand.click()
+    _settle(qapp)
+    assert not win.sidebar.is_compact() and abs(win.sidebar.width() - width) <= 2
+    win.act_collapse_sidebar.trigger()
     win.close()
-    assert SettingsStore(temp_paths.settings_path).load().get_view_mode() == ViewMode.BOARD
+    assert SettingsStore(temp_paths.settings_path).load().sidebar_collapsed
 
 
-def test_opens_on_the_board_when_it_was_used_last(make_window, add, temp_paths) -> None:
-    add("課", D.PENDING_EXTRACT)
+def test_opens_with_the_sidebar_and_card_size_used_last(qapp, make_window, add, temp_paths) -> None:
+    add("課")
     store = SettingsStore(temp_paths.settings_path)
     settings = store.load()
-    settings.view_mode = ViewMode.BOARD.value
+    settings.sidebar_collapsed, settings.board_scale = True, BOARD_SCALE_MIN
     store.save(settings)
     win = make_window()
-    assert win.view_selector.selectedIndex() == 2 and win.act_view_board.isChecked()
-    assert win.content_stack.currentWidget() is win.board and _titles(win)[1] == ["課"]
+    assert win.sidebar.is_compact()
+    win.act_view_board.trigger()
+    assert win.card_slider.value() == BOARD_SCALE_MIN and not win.board_delegate.is_large
+
+
+@pytest.mark.parametrize("family", list(ColorFamily))
+@pytest.mark.parametrize("theme", [Theme.Light, Theme.Dark, Theme.HighContrast])
+def test_stage_colors_stand_out(theme, family) -> None:
+    colors = theme_colors(theme, family)
+    assert len(set(colors.stages)) == len(LANES)
+    for color in colors.stages:
+        for back in (colors.bg_surface, colors.bg_window):
+            light, dark = sorted((_luminance(color), _luminance(back)), reverse=True)
+            assert (light + 0.05) / (dark + 0.05) >= 2.6, (color, back)  # 旁邊都有文字，這裡只求看得清楚
+
+
+def _luminance(color: str) -> float:
+    c = QColor(color)
+    parts = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (c.redF(), c.greenF(), c.blueF())]
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
 
 
 def test_checked_courses_show_and_filters_apply(win) -> None:

@@ -1,6 +1,6 @@
 """左側導覽欄：快速檢視、我的資料夾、Google 雲端硬碟、歸檔位置、分類標籤五個可收合區段，下方固定顯示統計摘要與設定。
 
-視窗太窄時改用只有圖示的窄列（`set_compact`），資料夾、歸檔位置與標籤改從選單挑選。
+視窗太窄或使用者收合時，改用只有圖示的窄列（`set_compact`），資料夾、歸檔位置與標籤改從選單挑選。
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QVBoxLayout, QWidg
 from courseshelf.db import (
     FOLDER_NONE,
     QUICK_VIEW_ALL,
+    QUICK_VIEW_BOARD,
     QUICK_VIEW_CLOUD,
     QUICK_VIEW_EXPIRING,
     QUICK_VIEW_NEEDS_REFILL,
@@ -59,6 +60,7 @@ ITEM_HEIGHT = 36
 ROW_HEIGHT = ITEM_HEIGHT + 4  # FluentQt 清單會在每列上下各加 2 像素
 QUICK_ICONS = {
     QUICK_VIEW_ALL: "library",
+    QUICK_VIEW_BOARD: "board",
     QUICK_VIEW_WISHLIST: "heart",
     QUICK_VIEW_EXPIRING: "clock",
     QUICK_VIEW_PENDING_WORK: "checklist",
@@ -70,6 +72,7 @@ QUICK_ICONS = {
 QUICK_VIEW_ITEMS: tuple[tuple[str, str, str], ...] = (
     # (key, 名稱欄位, 提示欄位)
     (QUICK_VIEW_ALL, "nav_all", ""),
+    (QUICK_VIEW_BOARD, "nav_board", "nav_board_tip"),
     (QUICK_VIEW_WISHLIST, "nav_wishlist", "nav_wishlist_tip"),
     (QUICK_VIEW_EXPIRING, "nav_expiring", "nav_expiring_tip"),
     (QUICK_VIEW_PENDING_WORK, "nav_pending_work", "nav_pending_work_tip"),
@@ -303,6 +306,7 @@ class SidebarPanel(QWidget):
     media_label_changed = Signal(str)
     tags_changed = Signal()
     settings_requested = Signal()
+    collapse_requested = Signal(bool)  # True = 收合成圖示窄列
     stats_requested = Signal()
     folder_changed = Signal(object)  # 資料夾編號，None = 不限
     folder_add_requested = Signal()
@@ -409,7 +413,13 @@ class SidebarPanel(QWidget):
                 getattr(S, label_attr), key, QUICK_ICONS[key], count=0, tip=getattr(S, tip_attr) if tip_attr else ""
             )
         self.quick_list.fit_to_rows()
-        self.section_quick = _Section(SECTION_QUICK, S.nav_section_quick, self.quick_list, host)
+        self.btn_collapse = button(
+            "", host, icon="collapse", style=ButtonStyle.Subtle, small=True, tip=S.nav_collapse,
+            on_click=lambda: self.collapse_requested.emit(True),
+        )
+        self.section_quick = _Section(
+            SECTION_QUICK, S.nav_section_quick, self.quick_list, host, trailing=self.btn_collapse
+        )
         lay.addWidget(self.section_quick)
 
         # 2. 使用者自己建立的資料夾
@@ -523,6 +533,11 @@ class SidebarPanel(QWidget):
         lay = QVBoxLayout(self.rail)
         lay.setContentsMargins(6, 0, 0, 0)
         lay.setSpacing(6)
+        self.rail_expand = button(
+            "", self.rail, icon="expand", style=ButtonStyle.Subtle, tip=S.nav_expand,
+            on_click=lambda: self.collapse_requested.emit(False),
+        )
+        lay.addWidget(self.rail_expand)
         self.rail_list = NavList(self.rail, name=S.nav_section_quick, icons_only=True)
         for key, label_attr, _tip in QUICK_VIEW_ITEMS:
             self.rail_list.add(getattr(S, label_attr), key, QUICK_ICONS[key], count=0)
@@ -572,13 +587,20 @@ class SidebarPanel(QWidget):
         if compact == self._compact:
             return
         self._compact = compact
+        had_focus = (self.btn_collapse if compact else self.rail_expand).hasFocus()
         self.full.setVisible(not compact)
         self.rail.setVisible(compact)
+        if had_focus:  # 用鍵盤操作時，再按一次就能切回來
+            (self.rail_expand if compact else self.btn_collapse).setFocus()
         if compact:
             self.setFixedWidth(self.COMPACT_WIDTH)
         else:
             self.setMinimumWidth(self.MIN_WIDTH)
             self.setMaximumWidth(self.MAX_WIDTH)
+
+    def set_can_expand(self, allowed: bool) -> None:
+        """視窗太窄時一律是窄列，不顯示展開按鈕。"""
+        self.rail_expand.setVisible(allowed)
 
     def _popup(self, anchor: QWidget, fill) -> None:
         m = menu(self)

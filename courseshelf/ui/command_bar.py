@@ -150,7 +150,6 @@ class ViewRow(QWidget):
         self._fixed: list[QWidget] = []
         self._optional: list[QWidget] = []
         self._below = False
-        self._optional_allowed = True
 
     def set_filters(self, first: QWidget, bar: FlowBar) -> None:
         """first 是固定顯示的「篩選」按鈕，bar 是目前選好的條件。"""
@@ -169,12 +168,6 @@ class ViewRow(QWidget):
         """空間不夠時最先收起來的元件。"""
         self.add_fixed(widget)
         self._optional.append(widget)
-
-    def allow_optional(self, allowed: bool) -> None:
-        """目前的檢視用不到這些元件時，一律收起來。"""
-        if allowed != self._optional_allowed:
-            self._optional_allowed = allowed
-            self._fit()
 
     def _place_filters(self, below: bool) -> None:
         if below == self._below:
@@ -222,7 +215,7 @@ class ViewRow(QWidget):
             self._set_first_compact(first + sum(others) + sum(c.sizeHint().width() for c in combos) + spacing > self.width())
         self._lay.setHorizontalSpacing(gap if self._first.text() else 1)
         extra = sum(self._width_of(w) for w in self._optional)
-        roomy = self._optional_allowed and needed + extra <= self.width()
+        roomy = needed + extra <= self.width()
         for w in self._optional:
             if w.isHidden() == roomy:
                 w.setVisible(roomy)

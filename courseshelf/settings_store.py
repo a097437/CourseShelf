@@ -10,6 +10,9 @@ import sys
 
 from courseshelf.i18n import DEFAULT_LANGUAGE, normalize_language
 from courseshelf.models import (
+    BOARD_SCALE_DEFAULT,
+    BOARD_SCALE_MAX,
+    BOARD_SCALE_MIN,
     CARD_SIZE_DEFAULT,
     CARD_SIZE_MAX,
     CARD_SIZE_MIN,
@@ -52,6 +55,7 @@ class AppSettings:
     glass_transparency: int = DEFAULT_GLASS_TRANSPARENCY  # 0～100，越大越透明
     view_mode: str = ViewMode.GRID.value
     card_size: int = CARD_SIZE_DEFAULT
+    board_scale: int = BOARD_SCALE_DEFAULT
     view_names: dict[str, str] = field(default_factory=dict)  # 使用者替快速檢視取的名稱
     sort_order: str = SortOrder.RECENT.value
     sort_descending: bool | None = None  # None = 該排序的預設方向
@@ -65,6 +69,7 @@ class AppSettings:
     # v1.4：右側詳細面板顯示與否、左側導覽收合的區段
     drawer_visible: bool = True
     collapsed_nav_sections: list[str] | None = None
+    sidebar_collapsed: bool = False
     search_outlines: bool = True  # 搜尋時一併比對課程介紹與大綱
     # v1.4 階段 3：本機資料夾工具
     folder_name_template: str = ""  # 空白＝預設範本
@@ -136,6 +141,9 @@ class SettingsStore:
                 glass_transparency=_bounded(raw.get("glass_transparency"), DEFAULT_GLASS_TRANSPARENCY),
                 view_mode=str(raw.get("view_mode", ViewMode.GRID.value)),
                 card_size=_bounded(raw.get("card_size"), CARD_SIZE_DEFAULT, CARD_SIZE_MIN, CARD_SIZE_MAX),
+                board_scale=_bounded(
+                    raw.get("board_scale"), BOARD_SCALE_DEFAULT, BOARD_SCALE_MIN, BOARD_SCALE_MAX
+                ),
                 view_names=(
                     {str(k): v for k, v in raw["view_names"].items() if isinstance(v, str) and v.strip()}
                     if isinstance(raw.get("view_names"), dict)
@@ -160,6 +168,7 @@ class SettingsStore:
                     if isinstance(raw.get("collapsed_nav_sections"), list)
                     else None
                 ),
+                sidebar_collapsed=bool(raw.get("sidebar_collapsed", False)),
                 search_outlines=bool(raw.get("search_outlines", True)),
                 folder_name_template=str(raw.get("folder_name_template", "")),
                 extractor_path=str(raw.get("extractor_path", "")),

@@ -47,6 +47,7 @@ from courseshelf.db import (
     ADDED_YEAR,
     FOLDER_NONE,
     QUICK_VIEW_ALL,
+    QUICK_VIEW_BOARD,
     QUICK_VIEW_EXPIRING,
     QUICK_VIEW_TRASH,
     QUICK_VIEW_WISHLIST,
@@ -63,9 +64,6 @@ from courseshelf.i18n import S, language_display_name
 from courseshelf.image_store import ImageStore
 from courseshelf.clipboard_export import build_clipboard_payload
 from courseshelf.models import (
-    CARD_SIZE_DEFAULT,
-    CARD_SIZE_MAX,
-    CARD_SIZE_MIN,
     CopyImageMode,
     CopyListMode,
     Course,
@@ -184,7 +182,7 @@ _BACKDROPS = {
 }
 
 
-VIEW_MODES = (ViewMode.GRID, ViewMode.LIST, ViewMode.BOARD)  # 和檢視切換的分頁順序相同
+VIEW_MODES = (ViewMode.GRID, ViewMode.LIST)  # 和檢視切換的分頁順序相同
 
 
 class _UpdateCheckThread(QThread):
@@ -249,7 +247,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
     """課程收藏簿主視窗。
 
     左側導覽直接放在視窗底層，中間是封面書架，右側是課程詳細面板。
-    寬度小於 `DOCK_MIN_WIDTH` 時詳細面板改為滑出的抽屜，小於 `COMPACT_BELOW` 時導覽收成圖示窄列。
+    寬度小於 `DOCK_MIN_WIDTH` 時詳細面板改為滑出的抽屜，小於 `COMPACT_BELOW` 或使用者收合時，導覽是圖示窄列。
     """
 
     SEARCH_DEBOUNCE_MS = 180
@@ -258,7 +256,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
     MIN_DRAWER_WIDTH = 300
     DEFAULT_SIDEBAR_WIDTH = 240
     DOCK_MIN_WIDTH = 1100
-    BOARD_DOCK_MIN_WIDTH = 1430  # 看板的五欄和詳細面板都放得下
+    SHELF_PADDING = 40  # 內容區左右的留白
     COMPACT_BELOW = 900
     _glass_tint: QColor | None = None  # 玻璃材質時，疊在整個視窗底層的半透明主題色
     MIN_WINDOW_WIDTH = 760
@@ -473,32 +471,35 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self.act_view_grid.setChecked(True)
         for act in (self.act_view_grid, self.act_view_list, self.act_view_board):
             view_group.addAction(act)
-        self.act_view_board.triggered.connect(lambda: self.set_view_mode(ViewMode.BOARD))
-        self.act_view_grid.triggered.connect(lambda: self.set_view_mode(ViewMode.GRID))
-        self.act_view_list.triggered.connect(lambda: self.set_view_mode(ViewMode.LIST))
+        self.act_view_board.triggered.connect(lambda: self.sidebar.set_quick_view(QUICK_VIEW_BOARD))
+        self.act_view_grid.triggered.connect(lambda: self.use_view_mode(ViewMode.GRID))
+        self.act_view_list.triggered.connect(lambda: self.use_view_mode(ViewMode.LIST))
         view_menu.addAction(self.act_view_grid)
         view_menu.addAction(self.act_view_list)
         view_menu.addAction(self.act_view_board)
 
         view_menu.addSeparator()
 
-        self.card_size_actions: list[QAction] = []
         for text, keys, run in (
             (S.action_cards_larger, ("Ctrl++", "Ctrl+="), lambda: self.step_card_size(1)),
             (S.action_cards_smaller, ("Ctrl+-",), lambda: self.step_card_size(-1)),
-            (S.action_cards_reset, ("Ctrl+0",), lambda: self.set_card_size(CARD_SIZE_DEFAULT)),
+            (S.action_cards_reset, ("Ctrl+0",), self.reset_card_size),
         ):
             act = QAction(text, self)
             act.setShortcuts([QKeySequence(k) for k in keys])
             act.triggered.connect(lambda _c=False, run=run: run())
             view_menu.addAction(act)
-            self.card_size_actions.append(act)
         self.act_rename_title = QAction(S.action_rename_title, self)
         self.act_rename_title.setShortcut(QKeySequence(Qt.Key.Key_F2))
         self.act_rename_title.triggered.connect(lambda: self.lbl_view_title.start_edit())
         view_menu.addAction(self.act_rename_title)
 
         view_menu.addSeparator()
+
+        self.act_collapse_sidebar = QAction(S.action_collapse_sidebar, self, checkable=True)
+        self.act_collapse_sidebar.setShortcut(QKeySequence("Ctrl+B"))
+        self.act_collapse_sidebar.triggered.connect(lambda checked: self.set_sidebar_collapsed(checked))
+        view_menu.addAction(self.act_collapse_sidebar)
 
         self.act_toggle_drawer = QAction(S.action_toggle_drawer, self, checkable=True)
         self.act_toggle_drawer.setChecked(True)
@@ -598,6 +599,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self.sidebar.quick_view_changed.connect(self._on_nav_filter_changed)
         self.sidebar.media_label_changed.connect(self._on_nav_filter_changed)
         self.sidebar.tags_changed.connect(self._on_tag_selection_changed)
+        self.sidebar.collapse_requested.connect(self.set_sidebar_collapsed)
         self.sidebar.settings_requested.connect(self.action_open_settings)
         self.sidebar.stats_requested.connect(lambda: self.action_show_stats())
         self.sidebar.folder_changed.connect(self._on_nav_filter_changed)
@@ -876,10 +878,8 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         row.add_fixed(self.btn_sort_direction)
 
         self.card_slider = fluent.Slider(Qt.Orientation.Horizontal, row)
-        self.card_slider.setRange(CARD_SIZE_MIN, CARD_SIZE_MAX)
         self.card_slider.setSingleStep(10)
         self.card_slider.setPageStep(40)
-        self.card_slider.setValue(self._settings.card_size)
         self.card_slider.setFixedSize(112, self.sort_combo.sizeHint().height())
         self.card_slider.setAccessibleName(S.card_size_name)
         self.card_slider.setToolTip(S.card_size_tip)
@@ -888,7 +888,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
 
         self.view_selector = fluent.SelectorBar(row)
         self.view_selector.setAccessibleName(S.view_mode_name)
-        for text in (S.seg_view_grid, S.seg_view_list, S.seg_view_board):
+        for text in (S.seg_view_grid, S.seg_view_list):
             self.view_selector.addItem(text)
         self.view_selector.setSelectedIndex(0)
         self.view_selector.setBackgroundVisible(False)
@@ -898,7 +898,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self.view_selector.setFixedWidth(last.right() + 9)
         self.view_selector.selectedIndexChanged.connect(lambda index: self.set_view_mode(VIEW_MODES[max(0, index)]))
         # SelectorBar 比按鈕高，往上移到文字和按鈕對齊，底線仍要露出來
-        host = QWidget(row)
+        host = self.view_switch = QWidget(row)
         self.view_selector.setParent(host)
         shift = (self.view_selector.sizeHint().height() - self.sort_combo.sizeHint().height()) // 2
         self.view_selector.move(0, -shift)
@@ -1035,7 +1035,6 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         view.setDropIndicatorShown(False)
         view.can_reorder = self._can_reorder
         view.courses_dropped.connect(self.reorder_courses)
-        view.zoom_requested.connect(self.step_card_size)
         view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._connect_course_list(view)
         # 用 selectionChanged（currentChanged 會在選取更新前就觸發）
@@ -1047,6 +1046,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
     def _connect_course_list(self, view: CourseListView) -> None:
         """課程清單與看板每一欄共用的操作。"""
         view.drag_started.connect(self._start_course_drag)
+        view.zoom_requested.connect(self.step_card_size)
         view.clicked.connect(lambda _index: self._on_course_clicked())
         view.doubleClicked.connect(self._on_course_double_clicked)
         view.customContextMenuRequested.connect(lambda pos: self._on_course_context_menu(pos, view))
@@ -1062,7 +1062,6 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         board.move_requested.connect(self.move_to_lane)
         board.lane_menu_requested.connect(self._popup_lane_menu)
         board.undo_requested.connect(self.undo_board_move)
-        board.wishlist_requested.connect(lambda: self.sidebar.set_quick_view(QUICK_VIEW_WISHLIST))
         return board
 
     def _setup_shortcuts(self) -> None:
@@ -1217,7 +1216,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
             or size != "all"
             or folder_id is not None
             or cloud_ids is not None
-            or quick_view != QUICK_VIEW_ALL
+            or quick_view not in (QUICK_VIEW_ALL, QUICK_VIEW_BOARD)
             or bool(media_label)
         )
 
@@ -1269,6 +1268,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self.status_count_label.setToolTip(stats)
         self._sync_heading(quick_view, media_label)
 
+        self._sync_view_controls()
         if total_count == 0:
             self.content_stack.setCurrentWidget(self.trash_page if in_trash else self.empty_page)
         elif len(courses) == 0:
@@ -1314,7 +1314,8 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
             combo.setCurrentIndex(0)
             combo.blockSignals(False)
             combo.refresh_width()
-        self.sidebar.set_quick_view(QUICK_VIEW_ALL, emit=False)
+        if not self.shows_board():
+            self.sidebar.set_quick_view(QUICK_VIEW_ALL, emit=False)
         self.sidebar.set_media_label("", emit=False)
         self.sidebar.set_folder(None, emit=False)
         self.sidebar.set_cloud_folder("", emit=False)
@@ -1380,8 +1381,12 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
 
     def _apply_breakpoints(self) -> None:
         """依視窗寬度決定詳細面板固定或滑出，以及導覽是否收成圖示窄列。"""
-        docked = self.width() >= (self.BOARD_DOCK_MIN_WIDTH if self.shows_board() else self.DOCK_MIN_WIDTH)
-        compact = self.width() < self.COMPACT_BELOW
+        narrow = self.width() < self.COMPACT_BELOW
+        compact = narrow or self._settings.sidebar_collapsed
+        self.sidebar.set_can_expand(not narrow)
+        self.act_collapse_sidebar.setEnabled(not narrow)
+        self.act_collapse_sidebar.setChecked(compact)
+        docked = self.width() >= (self._board_dock_width() if self.shows_board() else self.DOCK_MIN_WIDTH)
         if docked == self._docked and compact == self.sidebar.is_compact():
             return
         self.sidebar.set_compact(compact)
@@ -1398,6 +1403,18 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self._apply_pane_widths()
         self._sync_drawer()
         self._sync_drawer_toggle_widgets()
+
+    def _board_dock_width(self) -> int:
+        """視窗至少要這麼寬，看板的五欄和固定的詳細面板才都放得下。
+
+        側欄一律以展開計算：收合是為了讓看板變寬，不可以因此把詳細面板固定進來。
+        """
+        return self._sidebar_width + BoardView.full_width() + self.SHELF_PADDING + self._drawer_width + 3 * self.GAP
+
+    def set_sidebar_collapsed(self, collapsed: bool) -> None:
+        self._remember_pane_widths()
+        self._settings.sidebar_collapsed = collapsed
+        self._apply_breakpoints()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -1493,16 +1510,9 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
     def set_view_mode(self, mode: ViewMode) -> None:
         self._settings.view_mode = mode.value
         self.view_selector.setSelectedIndex(VIEW_MODES.index(mode))
-        actions = (self.act_view_grid, self.act_view_list, self.act_view_board)
-        actions[VIEW_MODES.index(mode)].setChecked(True)
-
-        # 願望清單與回收桶沒有保存流程，選了看板也用卡片顯示
-        shown = ViewMode.LIST if mode == ViewMode.LIST else ViewMode.GRID
-        self.course_delegate.set_view_mode(shown)
-        self._apply_list_view_mode(self.course_view, shown)
-        if self.content_stack.currentWidget() in (self.course_view, self.board):
-            self._show_course_page()
-            self._sync_board_selection()
+        self.course_delegate.set_view_mode(mode)
+        self._apply_list_view_mode(self.course_view, mode)
+        self._sync_view_controls()
 
     @staticmethod
     def _apply_list_view_mode(view: QListView, mode: ViewMode) -> None:
@@ -2815,6 +2825,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
 
         # 2. 檢視模式、卡片大小與自己取的檢視名稱
         self.course_delegate.set_card_size(self._settings.card_size)
+        self.board.set_scale(self._settings.board_scale)
         self.sidebar.set_quick_names(self._settings.view_names)
         self.set_view_mode(self._settings.get_view_mode())
 

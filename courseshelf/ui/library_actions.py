@@ -19,6 +19,10 @@ from courseshelf.db import QUICK_VIEW_ALL, QUICK_VIEW_TRASH
 from courseshelf.i18n import S
 from courseshelf.logging_setup import get_logger
 from courseshelf.models import (
+    BOARD_SCALE_DEFAULT,
+    BOARD_SCALE_MAX,
+    BOARD_SCALE_MIN,
+    CARD_SIZE_DEFAULT,
     CARD_SIZE_MAX,
     CARD_SIZE_MIN,
     DESCENDING_SORTS,
@@ -43,6 +47,7 @@ else:
 
 
 CARD_SIZE_STEP = 20
+BOARD_SCALE_STEP = 10
 
 
 class LibraryActions(_Base):
@@ -52,6 +57,7 @@ class LibraryActions(_Base):
         self._sort_descending: bool | None = self._settings.sort_descending
         self._shuffle_seed = random.getrandbits(32)
         self._color_task: CoverColorTask | None = None
+        self._library_stopped = False
         self._palettes: dict[str, str] = {}
         self._color_timer = QTimer(self)
         self._color_timer.setSingleShot(True)
@@ -134,12 +140,23 @@ class LibraryActions(_Base):
         self._sync_heading(view, self.sidebar.current_media_label())
         self._save_settings()
 
+    def _sync_card_slider(self) -> None:
+        """拉桿的範圍與位置：看板用百分比，卡片與清單用卡片寬度。"""
+        board = self.shows_board()
+        low, high = (BOARD_SCALE_MIN, BOARD_SCALE_MAX) if board else (CARD_SIZE_MIN, CARD_SIZE_MAX)
+        slider = self.card_slider
+        slider.blockSignals(True)
+        slider.setRange(low, high)
+        slider.setValue(self._settings.board_scale if board else self._settings.card_size)
+        slider.blockSignals(False)
+
     def set_card_size(self, size: int) -> None:
+        if self.shows_board():
+            self.set_board_scale(size)
+            return
         size = max(CARD_SIZE_MIN, min(CARD_SIZE_MAX, size))
         self._settings.card_size = size
-        self.card_slider.blockSignals(True)
-        self.card_slider.setValue(size)
-        self.card_slider.blockSignals(False)
+        self._sync_card_slider()
         view = self.course_view
         first = view.indexAt(QPoint(view.viewport().width() // 4, 12)) if view.verticalScrollBar().value() else None
         self.course_delegate.set_card_size(size)
@@ -148,7 +165,13 @@ class LibraryActions(_Base):
             view.scrollTo(first, view.ScrollHint.PositionAtTop)
 
     def step_card_size(self, steps: int) -> None:
-        self.set_card_size(self._settings.card_size + steps * CARD_SIZE_STEP)
+        if self.shows_board():
+            self.set_board_scale(self._settings.board_scale + steps * BOARD_SCALE_STEP)
+        else:
+            self.set_card_size(self._settings.card_size + steps * CARD_SIZE_STEP)
+
+    def reset_card_size(self) -> None:
+        self.set_card_size(BOARD_SCALE_DEFAULT if self.shows_board() else CARD_SIZE_DEFAULT)
 
     # ---- 拖曳與手動排序 ----
     def is_in_trash(self) -> bool:
@@ -399,6 +422,7 @@ class LibraryActions(_Base):
 
     def _stop_library(self) -> None:
         """關閉視窗時呼叫；之後資料庫也會關閉，背景結果不能再寫入。"""
+        self._library_stopped = True
         self._color_timer.stop()
         self.drawer.load_folders = lambda _course_id: []
         self.drawer.load_snapshot = lambda _course_id: CourseSnapshot()
@@ -408,6 +432,8 @@ class LibraryActions(_Base):
             self._color_task = None
 
     def _on_cover_colors(self, palettes: dict[str, str]) -> None:
+        if self._library_stopped:  # 關閉視窗前就送出的結果，這時資料庫已經關了
+            return
         self.db.save_cover_colors(palettes)
         self._sync_palettes()
         self.drawer.refresh_colors()
