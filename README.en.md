@@ -17,7 +17,7 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
   - Paste a course URL to automatically fetch the page title, artist/instructor name, and official cover image (`og:image`, JSON-LD, `__NEXT_DATA__`, and Coloso URL slug inference) in the background.
   - Falls back automatically to taking a real `1280×720` webpage screenshot via Windows' built-in headless Microsoft Edge (or Chrome) if no cover image is available, or on demand via the **Capture Webpage Screenshot** button.
 - **Purchase Price & Multi-Currency Spending Summary**:
-  - Track purchase price across `TWD`, `CNY`, `USD`, `JPY`, and `KRW`, sort by price high/low, and view live downloaded counts and per-currency totals in the status bar.
+  - Track purchase price across `TWD`, `CNY`, `USD`, `JPY`, and `KRW` and view live downloaded counts and per-currency totals in the status bar.
 - **Baidu Netdisk & Google Drive Buyer Toolkit**:
   - Dedicated **Cloud URL**, **Passcode**, and **Archive Password** fields. Paste an entire seller delivery message (e.g., Baidu share text with passcode & archive password) to auto-parse and split cleanly (also works via `Ctrl+V` in the main window).
   - One-click **Open Cloud Link**, **Copy Passcode**, **Copy Archive Password**, and **Open Local Folder** in Windows Explorer.
@@ -30,12 +30,16 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
   - Export/import `.zip` backups (`data.json` + `images/`) with Merge (deduplicates by course URL and cloud URL) and Replace All modes, fully backward-compatible with v1 backups.
 
 - **v1.4 workflow**:
-  - **Detail panel and sidebar**: click a course to see its cover, every link and password (one-click copy), local folder and purchase details on the right. The sidebar has quick views (wishlist, links expiring, to organize, needs files…), archive drives and tags. Check several courses to change their status, add tags or delete them at once.
+  - **Detail panel and sidebar**: click a course to see its cover, every link and password (one-click copy), local folder and purchase details on the right. The sidebar has quick views (wishlist, links expiring, to organize, needs files…), archive drives and tags. Check several courses to change their status, rate them, add tags, put them in a folder or move them to the recycle bin at once.
   - **Several cloud resources and your own archive**: besides the seller's link, keep your own archive link, link expiry dates and extra resources (brush packs, subtitle patches, a second share link).
   - **Local folder tools**: scan folder size, video count and file tree in the background (browse it even when the drive is unplugged); follow external drives when their letter changes; rename folders from a template; unpack with 7-Zip or Bandizip in one click, with the archive password filled in.
   - **Upload with Rclone**: copy a ready `rclone copy` command, or upload in the background with progress and a log; finished courses get their status and archive path updated.
   - **Batch duplicate check and wishlist**: paste a seller's list to see what you already own, likely duplicates (matching across Traditional/Simplified Chinese, full/half width and URL variants), wishlist items and what you don't own yet. Mark a wishlist course as purchased in one step.
 - **Backup steps**: every course card shows five steps (download, extract, upload, archive, two copies), so you can see what isn't backed up yet.
+- **Sorting and filters**: sort by date added, modified or purchased, title, artist, rating, price or file size, drag courses into your own order, or shuffle them. Filter by rating, cover color (including any custom color), date added, file size and more.
+- **My folders and ratings**: drag courses into folders in the sidebar; a course can be in several folders, and nothing moves on your disk. Rate each course from 1 to 5 stars.
+- **Recycle bin**: deleted courses can be restored. Deleting for good asks first and makes a backup.
+- **Library statistics**: bar charts for download status, watch progress, artists, tags, spending per year and storage used.
 - **Themes and colors**: light, dark, high contrast or follow the system, plus five muted Morandi color families. Pick them in Settings → Appearance; they apply right away.
 - **Course banner screenshot**: capture the course page's banner with its title and artist (1920 pixels wide) as the cover, and download it to your computer.
 - **Description and syllabus snapshots**: when a course link is read, its description and syllabus are saved as plain text, so you can still read, copy and search them after the page is gone.
@@ -53,7 +57,9 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 | `Ctrl+E` | Edit the selected course |
 | `Ctrl+I` | Show or hide the detail panel |
 | `Ctrl+Shift+D` | Open the batch duplicate check |
-| `Delete` | Delete the selected course (with confirmation dialog) |
+| `Ctrl+A` | Select every course on the page |
+| `F5` / `Ctrl+R` | Reload the library |
+| `Delete` | Move the selected course to the recycle bin |
 
 ---
 

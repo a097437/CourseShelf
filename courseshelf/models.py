@@ -15,7 +15,21 @@ class SortOrder(str, Enum):
     INSTRUCTOR_AZ = "instructor_az"
     TITLE = "title"
     PRICE_DESC = "price_desc"
-    PRICE_ASC = "price_asc"
+    PRICE_ASC = "price_asc"  # v1.8 以前的獨立選項；現在是「價格」加上升冪
+    UPDATED = "updated"
+    PURCHASED = "purchased"
+    RATING = "rating"
+    SIZE = "size"
+    MANUAL = "manual"
+    RANDOM = "random"
+
+
+# 選這幾種排序時，預設由大到小（新到舊）
+DESCENDING_SORTS: frozenset[SortOrder] = frozenset(
+    {SortOrder.RECENT, SortOrder.UPDATED, SortOrder.PURCHASED, SortOrder.RATING, SortOrder.SIZE, SortOrder.PRICE_DESC}
+)
+# 沒有升冪、降冪可言
+UNDIRECTED_SORTS: frozenset[SortOrder] = frozenset({SortOrder.MANUAL, SortOrder.RANDOM})
 
 
 class ViewMode(str, Enum):
@@ -218,6 +232,17 @@ def normalize_iso_date(value: str) -> str:
         return ""
 
 
+MAX_RATING = 5
+
+
+def normalize_rating(value: object) -> int:
+    """評分 1～5；0 代表未評分。"""
+    try:
+        return max(0, min(MAX_RATING, int(value)))  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        return 0
+
+
 class ExpiryState(str, Enum):
     NONE = ""
     SOON = "soon"  # EXPIRY_WARN_DAYS 天內到期
@@ -361,6 +386,7 @@ class CourseInput:
     local_relative_path: str | None = None
     resources: list[CourseResource] | None = None
     snapshot: CourseSnapshot | None = None  # None = 保留原有快照；空白快照 = 清除
+    rating: int | None = None
 
 
 @dataclass
@@ -402,6 +428,13 @@ class Course:
     folder_has_archives: bool = False
     folder_scanned_at: str = ""
     resources: list[CourseResource] = field(default_factory=list)
+    rating: int = 0  # 1～5，0 = 未評分
+    manual_order: int = 0  # 手動排序的位置，0 = 還沒排過
+    deleted_at: str = ""  # 移到回收桶的時間；空白 = 不在回收桶
+
+    @property
+    def is_trashed(self) -> bool:
+        return bool(self.deleted_at)
 
     @property
     def is_wishlist(self) -> bool:
@@ -439,6 +472,16 @@ class QuickViewCounts:
     pending_work: int = 0
     needs_refill: int = 0
     cloud: int = 0
+    trash: int = 0
+
+
+@dataclass(frozen=True)
+class Folder:
+    """使用者自己建立的課程資料夾；只是分類，不對應電腦裡的檔案。"""
+
+    id: int
+    name: str
+    count: int = 0
 
 
 @dataclass(frozen=True)

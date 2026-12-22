@@ -24,10 +24,14 @@
 | `courseshelf/i18n.py` | **所有介面文字**。`Strings` 的預設值是繁體中文，`ENGLISH` 字典是英文，`SIMPLIFIED` 字典是簡體中文；`set_language()` 在啟動時切換 |
 | `courseshelf/db.py` | SQLite 存取與遷移（`MIGRATIONS` 清單） |
 | `courseshelf/models.py` | 資料類別與列舉（下載狀態、擁有狀態、字幕類型…） |
-| `courseshelf/backup.py` | `.zip` 備份匯出／匯入（格式 v4，需能讀 v1～v3） |
+| `courseshelf/backup.py` | `.zip` 備份匯出／匯入（格式 v5，需能讀 v1～v4） |
 | `courseshelf/hanzi.py` | 繁簡互通的比對：`fold` 用在程式內比對，`glob_pattern` 用在 SQLite 搜尋。只比字形，不處理用詞差異（軟體／软件） |
 | `courseshelf/dup_checker.py` | 買前批次查重，以及全庫兩兩比對名稱（`similar_pairs`） |
 | `courseshelf/health_check.py`、`ui/health_dialog.py` | 資料庫健檢：遺失的資料夾、重複課程、孤兒圖片。前者只做檢查與清理，不碰資料庫與介面 |
+| `courseshelf/cover_colors.py` | 封面顏色：擷取主要色、常用色名稱與相近顏色的比對 |
+| `courseshelf/library_stats.py`、`ui/stats_dialog.py` | 資料庫統計：前者只計算數字，後者是視窗與橫條圖 `BarChart` |
+| `courseshelf/ui/library_actions.py` | `MainWindow` 的一部分（mixin）：排序、資料夾、評分、回收桶、統計與重新載入 |
+| `courseshelf/ui/filter_picker.py`、`ui/star_rating.py`、`ui/course_drag.py`、`ui/background.py` | 可複選的篩選與自訂顏色、評分星星、拖曳課程、背景工作的共用基底 |
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
 | `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
 | `courseshelf/rclone.py` | Rclone 上傳 |
@@ -58,6 +62,10 @@
 7. **不可覆寫使用者的系統剪貼簿**。測試若一定要用，先存起來、結束後還原；截圖腳本不可呼叫會寫入剪貼簿的功能。
 8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。
 
+9. **刪除課程一律走回收桶**（`MainWindow.move_to_trash`）。`db.delete_course` 是永久刪除，只給 `delete_forever` 使用，它會先詢問並備份。
+   - 新增查詢課程的 SQL 時，要排除 `deleted_at` 不是空白的課程；只有孤兒圖片檢查與備份需要包含回收桶。
+10. **「我的資料夾」只是程式裡的分類**，和本機資料夾（`folder_path`）無關，不可因此移動或刪除使用者的檔案。
+
 ## FluentQt 與 PySide6 6.9 注意事項
 
 - **版本綁定**：FluentQt 1.13.5 要求 `PySide6-Essentials==6.9.3`、`shiboken6==6.9.3`，只支援 Python 3.11～3.13。升級 FluentQt 時，`pyproject.toml` 與 `requirements.txt` 的版本要一起改。
@@ -77,9 +85,13 @@
 - **主視窗是 FluentQt 的 `Window`，不是 `QMainWindow`**：沒有選單列，全部功能收在指令列的「更多」選單。新增動作時要放進其中一個子選單，快捷鍵才會自動掛到視窗上（`tests/test_fluent_main_window.py` 會檢查）。`statusBar()` 回傳自製的 `StatusStrip`。
 - **窄視窗的詳細面板**：小於 1100 像素時移進 `DrawerView`。它的 `isOpen()` 要等動畫結束才會變，判斷開關要用 `is_drawer_visible()`。
 - **PySide6 綁定的缺口**：`ListView`、`DataGrid` 的 `setSelectionMode` 會出現 `NameError`，要寫成 `QAbstractItemView.setSelectionMode(清單, 模式)`；`FluentMenu.addMenu("文字")` 會得到一般 `QMenu`，子選單一律用 `fluent.submenu()`。
-- **課程清單上方固定兩排**：`CommandRow` 是標題與指令，`ViewRow` 是篩選與檢視方式。新增篩選用 `FilterCombo` 並加進 `filter_menu`，沒有選條件時不顯示，不要再把每個篩選都攤在畫面上。`FilterCombo` 是下拉按鈕，方法名稱沿用 `QComboBox`。
+- **課程清單上方固定兩排**：`CommandRow` 是標題與指令，`ViewRow` 是篩選與檢視方式。新增篩選用 `FilterCombo`（可複選的用 `MultiFilter`）並加進 `filter_menu`，沒有選條件時不顯示，不要再把每個篩選都攤在畫面上。`FilterCombo` 是下拉按鈕，方法名稱沿用 `QComboBox`。
 - **不使用 FluentQt 的 `CommandBar`**：它會留下重複的隱藏按鈕與英文名稱，改用自製的 `CommandRow`。
 - **FluentQt 自帶英文文字**（視窗按鈕、清除搜尋、關閉提示等）：新增元件時要把提示與朗讀名稱換成 `S` 裡的文字，測試會檢查。
+- **`RatingControl` 以半顆星為單位**，未評分是 -1；一律用 `StarRating`，它只給整顆星，也能用鍵盤操作。
+- **`InfoBar` 的說明圖示會畫成星號**（FluentQt 1.13.5），所以 `InfoStrip.set_informational` 把圖示隱藏。
+- **圖表**：每張圖只用一個強調色，數值直接標在橫條末端；只有一項時列出數字，不畫圖。
+- **背景工作的結果可能在視窗關閉後才回來**：在 `_stop_library` 取消並中斷連線，資料庫關閉後不可再讀寫。
 - **計時器一律指定綁定物件**：寫成 `QTimer.singleShot(毫秒, self, 函式)`。PySide6 6.9 不會在物件刪除後自動取消排程，觸發時會出現 `RuntimeError`。
 - **不要對 Qt 內部建立的選單呼叫 `QAction.menu()`**（例如選單列的「更多」按鈕）。PySide6 6.9 在暫時物件被回收時，會連帶刪掉真正的選單。
 - **簡體中文的字型**：正黑體的逗號與句號在字的正中間，所以簡體介面改用微軟雅黑（`fluent.apply_language_font`）。FluentQt 載入主題時會把系統字型排進替代清單，一定要在建立 `ThemeManager` 之前呼叫。
@@ -103,7 +115,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 437 個測試，必須全部通過才能提交。
+- 目前共 480 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -125,6 +137,16 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-22 · Claude Code → Codex（v1.9.0：排序、篩選、資料夾、回收桶與統計）
+
+- **已完成**：內容見 `CHANGELOG.md` 的 v1.9.0。資料庫結構第 5 版（評分、手動順序、刪除時間、資料夾、封面顏色）與備份格式 v5。
+- **使用者的決定**：參考圖中用白線畫掉的「存為智慧資料夾」與「形狀」不要加。
+- **行為改變**：刪除課程改成移到回收桶，不再詢問；永久刪除與清空才會詢問，並先自動備份。回收桶不會自動清除。
+- **封面顏色**：顯示清單後在背景分析，結果存在 `cover_colors`，每張封面只分析一次；不放進備份，匯入後會重新分析。
+- **發布**：使用者已同意推送、合併並發布，結果以 [v1.9.0 發布頁](https://github.com/a097437/CourseShelf/releases/tag/v1.9.0) 為準。480 個測試通過，三組介面健檢都是 0；打包後的程式能開啟並升級 v1.6.0 的資料。1,500 門課重新整理約 0.12 秒，和 v1.8.0 相同。
+- **尚未驗證**：用滑鼠實際拖曳（測試只送出模擬的拖放事件）、螢幕閱讀器、真實封面大量分析時的顏色準確度。
+- **下一步**：沒有進行中的工作。使用者問過色環配色的技能，已建議 `meodai/skill.color-expert`，尚未檢查內容，也沒有安裝。
 
 ### 2026-12-22 · Claude Code → Codex（v1.8.0：簡體中文、繁簡搜尋與版面整理）
 

@@ -35,6 +35,7 @@ class AppSettings:
     glass_transparency: int = DEFAULT_GLASS_TRANSPARENCY  # 0～100，越大越透明
     view_mode: str = ViewMode.GRID.value
     sort_order: str = SortOrder.RECENT.value
+    sort_descending: bool | None = None  # None = 該排序的預設方向
     window_geometry_b64: str = ""
     window_maximized: bool = False
     splitter_sizes: list[int] | None = None
@@ -82,6 +83,10 @@ class AppSettings:
         except ValueError:
             return ViewMode.GRID
 
+    def __post_init__(self) -> None:
+        if self.sort_order == SortOrder.PRICE_ASC.value:  # v1.8 以前的「價格：低 → 高」
+            self.sort_order, self.sort_descending = SortOrder.PRICE_DESC.value, False
+
     def get_sort_order(self) -> SortOrder:
         try:
             return SortOrder(self.sort_order)
@@ -112,6 +117,7 @@ class SettingsStore:
                 glass_transparency=_percent(raw.get("glass_transparency"), DEFAULT_GLASS_TRANSPARENCY),
                 view_mode=str(raw.get("view_mode", ViewMode.GRID.value)),
                 sort_order=str(raw.get("sort_order", SortOrder.RECENT.value)),
+                sort_descending=raw["sort_descending"] if isinstance(raw.get("sort_descending"), bool) else None,
                 window_geometry_b64=str(raw.get("window_geometry_b64", "")),
                 window_maximized=bool(raw.get("window_maximized", False)),
                 splitter_sizes=(

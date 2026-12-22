@@ -29,7 +29,7 @@ class Strings:
     action_add_course: str = "新增課程"
     action_add_course_menu: str = "新增課程(&N)..."
     action_edit_course: str = "編輯選取課程(&E)..."
-    action_delete_course: str = "刪除選取課程(&D)"
+    action_delete_course: str = "移到回收桶(&D)"
     action_quick_paste: str = "從剪貼簿快速新增(&V)"
     action_copy_list_btn: str = "複製清單"
     action_copy_url_list: str = "複製網址與標題"
@@ -100,11 +100,10 @@ class Strings:
     search_placeholder: str = "搜尋課程名稱、繪師／講師、標籤、筆記、路徑或課程大綱（Ctrl+F）..."
     search_short_hint: str = "搜尋課程（Ctrl+F）"
     btn_filter: str = "篩選"
-    sort_recent: str = "最近加入"
-    sort_instructor_az: str = "繪師／講師 A→Z"
+    sort_recent: str = "加入時間"
+    sort_instructor: str = "繪師／講師"
     sort_title: str = "課程名稱"
-    sort_price_desc: str = "價格：高 → 低"
-    sort_price_asc: str = "價格：低 → 高"
+    sort_price: str = "價格"
     filter_download_all: str = "全部下載狀態"
     filter_watch_all: str = "全部觀看進度"
     filter_attr_all: str = "全部字幕／素材"
@@ -147,7 +146,7 @@ class Strings:
     context_mark_watch: str = "標記觀看進度"
     context_mark_download: str = "標記下載狀態"
     context_edit: str = "編輯課程（Ctrl+E）"
-    context_delete: str = "刪除課程（Delete）"
+    context_delete: str = "移到回收桶（Delete）"
 
     # 狀態與屬性名稱
     dl_not_downloaded: str = "未下載"
@@ -180,7 +179,6 @@ class Strings:
     detail_folder_missing_title: str = "找不到本機資料夾"
     detail_folder_missing_msg: str = "目前找不到以下資料夾，請確認路徑是否正確，或外接硬碟是否已連接：\n\n{path}"
     detail_no_url: str = "未填寫網址"
-    detail_btn_delete: str = "刪除"
 
     # 新增／編輯對話框
     form_add_title: str = "新增課程"
@@ -214,7 +212,7 @@ class Strings:
     form_image_label: str = "課程封面："
     form_btn_save: str = "儲存"
     form_btn_cancel: str = "取消"
-    form_btn_delete: str = "刪除此課程"
+    form_btn_delete: str = "移到回收桶"
 
     # 網址自動辨識與重複提醒
     url_recognized_coloso_with_instructor: str = "已自動辨識：{site}（推測繪師／講師：{instructor}）"
@@ -263,8 +261,8 @@ class Strings:
     # 表單驗證與確認對話框
     validation_title_required_title: str = "請填寫課程名稱"
     validation_title_required_msg: str = "「課程名稱」為必填欄位，請輸入名稱後再儲存。"
-    confirm_delete_title: str = "確認刪除課程"
-    confirm_delete_msg: str = "確定要刪除「{title}」嗎？\n相關的封面圖片也會一併刪除，此動作無法復原。"
+    confirm_delete_title: str = "永久刪除課程"
+    confirm_delete_msg: str = "確定要永久刪除「{title}」嗎？\n收藏紀錄與封面圖片會一起刪除，硬碟和雲端上的課程檔案不會更動。此動作無法復原。"
 
     # 站別名稱（網址解析用）
     site_coloso_kr: str = "韓國站"
@@ -286,7 +284,7 @@ class Strings:
     status_quick_paste_nothing: str = "剪貼簿中沒有可辨識的網址、雲端分享文或圖片"
     status_added: str = "已新增課程：{title}"
     status_updated: str = "已更新課程：{title}"
-    status_deleted: str = "已刪除課程：{title}"
+    status_deleted: str = "已移到回收桶：{title}（可從左側「回收桶」還原）"
 
     # 備份匯出／匯入
     export_dialog_title: str = "匯出課程收藏簿備份"
@@ -489,20 +487,17 @@ class Strings:
     batch_clear: str = "取消全選"
     batch_set_status: str = "下載狀態"
     batch_add_tags: str = "加標籤…"
-    batch_move: str = "移到…"
+    batch_organize: str = "整理"
     batch_move_owned: str = "移到已購買"
     batch_move_wishlist: str = "移到願望清單"
-    batch_delete: str = "刪除"
+    batch_delete: str = "移到回收桶"
     batch_tags_title: str = "批次加標籤"
     batch_tags_action: str = "加上標籤"
     batch_tags_prompt: str = "要加到 {count} 門課程的標籤（以逗號分隔）："
-    batch_delete_title: str = "刪除已勾選課程"
-    batch_delete_msg: str = (
-        "確定要刪除已勾選的 {count} 門課程嗎？\n\n"
-        "刪除前會先在備份資料夾自動留一份安全備份。"
-    )
+    batch_delete_title: str = "移到回收桶"
+    batch_delete_msg: str = "要把已勾選的 {count} 門課程移到回收桶嗎？\n之後可以從左側「回收桶」還原。"
     status_batch_updated: str = "已更新 {count} 門課程"
-    status_batch_deleted: str = "已刪除 {count} 門課程"
+    status_batch_deleted: str = "已把 {count} 門課程移到回收桶"
 
     form_section_basic: str = "基本資料"
     form_section_files: str = "雲端與檔案"
@@ -560,7 +555,7 @@ class Strings:
     action_view_tree: str = "檢視目錄樹"
     context_folder_menu: str = "本機資料夾"
     context_scan_folder: str = "掃描資料夾"
-    batch_folder: str = "資料夾"
+    batch_folder: str = "本機資料夾"
     scan_progress: str = "正在掃描資料夾 {done}/{total}：{title}"
     scan_btn_cancel: str = "取消"
     scan_done: str = "掃描完成：{ok} 個資料夾，{relocated} 個已更新位置，{failed} 個找不到"
@@ -820,7 +815,7 @@ class Strings:
     drawer_assets: str = "素材"
     drawer_integrity: str = "完整性"
     drawer_added_label: str = "加入日期"
-    drawer_delete_course: str = "刪除這門課程…"
+    drawer_delete_course: str = "移到回收桶"
     fmt_status_separator: str = " ｜ "
     fmt_name_separator: str = "｜"
     action_health_check: str = "資料庫健檢與清理…"
@@ -880,8 +875,7 @@ class Strings:
     health_field_url: str = "課程網址"
     health_btn_ignore: str = "這些不是重複的課"
     health_btn_restore: str = "重新列出已標記的（{count} 對）"
-    health_btn_delete: str = "刪除"
-    health_delete_msg: str = "確定要刪除「{title}」嗎？\n只會刪除收藏紀錄與封面圖片，硬碟和雲端上的課程檔案不會更動。此動作無法復原。"
+    health_btn_delete: str = "移到回收桶"
     health_image_hint: str = "沒有任何課程使用的封面與縮圖。剛建立的檔案和不是本程式產生的檔案只會列出，不會刪除。"
     health_image_none: str = "沒有多餘的圖片"
     health_col_file: str = "檔名"
@@ -932,6 +926,147 @@ class Strings:
     err_update_sha256: str = "安裝檔 SHA-256 安全雜湊校驗失敗，已拒絕執行。"
     err_update_no_installer: str = "找不到有效的安裝程式：{path}"
 
+    # ---- v1.9：排序、篩選、資料夾、回收桶與統計 ----
+    sort_updated: str = "修改時間"
+    sort_rating: str = "評分"
+    sort_size: str = "檔案大小"
+    sort_purchased: str = "購買日期"
+    sort_manual: str = "手動排序"
+    sort_random: str = "隨機排序"
+    sort_is_descending: str = "由大到小、由新到舊"
+    sort_is_ascending: str = "由小到大、由舊到新"
+    sort_direction_name: str = "排序方向"
+    sort_shuffle_again: str = "重新隨機排列"
+    sort_manual_hint: str = "手動排序：直接拖曳課程就能調整順序"
+    manual_move: str = "調整順序"
+    manual_first: str = "移到最前面"
+    manual_earlier: str = "往前移"
+    manual_later: str = "往後移"
+    manual_last: str = "移到最後面"
+    filter_clear: str = "清除"
+    filter_added_name: str = "加入時間"
+    filter_added_all: str = "全部加入時間"
+    filter_added_today: str = "今天加入"
+    filter_added_week: str = "最近 7 天加入"
+    filter_added_month: str = "最近 30 天加入"
+    filter_added_year: str = "今年加入"
+    filter_size_name: str = "檔案大小"
+    filter_size_all: str = "全部檔案大小"
+    filter_size_small: str = "小於 5 GB"
+    filter_size_medium: str = "5～20 GB"
+    filter_size_large: str = "20 GB 以上"
+    filter_size_unknown: str = "還沒有檔案大小"
+    rating_name: str = "評分"
+    form_rating_label: str = "評分："
+    rating_none: str = "未評分"
+    rating_star: str = "★{count}"
+    rating_value: str = "{count} 顆星"
+    rating_tip: str = "點星星評分，再點同一顆可以清除"
+    status_rated: str = "評分已更新"
+    color_name: str = "封面顏色"
+    color_mono: str = "黑白"
+    color_black: str = "黑色"
+    color_white: str = "白色"
+    color_gray: str = "灰色"
+    color_brown: str = "棕色"
+    color_pink: str = "粉紅色"
+    color_red: str = "紅色"
+    color_orange: str = "橘色"
+    color_yellow: str = "黃色"
+    color_green: str = "綠色"
+    color_teal: str = "青色"
+    color_blue: str = "藍色"
+    color_purple: str = "紫色"
+    color_custom: str = "自訂顏色…"
+    color_custom_title: str = "自訂封面顏色"
+    color_custom_hint: str = "列出封面含有相近顏色的課程。"
+    color_custom_apply: str = "套用"
+    color_custom_cancel: str = "取消"
+    color_label_hex: str = "色碼"
+    color_label_red: str = "紅"
+    color_label_green: str = "綠"
+    color_label_blue: str = "藍"
+    color_label_value: str = "亮度"
+    nav_trash: str = "回收桶"
+    nav_trash_tip: str = "已刪除的課程，可以還原或永久刪除"
+    trash_bar_title: str = "回收桶裡的課程不會出現在其他地方"
+    trash_bar_message: str = "可以還原，或永久刪除；不會自動清除。"
+    trash_empty_btn: str = "清空回收桶"
+    trash_page_title: str = "回收桶是空的"
+    trash_page_body: str = "移到回收桶的課程會出現在這裡。"
+    trash_restore: str = "還原"
+    trash_delete_forever: str = "永久刪除…"
+    trash_delete_action: str = "永久刪除"
+    trash_delete_many: str = "確定要永久刪除這 {count} 門課程嗎？\n收藏紀錄與封面圖片會一起刪除，硬碟和雲端上的課程檔案不會更動。\n刪除前會先在備份資料夾自動留一份安全備份。"
+    status_restored: str = "已還原 {count} 門課程"
+    status_deleted_forever: str = "已永久刪除 {count} 門課程"
+    status_trash_readonly: str = "這門課在回收桶裡，請先還原再編輯"
+    severity_info: str = "說明"
+    nav_section_folders: str = "我的資料夾"
+    nav_folders_empty: str = "用資料夾整理課程，一門課可以放進好幾個資料夾"
+    nav_folders_all: str = "全部資料夾"
+    nav_folders_none: str = "未放入資料夾"
+    folder_new: str = "新增資料夾…"
+    folder_new_title: str = "新增資料夾"
+    folder_name_prompt: str = "資料夾名稱："
+    folder_new_action: str = "新增"
+    folder_rename: str = "重新命名…"
+    folder_rename_title: str = "重新命名資料夾"
+    folder_rename_action: str = "儲存"
+    folder_up: str = "往上移"
+    folder_down: str = "往下移"
+    folder_delete: str = "刪除資料夾…"
+    folder_delete_action: str = "刪除資料夾"
+    folder_delete_msg: str = "確定要刪除資料夾「{name}」嗎？\n裡面的 {count} 門課程都會保留，只是不再歸在這個資料夾。"
+    folder_error_title: str = "無法儲存資料夾"
+    folder_put_in: str = "加入資料夾"
+    folder_take_out: str = "從「{name}」移出"
+    status_foldered: str = "已把 {count} 門課程加入「{name}」"
+    status_unfoldered: str = "已把 {count} 門課程從「{name}」移出"
+    drawer_folders: str = "資料夾"
+    drag_courses: str = "{count} 門課程"
+    action_reload: str = "重新載入(&R)"
+    status_reloaded: str = "已重新載入，共 {count} 門課程"
+    action_stats: str = "資料庫統計…"
+    stats_title: str = "資料庫統計"
+    stats_close: str = "關閉"
+    stats_tab_overview: str = "總覽"
+    stats_tab_content: str = "講師與標籤"
+    stats_tab_spending: str = "購買"
+    stats_tab_storage: str = "儲存空間"
+    stats_courses: str = "全部課程"
+    stats_owned: str = "已購買"
+    stats_wishlist: str = "願望清單"
+    stats_finished: str = "已看完"
+    stats_average_rating: str = "平均評分"
+    stats_download: str = "下載狀態"
+    stats_watch: str = "觀看進度"
+    stats_rating: str = "評分"
+    stats_added_year: str = "每年加入"
+    stats_instructors: str = "課程最多的講師"
+    stats_tags: str = "最常用的標籤"
+    stats_channels: str = "購買管道"
+    stats_spent: str = "總花費"
+    stats_spent_year: str = "每年花費（{currency}）"
+    stats_undated: str = "沒有日期"
+    stats_not_set: str = "沒有填寫"
+    stats_course_files: str = "課程檔案"
+    stats_total_size: str = "總大小"
+    stats_videos: str = "影片"
+    stats_scanned: str = "已掃描資料夾"
+    stats_database: str = "資料庫"
+    stats_covers: str = "封面圖片"
+    stats_backups: str = "自動備份"
+    stats_program_files: str = "程式資料佔用的空間"
+    stats_media: str = "各歸檔位置的課程檔案"
+    stats_calculating: str = "計算中…"
+    stats_size_note: str = "課程檔案大小來自上次掃描本機資料夾的結果。"
+    stats_none: str = "還沒有資料"
+    fmt_label_value: str = "{label}：{value}"
+    stats_files: str = "{count} 個檔案，{size}"
+    err_folder_name_empty: str = "請輸入資料夾名稱。"
+    err_folder_exists: str = "已經有名為「{name}」的資料夾。"
+
 
 S = Strings()
 
@@ -949,7 +1084,7 @@ ENGLISH: dict[str, str] = {
     "action_add_course": "Add course",
     "action_add_course_menu": "&New course...",
     "action_edit_course": "&Edit selected course...",
-    "action_delete_course": "&Delete selected course",
+    "action_delete_course": "Move to recycle bin (&D)",
     "action_quick_paste": "Quick add from clip&board",
     "action_copy_url_list": "Copy URLs and titles",
     "action_copy_cloud_list": "Copy Baidu links and titles",
@@ -1008,11 +1143,10 @@ ENGLISH: dict[str, str] = {
     "search_placeholder": "Search titles, artists, tags, notes, paths or syllabuses (Ctrl+F)...",
     "search_short_hint": "Search courses (Ctrl+F)",
     "btn_filter": "Filter",
-    "sort_recent": "Recently added",
-    "sort_instructor_az": "Artist A→Z",
+    "sort_recent": "Date added",
+    "sort_instructor": "Artist",
     "sort_title": "Title",
-    "sort_price_desc": "Price: high → low",
-    "sort_price_asc": "Price: low → high",
+    "sort_price": "Price",
     "filter_download_all": "All downloads",
     "filter_watch_all": "All progress",
     "filter_attr_all": "Subtitles & assets",
@@ -1042,7 +1176,7 @@ ENGLISH: dict[str, str] = {
     "context_mark_watch": "Set watch progress",
     "context_mark_download": "Set download status",
     "context_edit": "Edit course (Ctrl+E)",
-    "context_delete": "Delete course (Delete)",
+    "context_delete": "Move to recycle bin (Delete)",
     "dl_not_downloaded": "Not downloaded",
     "dl_downloading": "Downloading",
     "dl_pending_extract": "To extract and sort",
@@ -1069,7 +1203,6 @@ ENGLISH: dict[str, str] = {
     "detail_folder_missing_title": "Local folder not found",
     "detail_folder_missing_msg": "This folder can't be found. Check the path, or connect the external drive:\n\n{path}",
     "detail_no_url": "No URL",
-    "detail_btn_delete": "Delete",
     "form_add_title": "Add course",
     "form_edit_title": "Edit course",
     "form_url_label": "Course URL:",
@@ -1101,7 +1234,7 @@ ENGLISH: dict[str, str] = {
     "form_image_label": "Cover:",
     "form_btn_save": "Save",
     "form_btn_cancel": "Cancel",
-    "form_btn_delete": "Delete course",
+    "form_btn_delete": "Move to recycle bin",
     "url_recognized_coloso_with_instructor": "Recognized: {site} (artist looks like {instructor})",
     "url_recognized_site_only": "Site: {site}",
     "url_non_https_hint": "Note: \"Open course page\" only accepts https:// URLs.",
@@ -1142,8 +1275,8 @@ ENGLISH: dict[str, str] = {
     "url_invalid_scheme_msg": "To keep your PC safe, \"Open course page\" only opens URLs that start with https://.",
     "validation_title_required_title": "Enter a course title",
     "validation_title_required_msg": "The course title is required. Enter one before saving.",
-    "confirm_delete_title": "Delete course?",
-    "confirm_delete_msg": "Delete \"{title}\"?\nIts cover image is deleted too. This can't be undone.",
+    "confirm_delete_title": "Delete permanently?",
+    "confirm_delete_msg": "Permanently delete \"{title}\"?\nThe record and its cover image are deleted. Course files on your drives and in the cloud aren't touched. This can't be undone.",
     "site_coloso_kr": "Korea",
     "site_coloso_global": "Global",
     "site_coloso_jp": "Japan",
@@ -1161,7 +1294,7 @@ ENGLISH: dict[str, str] = {
     "status_quick_paste_nothing": "The clipboard has no URL, cloud share text or image to add",
     "status_added": "Added: {title}",
     "status_updated": "Updated: {title}",
-    "status_deleted": "Deleted: {title}",
+    "status_deleted": "Moved to the recycle bin: {title} (restore it from Recycle bin on the left)",
     "export_dialog_title": "Export CourseShelf backup",
     "export_dialog_filter": "ZIP backup (*.zip)",
     "export_default_filename": "courseshelf-backup-{date}.zip",
@@ -1333,17 +1466,17 @@ ENGLISH: dict[str, str] = {
     "batch_clear": "Clear selection",
     "batch_set_status": "Download status",
     "batch_add_tags": "Add tags…",
-    "batch_move": "Move to…",
+    "batch_organize": "Organize",
     "batch_move_owned": "Move to owned",
     "batch_move_wishlist": "Move to wishlist",
-    "batch_delete": "Delete",
+    "batch_delete": "Move to recycle bin",
     "batch_tags_title": "Add tags",
     "batch_tags_action": "Add tags",
     "batch_tags_prompt": "Tags to add to {count} courses (comma-separated):",
-    "batch_delete_title": "Delete selected courses",
-    "batch_delete_msg": "Delete the {count} selected courses?\n\nA safety backup is saved to the backups folder first.",
+    "batch_delete_title": "Move to recycle bin",
+    "batch_delete_msg": "Move the {count} selected courses to the recycle bin?\nYou can restore them from Recycle bin on the left.",
     "status_batch_updated": "Updated {count} courses",
-    "status_batch_deleted": "Deleted {count} courses",
+    "status_batch_deleted": "Moved {count} courses to the recycle bin",
     "form_section_basic": "Basics",
     "form_section_files": "Cloud & files",
     "form_section_purchase": "Purchase & status",
@@ -1398,7 +1531,7 @@ ENGLISH: dict[str, str] = {
     "action_view_tree": "View folder tree",
     "context_folder_menu": "Local folder",
     "context_scan_folder": "Scan folder",
-    "batch_folder": "Folders",
+    "batch_folder": "Local folders",
     "scan_progress": "Scanning folders {done}/{total}: {title}",
     "scan_btn_cancel": "Cancel",
     "scan_done": "Scan finished: {ok} folders, {relocated} moved, {failed} not found",
@@ -1657,7 +1790,7 @@ ENGLISH: dict[str, str] = {
     "drawer_assets": "Extras",
     "drawer_integrity": "Completeness",
     "drawer_added_label": "Added",
-    "drawer_delete_course": "Delete this course…",
+    "drawer_delete_course": "Move to recycle bin",
     "fmt_status_separator": " | ",
     "fmt_name_separator": " | ",
     "action_health_check": "Library health check…",
@@ -1718,7 +1851,6 @@ ENGLISH: dict[str, str] = {
     "health_btn_ignore": "Not duplicates",
     "health_btn_restore": "Show marked pairs again ({count})",
     "health_btn_delete": "Delete",
-    "health_delete_msg": "Delete \"{title}\"?\nOnly the record and its cover image are deleted. Course files on your drives and in the cloud aren't touched. This can't be undone.",
     "health_image_hint": "Covers and thumbnails that no course uses. New files and files this app didn't create are listed but never deleted.",
     "health_image_none": "No unused images",
     "health_col_file": "File",
@@ -1768,6 +1900,145 @@ ENGLISH: dict[str, str] = {
     "err_update_size": "The installer size doesn't match (expected {expected} bytes, got {actual} bytes).",
     "err_update_sha256": "The installer failed its SHA-256 check, so it wasn't run.",
     "err_update_no_installer": "No valid installer found: {path}",
+    "sort_updated": "Date modified",
+    "sort_rating": "Rating",
+    "sort_size": "File size",
+    "sort_purchased": "Purchase date",
+    "sort_manual": "Manual order",
+    "sort_random": "Random",
+    "sort_is_descending": "Largest or newest first",
+    "sort_is_ascending": "Smallest or oldest first",
+    "sort_direction_name": "Sort direction",
+    "sort_shuffle_again": "Shuffle again",
+    "sort_manual_hint": "Manual order: drag courses to rearrange them",
+    "manual_move": "Change position",
+    "manual_first": "Move to start",
+    "manual_earlier": "Move earlier",
+    "manual_later": "Move later",
+    "manual_last": "Move to end",
+    "filter_clear": "Clear",
+    "filter_added_name": "Date added",
+    "filter_added_all": "Any date added",
+    "filter_added_today": "Added today",
+    "filter_added_week": "Added in the last 7 days",
+    "filter_added_month": "Added in the last 30 days",
+    "filter_added_year": "Added this year",
+    "filter_size_name": "File size",
+    "filter_size_all": "Any file size",
+    "filter_size_small": "Under 5 GB",
+    "filter_size_medium": "5–20 GB",
+    "filter_size_large": "20 GB or more",
+    "filter_size_unknown": "No file size yet",
+    "rating_name": "Rating",
+    "form_rating_label": "Rating:",
+    "rating_none": "Not rated",
+    "rating_star": "★{count}",
+    "rating_value": "{count} of 5 stars",
+    "rating_tip": "Click a star to rate; click it again to clear",
+    "status_rated": "Rating updated",
+    "color_name": "Cover color",
+    "color_mono": "Black & white",
+    "color_black": "Black",
+    "color_white": "White",
+    "color_gray": "Gray",
+    "color_brown": "Brown",
+    "color_pink": "Pink",
+    "color_red": "Red",
+    "color_orange": "Orange",
+    "color_yellow": "Yellow",
+    "color_green": "Green",
+    "color_teal": "Teal",
+    "color_blue": "Blue",
+    "color_purple": "Purple",
+    "color_custom": "Custom color…",
+    "color_custom_title": "Custom cover color",
+    "color_custom_hint": "Shows courses whose covers contain a similar color.",
+    "color_custom_apply": "Apply",
+    "color_custom_cancel": "Cancel",
+    "color_label_hex": "Hex",
+    "color_label_red": "Red",
+    "color_label_green": "Green",
+    "color_label_blue": "Blue",
+    "color_label_value": "Value",
+    "nav_trash": "Recycle bin",
+    "nav_trash_tip": "Deleted courses you can restore or remove for good",
+    "trash_bar_title": "Courses in the recycle bin are hidden everywhere else",
+    "trash_bar_message": "Restore them or delete them for good. Nothing is removed automatically.",
+    "trash_empty_btn": "Empty recycle bin",
+    "trash_page_title": "The recycle bin is empty",
+    "trash_page_body": "Courses you move to the recycle bin appear here.",
+    "trash_restore": "Restore",
+    "trash_delete_forever": "Delete permanently…",
+    "trash_delete_action": "Delete permanently",
+    "trash_delete_many": "Permanently delete these {count} courses?\nThe records and cover images are deleted. Course files on your drives and in the cloud aren't touched.\nA safety backup is saved to the backups folder first.",
+    "status_restored": "Restored {count} courses",
+    "status_deleted_forever": "Permanently deleted {count} courses",
+    "status_trash_readonly": "This course is in the recycle bin. Restore it before editing",
+    "severity_info": "Information",
+    "nav_section_folders": "My folders",
+    "nav_folders_empty": "Group courses into folders. A course can be in several",
+    "nav_folders_all": "All folders",
+    "nav_folders_none": "Not in a folder",
+    "folder_new": "New folder…",
+    "folder_new_title": "New folder",
+    "folder_name_prompt": "Folder name:",
+    "folder_new_action": "Create",
+    "folder_rename": "Rename…",
+    "folder_rename_title": "Rename folder",
+    "folder_rename_action": "Save",
+    "folder_up": "Move up",
+    "folder_down": "Move down",
+    "folder_delete": "Delete folder…",
+    "folder_delete_action": "Delete folder",
+    "folder_delete_msg": "Delete the folder \"{name}\"?\nThe {count} courses in it are kept. They just leave this folder.",
+    "folder_error_title": "Couldn't save the folder",
+    "folder_put_in": "Add to folder",
+    "folder_take_out": "Remove from \"{name}\"",
+    "status_foldered": "Added {count} courses to \"{name}\"",
+    "status_unfoldered": "Removed {count} courses from \"{name}\"",
+    "drawer_folders": "Folders",
+    "drag_courses": "{count} courses",
+    "action_reload": "&Reload",
+    "status_reloaded": "Reloaded {count} courses",
+    "action_stats": "Library statistics…",
+    "stats_title": "Library statistics",
+    "stats_close": "Close",
+    "stats_tab_overview": "Overview",
+    "stats_tab_content": "Artists & tags",
+    "stats_tab_spending": "Purchases",
+    "stats_tab_storage": "Storage",
+    "stats_courses": "Courses",
+    "stats_owned": "Owned",
+    "stats_wishlist": "Wishlist",
+    "stats_finished": "Finished",
+    "stats_average_rating": "Average rating",
+    "stats_download": "Download status",
+    "stats_watch": "Watch progress",
+    "stats_rating": "Rating",
+    "stats_added_year": "Added per year",
+    "stats_instructors": "Artists with the most courses",
+    "stats_tags": "Most used tags",
+    "stats_channels": "Where you bought them",
+    "stats_spent": "Total spent",
+    "stats_spent_year": "Spent per year ({currency})",
+    "stats_undated": "No date",
+    "stats_not_set": "Not set",
+    "stats_course_files": "Course files",
+    "stats_total_size": "Total size",
+    "stats_videos": "Videos",
+    "stats_scanned": "Folders scanned",
+    "stats_database": "Database",
+    "stats_covers": "Cover images",
+    "stats_backups": "Automatic backups",
+    "stats_program_files": "Space used by this app's data",
+    "stats_media": "Course files by archive location",
+    "stats_calculating": "Calculating…",
+    "stats_size_note": "Course file sizes come from the last scan of your local folders.",
+    "stats_none": "No data yet",
+    "fmt_label_value": "{label}: {value}",
+    "stats_files": "{count} files, {size}",
+    "err_folder_name_empty": "Enter a folder name.",
+    "err_folder_exists": "A folder named \"{name}\" already exists.",
 }
 
 # 簡體中文介面文字。用詞採大陸習慣（軟體→软件、資料夾→文件夹、雲端→云盘），不是只換字形。
@@ -1782,7 +2053,7 @@ SIMPLIFIED: dict[str, str] = {
     "action_add_course": "添加课程",
     "action_add_course_menu": "添加课程(&N)...",
     "action_edit_course": "编辑选中课程(&E)...",
-    "action_delete_course": "删除选中课程(&D)",
+    "action_delete_course": "移到回收站(&D)",
     "action_quick_paste": "从剪贴板快速添加(&V)",
     "action_copy_list_btn": "复制清单",
     "action_copy_url_list": "复制网址与标题",
@@ -1843,11 +2114,10 @@ SIMPLIFIED: dict[str, str] = {
     "search_placeholder": "搜索课程名称、画师／讲师、标签、笔记、路径或课程大纲（Ctrl+F）...",
     "search_short_hint": "搜索课程（Ctrl+F）",
     "btn_filter": "筛选",
-    "sort_recent": "最近加入",
-    "sort_instructor_az": "画师／讲师 A→Z",
+    "sort_recent": "添加时间",
+    "sort_instructor": "画师／讲师",
     "sort_title": "课程名称",
-    "sort_price_desc": "价格：高 → 低",
-    "sort_price_asc": "价格：低 → 高",
+    "sort_price": "价格",
     "filter_download_all": "全部下载状态",
     "filter_watch_all": "全部观看进度",
     "filter_attr_all": "全部字幕／素材",
@@ -1878,7 +2148,7 @@ SIMPLIFIED: dict[str, str] = {
     "context_mark_watch": "标记观看进度",
     "context_mark_download": "标记下载状态",
     "context_edit": "编辑课程（Ctrl+E）",
-    "context_delete": "删除课程（Delete）",
+    "context_delete": "移到回收站（Delete）",
     "dl_not_downloaded": "未下载",
     "dl_downloading": "下载中",
     "dl_pending_extract": "待解压整理",
@@ -1905,7 +2175,6 @@ SIMPLIFIED: dict[str, str] = {
     "detail_folder_missing_title": "找不到本地文件夹",
     "detail_folder_missing_msg": "目前找不到以下文件夹，请确认路径是否正确，或移动硬盘是否已连接：\n\n{path}",
     "detail_no_url": "未填写网址",
-    "detail_btn_delete": "删除",
     "form_add_title": "添加课程",
     "form_edit_title": "编辑课程",
     "form_url_label": "课程网址：",
@@ -1937,7 +2206,7 @@ SIMPLIFIED: dict[str, str] = {
     "form_image_label": "课程封面：",
     "form_btn_save": "保存",
     "form_btn_cancel": "取消",
-    "form_btn_delete": "删除此课程",
+    "form_btn_delete": "移到回收站",
     "url_recognized_coloso_with_instructor": "已自动识别：{site}（推测画师／讲师：{instructor}）",
     "url_recognized_site_only": "站点：{site}",
     "url_non_https_hint": "提醒：“打开课程页”按钮仅接受 https:// 网址。",
@@ -1978,8 +2247,8 @@ SIMPLIFIED: dict[str, str] = {
     "url_invalid_scheme_msg": "为了保护系统安全，“打开课程页”只接受以 https:// 开头的网址。",
     "validation_title_required_title": "请填写课程名称",
     "validation_title_required_msg": "“课程名称”为必填项，请输入名称后再保存。",
-    "confirm_delete_title": "确认删除课程",
-    "confirm_delete_msg": "确定要删除“{title}”吗？\n相关的封面图片也会一并删除，此操作无法撤销。",
+    "confirm_delete_title": "永久删除课程",
+    "confirm_delete_msg": "确定要永久删除“{title}”吗？\n收藏记录与封面图片会一起删除，硬盘和云盘上的课程文件不会改动。此操作无法撤销。",
     "site_coloso_kr": "韩国站",
     "site_coloso_global": "国际站",
     "site_coloso_jp": "日本站",
@@ -1997,7 +2266,7 @@ SIMPLIFIED: dict[str, str] = {
     "status_quick_paste_nothing": "剪贴板中没有可识别的网址、云盘分享文本或图片",
     "status_added": "已添加课程：{title}",
     "status_updated": "已更新课程：{title}",
-    "status_deleted": "已删除课程：{title}",
+    "status_deleted": "已移到回收站：{title}（可从左侧“回收站”还原）",
     "export_dialog_title": "导出课程收藏簿备份",
     "export_dialog_filter": "ZIP 备份压缩包 (*.zip)",
     "export_default_filename": "courseshelf-backup-{date}.zip",
@@ -2165,17 +2434,17 @@ SIMPLIFIED: dict[str, str] = {
     "batch_clear": "取消全选",
     "batch_set_status": "下载状态",
     "batch_add_tags": "添加标签…",
-    "batch_move": "移到…",
+    "batch_organize": "整理",
     "batch_move_owned": "移到已购买",
     "batch_move_wishlist": "移到心愿单",
-    "batch_delete": "删除",
+    "batch_delete": "移到回收站",
     "batch_tags_title": "批量添加标签",
     "batch_tags_action": "添加标签",
     "batch_tags_prompt": "要加到 {count} 门课程的标签（以逗号分隔）：",
-    "batch_delete_title": "删除已勾选课程",
-    "batch_delete_msg": "确定要删除已勾选的 {count} 门课程吗？\n\n删除前会先在备份文件夹自动留一份安全备份。",
+    "batch_delete_title": "移到回收站",
+    "batch_delete_msg": "要把已勾选的 {count} 门课程移到回收站吗？\n之后可以从左侧“回收站”还原。",
     "status_batch_updated": "已更新 {count} 门课程",
-    "status_batch_deleted": "已删除 {count} 门课程",
+    "status_batch_deleted": "已把 {count} 门课程移到回收站",
     "form_section_basic": "基本信息",
     "form_section_files": "云盘与文件",
     "form_section_purchase": "购买与状态",
@@ -2230,7 +2499,7 @@ SIMPLIFIED: dict[str, str] = {
     "action_view_tree": "查看目录树",
     "context_folder_menu": "本地文件夹",
     "context_scan_folder": "扫描文件夹",
-    "batch_folder": "文件夹",
+    "batch_folder": "本地文件夹",
     "scan_progress": "正在扫描文件夹 {done}/{total}：{title}",
     "scan_btn_cancel": "取消",
     "scan_done": "扫描完成：{ok} 个文件夹，{relocated} 个已更新位置，{failed} 个找不到",
@@ -2489,7 +2758,7 @@ SIMPLIFIED: dict[str, str] = {
     "drawer_assets": "素材",
     "drawer_integrity": "完整性",
     "drawer_added_label": "加入日期",
-    "drawer_delete_course": "删除这门课程…",
+    "drawer_delete_course": "移到回收站",
     "fmt_status_separator": " ｜ ",
     "fmt_name_separator": "｜",
     "action_health_check": "数据库健康检查与清理…",
@@ -2549,8 +2818,7 @@ SIMPLIFIED: dict[str, str] = {
     "health_field_url": "课程网址",
     "health_btn_ignore": "这些不是重复的课",
     "health_btn_restore": "重新列出已标记的（{count} 对）",
-    "health_btn_delete": "删除",
-    "health_delete_msg": "确定要删除“{title}”吗？\n只会删除收藏记录与封面图片，硬盘和云盘上的课程文件不会改动。此操作无法撤销。",
+    "health_btn_delete": "移到回收站",
     "health_image_hint": "没有任何课程使用的封面与缩略图。刚创建的文件和不是本程序产生的文件只会列出，不会删除。",
     "health_image_none": "没有多余的图片",
     "health_col_file": "文件名",
@@ -2600,6 +2868,145 @@ SIMPLIFIED: dict[str, str] = {
     "err_update_size": "安装包大小不一致（预计 {expected} bytes，实际下载 {actual} bytes）。",
     "err_update_sha256": "安装包 SHA-256 安全哈希校验失败，已拒绝运行。",
     "err_update_no_installer": "找不到有效的安装程序：{path}",
+    "sort_updated": "修改时间",
+    "sort_rating": "评分",
+    "sort_size": "文件大小",
+    "sort_purchased": "购买日期",
+    "sort_manual": "手动排序",
+    "sort_random": "随机排序",
+    "sort_is_descending": "从大到小、从新到旧",
+    "sort_is_ascending": "从小到大、从旧到新",
+    "sort_direction_name": "排序方向",
+    "sort_shuffle_again": "重新随机排列",
+    "sort_manual_hint": "手动排序：直接拖动课程就能调整顺序",
+    "manual_move": "调整顺序",
+    "manual_first": "移到最前面",
+    "manual_earlier": "往前移",
+    "manual_later": "往后移",
+    "manual_last": "移到最后面",
+    "filter_clear": "清除",
+    "filter_added_name": "添加时间",
+    "filter_added_all": "全部添加时间",
+    "filter_added_today": "今天添加",
+    "filter_added_week": "最近 7 天添加",
+    "filter_added_month": "最近 30 天添加",
+    "filter_added_year": "今年添加",
+    "filter_size_name": "文件大小",
+    "filter_size_all": "全部文件大小",
+    "filter_size_small": "小于 5 GB",
+    "filter_size_medium": "5～20 GB",
+    "filter_size_large": "20 GB 以上",
+    "filter_size_unknown": "还没有文件大小",
+    "rating_name": "评分",
+    "form_rating_label": "评分：",
+    "rating_none": "未评分",
+    "rating_star": "★{count}",
+    "rating_value": "{count} 颗星",
+    "rating_tip": "点星星评分，再点同一颗可以清除",
+    "status_rated": "评分已更新",
+    "color_name": "封面颜色",
+    "color_mono": "黑白",
+    "color_black": "黑色",
+    "color_white": "白色",
+    "color_gray": "灰色",
+    "color_brown": "棕色",
+    "color_pink": "粉色",
+    "color_red": "红色",
+    "color_orange": "橙色",
+    "color_yellow": "黄色",
+    "color_green": "绿色",
+    "color_teal": "青色",
+    "color_blue": "蓝色",
+    "color_purple": "紫色",
+    "color_custom": "自定义颜色…",
+    "color_custom_title": "自定义封面颜色",
+    "color_custom_hint": "列出封面含有相近颜色的课程。",
+    "color_custom_apply": "应用",
+    "color_custom_cancel": "取消",
+    "color_label_hex": "色码",
+    "color_label_red": "红",
+    "color_label_green": "绿",
+    "color_label_blue": "蓝",
+    "color_label_value": "亮度",
+    "nav_trash": "回收站",
+    "nav_trash_tip": "已删除的课程，可以还原或永久删除",
+    "trash_bar_title": "回收站里的课程不会出现在其他地方",
+    "trash_bar_message": "可以还原，或永久删除；不会自动清除。",
+    "trash_empty_btn": "清空回收站",
+    "trash_page_title": "回收站是空的",
+    "trash_page_body": "移到回收站的课程会出现在这里。",
+    "trash_restore": "还原",
+    "trash_delete_forever": "永久删除…",
+    "trash_delete_action": "永久删除",
+    "trash_delete_many": "确定要永久删除这 {count} 门课程吗？\n收藏记录与封面图片会一起删除，硬盘和云盘上的课程文件不会改动。\n删除前会先在备份文件夹自动留一份安全备份。",
+    "status_restored": "已还原 {count} 门课程",
+    "status_deleted_forever": "已永久删除 {count} 门课程",
+    "status_trash_readonly": "这门课在回收站里，请先还原再编辑",
+    "severity_info": "说明",
+    "nav_section_folders": "我的文件夹",
+    "nav_folders_empty": "用文件夹整理课程，一门课可以放进好几个文件夹",
+    "nav_folders_all": "全部文件夹",
+    "nav_folders_none": "未放入文件夹",
+    "folder_new": "新建文件夹…",
+    "folder_new_title": "新建文件夹",
+    "folder_name_prompt": "文件夹名称：",
+    "folder_new_action": "新建",
+    "folder_rename": "重命名…",
+    "folder_rename_title": "重命名文件夹",
+    "folder_rename_action": "保存",
+    "folder_up": "上移",
+    "folder_down": "下移",
+    "folder_delete": "删除文件夹…",
+    "folder_delete_action": "删除文件夹",
+    "folder_delete_msg": "确定要删除文件夹“{name}”吗？\n里面的 {count} 门课程都会保留，只是不再归在这个文件夹。",
+    "folder_error_title": "无法保存文件夹",
+    "folder_put_in": "加入文件夹",
+    "folder_take_out": "从“{name}”移出",
+    "status_foldered": "已把 {count} 门课程加入“{name}”",
+    "status_unfoldered": "已把 {count} 门课程从“{name}”移出",
+    "drawer_folders": "文件夹",
+    "drag_courses": "{count} 门课程",
+    "action_reload": "重新加载(&R)",
+    "status_reloaded": "已重新加载，共 {count} 门课程",
+    "action_stats": "数据库统计…",
+    "stats_title": "数据库统计",
+    "stats_close": "关闭",
+    "stats_tab_overview": "总览",
+    "stats_tab_content": "讲师与标签",
+    "stats_tab_spending": "购买",
+    "stats_tab_storage": "存储空间",
+    "stats_courses": "全部课程",
+    "stats_owned": "已购买",
+    "stats_wishlist": "心愿单",
+    "stats_finished": "已看完",
+    "stats_average_rating": "平均评分",
+    "stats_download": "下载状态",
+    "stats_watch": "观看进度",
+    "stats_rating": "评分",
+    "stats_added_year": "每年添加",
+    "stats_instructors": "课程最多的讲师",
+    "stats_tags": "最常用的标签",
+    "stats_channels": "购买渠道",
+    "stats_spent": "总花费",
+    "stats_spent_year": "每年花费（{currency}）",
+    "stats_undated": "没有日期",
+    "stats_not_set": "没有填写",
+    "stats_course_files": "课程文件",
+    "stats_total_size": "总大小",
+    "stats_videos": "视频",
+    "stats_scanned": "已扫描文件夹",
+    "stats_database": "数据库",
+    "stats_covers": "封面图片",
+    "stats_backups": "自动备份",
+    "stats_program_files": "程序数据占用的空间",
+    "stats_media": "各归档位置的课程文件",
+    "stats_calculating": "计算中…",
+    "stats_size_note": "课程文件大小来自上次扫描本地文件夹的结果。",
+    "stats_none": "还没有数据",
+    "fmt_label_value": "{label}：{value}",
+    "stats_files": "{count} 个文件，{size}",
+    "err_folder_name_empty": "请输入文件夹名称。",
+    "err_folder_exists": "已经有名为“{name}”的文件夹。",
 }
 
 # v1.4 起新增的區段起點（保留給舊測試使用；現在所有欄位都必須有英文）

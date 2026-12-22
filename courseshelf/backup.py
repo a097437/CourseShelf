@@ -6,6 +6,7 @@
 - v3：個人歸檔連結、多組資源、來源到期日、願望清單、購買管道與日期、檔案完整性、
       硬碟標籤與磁碟區資訊、資料夾掃描結果與離線目錄樹快照
 - v4：課程介紹與大綱快照、確認非重複的課程配對
+- v5：評分、手動排序、回收桶與課程資料夾
 舊版備份缺少的欄位一律使用預設值，可正常合併或還原。
 """
 
@@ -39,13 +40,14 @@ from courseshelf.models import (
     normalize_integrity_status,
     normalize_iso_date,
     normalize_ownership,
+    normalize_rating,
     normalize_subtitle_type,
     normalize_watch_status,
 )
 from courseshelf.url_parser import normalize_cloud_url_for_compare, normalize_url_for_compare
 
 BACKUP_FORMAT_ID = "courseshelf-backup"
-BACKUP_FORMAT_VERSION = 4
+BACKUP_FORMAT_VERSION = 5
 
 
 class BackupError(ValueError):
@@ -65,7 +67,11 @@ def export_backup_zip(
     target_path.parent.mkdir(parents=True, exist_ok=True)
 
     # 依加入時間／ID 由舊至新匯出，確保匯入時還原相同順序
-    all_courses = sorted(db.list_courses(), key=lambda c: (c.created_at, c.id))
+    all_courses = sorted(db.list_courses(include_trashed=True), key=lambda c: (c.created_at, c.id))
+
+    folders = db.list_folders()
+    folder_names = {f.id: f.name for f in folders}
+    membership = db.folder_membership()
 
     serialized_courses: list[dict[str, object]] = []
     referenced_images: list[str] = []
@@ -122,6 +128,11 @@ def export_backup_zip(
                 "folder_scan": _serialize_folder_scan(db, course),
                 # ---- v4 ----
                 "snapshot": _serialize_snapshot(db, course.id),
+                # ---- v5 ----
+                "rating": course.rating,
+                "manual_order": course.manual_order,
+                "deleted_at": course.deleted_at,
+                "folders": [folder_names[i] for i in membership.get(course.id, [])],
             }
         )
 
@@ -140,6 +151,7 @@ def export_backup_zip(
         "exported_at": utc_now_iso(),
         "courses": serialized_courses,
         "ignored_duplicates": ignored_pairs,
+        "folders": [f.name for f in folders],
     }
     json_bytes = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
 
@@ -161,7 +173,7 @@ def export_backup_zip(
             except OSError:
                 pass
 
-    return len(serialized_courses)
+    return db.count_courses()
 
 
 def _serialize_folder_scan(db: CourseDatabase, course) -> dict[str, object] | None:
@@ -188,6 +200,18 @@ def _parse_snapshot(raw: object) -> CourseSnapshot | None:
         **{name: str(raw.get(name) or "").strip() for name in ("description", "syllabus", "source_url", "captured_at")}
     )
     return None if snapshot.is_empty else snapshot
+
+
+def _parse_position(raw: object) -> int:
+    return raw if type(raw) is int and raw > 0 else 0
+
+
+def _parse_names(raw: object) -> list[str]:
+    """資料夾名稱清單；空白與重複的略過。"""
+    if not isinstance(raw, list):
+        return []
+    names = [" ".join(str(name).split()) for name in raw if isinstance(name, str)]
+    return list({name.casefold(): name for name in reversed(names) if name}.values())[::-1]
 
 
 def _parse_ignored_pairs(raw: object) -> list[tuple[int, int]]:
@@ -357,9 +381,14 @@ def import_backup_zip(
                         "resources": _parse_resources(entry.get("resources")),
                         "folder_scan": _parse_folder_scan(entry.get("folder_scan")),
                         "snapshot": _parse_snapshot(entry.get("snapshot")),
+                        "rating": normalize_rating(entry.get("rating")),
+                        "manual_order": _parse_position(entry.get("manual_order")),
+                        "deleted_at": str(entry.get("deleted_at", "") or "").strip(),
+                        "folders": _parse_names(entry.get("folders")),
                     }
                 )
             ignored_pairs = _parse_ignored_pairs(payload.get("ignored_duplicates"))
+            folder_list = _parse_names(payload.get("folders"))
     except BackupError:
         raise
     except (json.JSONDecodeError, UnicodeDecodeError, zipfile.BadZipFile, OSError) as exc:
@@ -389,7 +418,21 @@ def import_backup_zip(
     skipped_count = 0
     imported_ids: dict[int, int] = {}  # 在備份清單裡的位置 → 匯入後的課程編號
 
+    folder_ids = {f.name.casefold(): f.id for f in db.list_folders()}
+
+    def folder_id_of(name: str) -> int:
+        """同名的資料夾共用，沒有才建立。"""
+        key = name.casefold()
+        if key not in folder_ids:
+            folder_ids[key] = db.add_folder(name).id
+        return folder_ids[key]
+
+    for name in folder_list:
+        folder_id_of(name)
+
     for position, item in enumerate(parsed_items):
+        if mode == "merge" and item["deleted_at"]:
+            continue  # 備份當時已經在回收桶，合併時不帶進來
         url_str = str(item["url"])
         cloud_url_str = str(item["cloud_url"])
         resources: list[CourseResource] = item["resources"]  # type: ignore[assignment]
@@ -452,6 +495,7 @@ def import_backup_zip(
                 local_relative_path=str(item["local_relative_path"]),
                 resources=resources,
                 snapshot=item["snapshot"],  # type: ignore[arg-type]
+                rating=item["rating"],  # type: ignore[arg-type]
             ),
             created_at=item["created_at"],  # type: ignore[arg-type]
             updated_at=item["updated_at"],  # type: ignore[arg-type]
@@ -459,7 +503,16 @@ def import_backup_zip(
         folder_scan = item["folder_scan"]
         if isinstance(folder_scan, FolderScanResult):
             db.save_folder_scan(created.id, folder_scan)
+        for name in item["folders"]:  # type: ignore[attr-defined]
+            db.add_to_folder(folder_id_of(name), [created.id])
         imported_ids[position] = created.id
+        if mode == "replace":
+            # 合併時順序以現有的為準，不套用備份裡的位置
+            if item["manual_order"]:
+                db.set_manual_order(created.id, item["manual_order"])  # type: ignore[arg-type]
+            if item["deleted_at"]:
+                db.trash_courses([created.id])
+                continue
         imported_count += 1
 
     for a, b in ignored_pairs:
@@ -486,7 +539,7 @@ def create_auto_safety_backup(
 
     若目前資料庫尚無任何課程則略過回傳 None；建立後會自動保留最近 max_keep 份自動備份檔。
     """
-    if db.count_courses() <= 0:
+    if db.count_courses(include_trashed=True) <= 0:
         return None
 
     target_dir = Path(backups_dir)

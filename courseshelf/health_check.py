@@ -428,11 +428,15 @@ def run_health_check(
     courses: list[Course],
     ignored: set[tuple[int, int]],
     image_store: ImageStore,
+    referenced: frozenset[str] | None = None,
     *,
     progress: Callable[[HealthStage, int, int], None] | None = None,
     cancel_requested: Cancel = _never,
 ) -> HealthReport:
-    """依序檢查三類問題；中途取消時拋出 HealthCancelled。"""
+    """依序檢查三類問題；中途取消時拋出 HealthCancelled。
+
+    referenced 是使用中的圖片（含回收桶裡的課程），沒有提供時只看 courses。
+    """
 
     def report(stage: HealthStage) -> Progress:
         return lambda done, total: progress(stage, done, total) if progress is not None else None
@@ -440,5 +444,9 @@ def run_health_check(
     return HealthReport(
         check_folders(courses, progress=report(HealthStage.FOLDERS), cancel_requested=cancel_requested),
         find_duplicates(courses, ignored, progress=report(HealthStage.DUPLICATES), cancel_requested=cancel_requested),
-        find_orphan_images(image_store, image_references(courses), cancel_requested=cancel_requested),
+        find_orphan_images(
+            image_store,
+            image_references(courses) if referenced is None else referenced,
+            cancel_requested=cancel_requested,
+        ),
     )

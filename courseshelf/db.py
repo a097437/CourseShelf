@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from hashlib import blake2b
 from itertools import combinations
+import json
 from pathlib import Path
 import sqlite3
 from typing import Callable, Iterable
 
+from courseshelf.cover_colors import palette_matches, parse_palette
 from courseshelf.hanzi import glob_pattern, has_variants
 from courseshelf.i18n import S
 from courseshelf.models import (
     CLOUD_ARCHIVED_STATUSES,
     CURRENCY_PREFIXES,
+    DESCENDING_SORTS,
     DOWNLOADED_STATUSES,
     EXPIRY_WARN_DAYS,
     NEEDS_REFILL_STATUSES,
@@ -23,6 +27,7 @@ from courseshelf.models import (
     CourseResource,
     CourseSnapshot,
     DownloadStatus,
+    Folder,
     FolderScanResult,
     IntegrityStatus,
     Ownership,
@@ -36,6 +41,7 @@ from courseshelf.models import (
     normalize_integrity_status,
     normalize_iso_date,
     normalize_ownership,
+    normalize_rating,
     normalize_subtitle_type,
     normalize_watch_status,
     status_after_cloud_upload,
@@ -336,11 +342,53 @@ def _migration_004_outlines_and_ignores(conn: sqlite3.Connection) -> None:
     ensure_outline_fts(conn)
 
 
+def _migration_005_library_tools(conn: sqlite3.Connection) -> None:
+    """v5：評分、手動排序、回收桶、課程資料夾與封面主色。只新增欄位與資料表，可安全重複執行。"""
+    for name, decl in (
+        ("rating", "INTEGER NOT NULL DEFAULT 0"),
+        ("manual_order", "INTEGER NOT NULL DEFAULT 0"),
+        ("deleted_at", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        _add_column_if_missing(conn, "courses", name, decl)
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS folders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS course_folders (
+            folder_id INTEGER NOT NULL,
+            course_id INTEGER NOT NULL,
+            PRIMARY KEY (folder_id, course_id),
+            FOREIGN KEY (folder_id) REFERENCES folders(id) ON DELETE CASCADE,
+            FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
+        )
+        """
+    )
+    # 主色只跟圖片檔案有關，可以隨時重算，所以不放進備份
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS cover_colors (
+            image_filename TEXT PRIMARY KEY,
+            palette TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_course_folders_course ON course_folders(course_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_courses_deleted ON courses(deleted_at)")
+
+
 MIGRATIONS: list[tuple[int, str, MigrationFunc]] = [
     (1, "Initial schema with courses, tags, and course_tags", _migration_001_initial),
     (2, "Add price, cloud download, local folder, and watch/attribute fields", _migration_002_buyer_fields),
     (3, "Workflow: resources, pipeline, expiry, wishlist, integrity, media and folder snapshots", _migration_003_workflow),
     (4, "Course outline snapshots and confirmed non-duplicate pairs", _migration_004_outlines_and_ignores),
+    (5, "Ratings, manual order, trash, folders and cover colors", _migration_005_library_tools),
 ]
 
 PRE_MIGRATION_BACKUP_GLOB = "pre-migration-*.sqlite"
@@ -353,6 +401,74 @@ QUICK_VIEW_EXPIRING = "expiring"
 QUICK_VIEW_PENDING_WORK = "pending_work"
 QUICK_VIEW_NEEDS_REFILL = "needs_refill"
 QUICK_VIEW_CLOUD = "cloud"
+QUICK_VIEW_TRASH = "trash"
+
+FOLDER_NONE = 0  # 篩選「還沒放進任何資料夾」的課程
+
+# 加入時間與檔案大小的篩選值
+ADDED_TODAY = "today"
+ADDED_WEEK = "7d"
+ADDED_MONTH = "30d"
+ADDED_YEAR = "year"
+SIZE_UNKNOWN = "unknown"
+SIZE_SMALL = "small"
+SIZE_MEDIUM = "medium"
+SIZE_LARGE = "large"
+_GIB = 1024**3
+_SIZE_SQL = {
+    SIZE_UNKNOWN: "c.folder_size_bytes IS NULL",
+    SIZE_SMALL: f"c.folder_size_bytes < {5 * _GIB}",
+    SIZE_MEDIUM: f"c.folder_size_bytes >= {5 * _GIB} AND c.folder_size_bytes < {20 * _GIB}",
+    SIZE_LARGE: f"c.folder_size_bytes >= {20 * _GIB}",
+}
+
+
+def _added_since(value: str, today: date | None) -> str:
+    """加入時間篩選的起點，換算成和資料庫相同的 UTC 字串。"""
+    day = today or date.today()
+    if value == ADDED_YEAR:
+        day = day.replace(month=1, day=1)
+    else:
+        day -= timedelta(days={ADDED_WEEK: 6, ADDED_MONTH: 29}.get(value, 0))
+    return datetime.combine(day, time()).astimezone(timezone.utc).isoformat()
+
+
+# 排序欄位（SQL 運算式, 沒有資料的條件）；沒有資料的課程不論升降冪都排最後
+_SORT_SQL: dict[SortOrder, tuple[str, str]] = {
+    SortOrder.RECENT: ("c.created_at", ""),
+    SortOrder.UPDATED: ("c.updated_at", ""),
+    SortOrder.TITLE: ("c.title COLLATE NOCASE", ""),
+    SortOrder.INSTRUCTOR_AZ: ("c.instructor COLLATE NOCASE", "TRIM(c.instructor) = ''"),
+    SortOrder.PRICE_DESC: ("c.price_amount", "c.price_amount IS NULL"),
+    SortOrder.PRICE_ASC: ("c.price_amount", "c.price_amount IS NULL"),
+    SortOrder.PURCHASED: ("c.purchase_date", "c.purchase_date = ''"),
+    SortOrder.RATING: ("c.rating", "c.rating = 0"),
+    SortOrder.SIZE: ("c.folder_size_bytes", "c.folder_size_bytes IS NULL"),
+}
+
+
+def _shuffle_key(seed: int, course_id: int) -> bytes:
+    """隨機排序用：同一個種子永遠得到同樣的順序，篩選後才不會每次都跳動。"""
+    return blake2b(f"{seed}:{course_id}".encode(), digest_size=8).digest()
+
+
+def _order_terms(order: SortOrder, descending: bool | None) -> tuple[list[str], bool]:
+    """組出 ORDER BY 的各個項目；第二個值表示需要隨機種子。"""
+    if order == SortOrder.RANDOM:
+        return ["shuffle_key(?, c.id)"], True
+    if order == SortOrder.MANUAL:
+        # 還沒排過的（新加入的）課程在最前面
+        return ["c.manual_order ASC", "c.created_at DESC", "c.id DESC"], False
+    expr, missing = _SORT_SQL[order]
+    desc = order in DESCENDING_SORTS if descending is None else descending
+    direction = "DESC" if desc else "ASC"
+    terms = [f"CASE WHEN {missing} THEN 1 ELSE 0 END ASC"] if missing else []
+    terms.append(f"{expr} {direction}")
+    if order == SortOrder.INSTRUCTOR_AZ:
+        terms.append("c.title COLLATE NOCASE ASC")
+    # 同分時新加入的在前；依加入時間由舊到新時才反過來
+    terms.append("c.id ASC" if order == SortOrder.RECENT and not desc else "c.id DESC")
+    return terms, False
 
 
 def _sql_in(values: Iterable[str]) -> str:
@@ -400,6 +516,7 @@ class CourseDatabase:
         self._conn = sqlite3.connect(str(self.db_path))
         self._conn.row_factory = sqlite3.Row
         self._configure_connection()
+        self._conn.create_function("shuffle_key", 2, _shuffle_key, deterministic=True)
         self.pre_migration_backup_path: Path | None = None
         if pre_migration_backup_dir is not None:
             self.pre_migration_backup_path = self._backup_before_migration(Path(pre_migration_backup_dir))
@@ -569,6 +686,7 @@ class CourseDatabase:
             ),
             "local_volume_label": keep(data.local_volume_label, base.local_volume_label),
             "local_relative_path": keep(data.local_relative_path, base.local_relative_path),
+            "rating": normalize_rating(data.rating) if data.rating is not None else base.rating,
         }
         return fields
 
@@ -651,6 +769,7 @@ class CourseDatabase:
         download_status: str | None = None,
         ownership: str | None = None,
         integrity_status: str | None = None,
+        rating: int | None = None,
         add_tags: list[str] | None = None,
     ) -> int:
         """批次修改多門課程的狀態或加上標籤，回傳實際影響的課程數。"""
@@ -668,6 +787,9 @@ class CourseDatabase:
         if integrity_status is not None:
             assignments.append("integrity_status = ?")
             params.append(normalize_integrity_status(integrity_status))
+        if rating is not None:
+            assignments.append("rating = ?")
+            params.append(normalize_rating(rating))
         tags = normalize_tag_list(add_tags or [])
         if not assignments and not tags:
             return 0
@@ -883,12 +1005,174 @@ class CourseDatabase:
         )
         self._conn.execute("DELETE FROM course_folder_snapshots WHERE course_id = ?", (course_id,))
 
+    # ------------------------------------------------------------------
+    # 回收桶、手動排序、課程資料夾與封面主色
+    # ------------------------------------------------------------------
+
+    def _set_deleted(self, course_ids: Iterable[int], value: str, condition: str) -> int:
+        affected = 0
+        with self._conn:
+            for course_id in set(course_ids):
+                affected += self._conn.execute(
+                    f"UPDATE courses SET deleted_at = ? WHERE id = ? AND {condition}", (value, course_id)
+                ).rowcount
+        return affected
+
+    def trash_courses(self, course_ids: Iterable[int]) -> int:
+        """移到回收桶；資料與封面都保留，還原後完全一樣。"""
+        return self._set_deleted(course_ids, utc_now_iso(), "deleted_at = ''")
+
+    def restore_courses(self, course_ids: Iterable[int]) -> int:
+        return self._set_deleted(course_ids, "", "deleted_at != ''")
+
+    def move_in_manual_order(
+        self, course_ids: Iterable[int], before_id: int | None = None, after_id: int | None = None
+    ) -> None:
+        """手動排序：把課程移到 before_id 前面或 after_id 後面，都沒指定就移到最後。"""
+        moving = list(dict.fromkeys(course_ids))
+        terms, _ = _order_terms(SortOrder.MANUAL, None)
+        # 回收桶裡的課程也一起編號，還原後才會回到原本的位置
+        current = [int(r[0]) for r in self._conn.execute(f"SELECT c.id FROM courses c ORDER BY {', '.join(terms)}")]
+        moving = [i for i in moving if i in set(current)]
+        rest = [i for i in current if i not in set(moving)]
+        at = len(rest)
+        if before_id in rest:
+            at = rest.index(before_id)
+        elif after_id in rest:
+            at = rest.index(after_id) + 1
+        ordered = rest[:at] + moving + rest[at:]
+        with self._conn:
+            self._conn.executemany(
+                "UPDATE courses SET manual_order = ? WHERE id = ?", [(n, i) for n, i in enumerate(ordered, start=1)]
+            )
+
+    def set_manual_order(self, course_id: int, position: int) -> None:
+        """匯入備份時還原手動排序的位置。"""
+        with self._conn:
+            self._conn.execute("UPDATE courses SET manual_order = ? WHERE id = ?", (int(position), course_id))
+
+    def list_folders(self) -> list[Folder]:
+        rows = self._conn.execute(
+            """
+            SELECT f.id, f.name, COUNT(c.id)
+            FROM folders f
+            LEFT JOIN course_folders cf ON cf.folder_id = f.id
+            LEFT JOIN courses c ON c.id = cf.course_id AND c.deleted_at = ''
+            GROUP BY f.id
+            ORDER BY f.sort_order, f.id
+            """
+        ).fetchall()
+        return [Folder(int(r[0]), str(r[1]), int(r[2])) for r in rows]
+
+    def count_unfiled(self) -> int:
+        """還沒放進任何資料夾的課程數。"""
+        return int(self._conn.execute(
+            "SELECT COUNT(*) FROM courses WHERE deleted_at = '' AND id NOT IN (SELECT course_id FROM course_folders)"
+        ).fetchone()[0])
+
+    def _check_folder_name(self, name: str, own_id: int | None = None) -> str:
+        cleaned = " ".join(name.split())
+        if not cleaned:
+            raise ValueError(S.err_folder_name_empty)
+        if any(f.name.casefold() == cleaned.casefold() and f.id != own_id for f in self.list_folders()):
+            raise ValueError(S.err_folder_exists.format(name=cleaned))
+        return cleaned
+
+    def add_folder(self, name: str) -> Folder:
+        cleaned = self._check_folder_name(name)
+        with self._conn:
+            cur = self._conn.execute(
+                "INSERT INTO folders (name, sort_order) SELECT ?, COALESCE(MAX(sort_order), 0) + 1 FROM folders",
+                (cleaned,),
+            )
+        return Folder(int(cur.lastrowid), cleaned)
+
+    def rename_folder(self, folder_id: int, name: str) -> None:
+        cleaned = self._check_folder_name(name, folder_id)
+        with self._conn:
+            self._conn.execute("UPDATE folders SET name = ? WHERE id = ?", (cleaned, folder_id))
+
+    def delete_folder(self, folder_id: int) -> None:
+        """刪除資料夾本身；裡面的課程都會保留。"""
+        with self._conn:
+            self._conn.execute("DELETE FROM folders WHERE id = ?", (folder_id,))
+
+    def move_folder(self, folder_id: int, offset: int) -> None:
+        """在左側清單裡往上（-1）或往下（1）移一格。"""
+        ids = [f.id for f in self.list_folders()]
+        if folder_id not in ids:
+            return
+        at = ids.index(folder_id)
+        ids.insert(max(0, min(len(ids) - 1, at + offset)), ids.pop(at))
+        with self._conn:
+            self._conn.executemany("UPDATE folders SET sort_order = ? WHERE id = ?", [(n, i) for n, i in enumerate(ids)])
+
+    def add_to_folder(self, folder_id: int, course_ids: Iterable[int]) -> int:
+        """放進資料夾，回傳新放進去的課程數；一門課可以同時在好幾個資料夾。"""
+        added = 0
+        with self._conn:
+            for course_id in set(course_ids):
+                added += self._conn.execute(
+                    "INSERT OR IGNORE INTO course_folders (folder_id, course_id) VALUES (?, ?)", (folder_id, course_id)
+                ).rowcount
+        return added
+
+    def remove_from_folder(self, folder_id: int, course_ids: Iterable[int]) -> int:
+        removed = 0
+        with self._conn:
+            for course_id in set(course_ids):
+                removed += self._conn.execute(
+                    "DELETE FROM course_folders WHERE folder_id = ? AND course_id = ?", (folder_id, course_id)
+                ).rowcount
+        return removed
+
+    def folder_membership(self) -> dict[int, list[int]]:
+        """每門課所在的資料夾編號，依左側清單的順序。"""
+        result: dict[int, list[int]] = {}
+        for row in self._conn.execute(
+            """
+            SELECT cf.course_id, cf.folder_id FROM course_folders cf
+            JOIN folders f ON f.id = cf.folder_id ORDER BY f.sort_order, f.id
+            """
+        ):
+            result.setdefault(int(row[0]), []).append(int(row[1]))
+        return result
+
+    def missing_cover_colors(self) -> list[str]:
+        """還沒分析過主色的封面檔名。"""
+        rows = self._conn.execute(
+            """
+            SELECT DISTINCT image_filename FROM courses
+            WHERE image_filename != '' AND image_filename NOT IN (SELECT image_filename FROM cover_colors)
+            """
+        ).fetchall()
+        return [str(r[0]) for r in rows]
+
+    def save_cover_colors(self, palettes: dict[str, str]) -> None:
+        with self._conn:
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO cover_colors (image_filename, palette) VALUES (?, ?)", list(palettes.items())
+            )
+
+    def _covers_matching(self, colors: Iterable[str]) -> list[str]:
+        wanted = list(colors)
+        rows = self._conn.execute("SELECT image_filename, palette FROM cover_colors WHERE palette != ''").fetchall()
+        return [
+            str(name) for name, text in rows if any(palette_matches(parse_palette(str(text)), c) for c in wanted)
+        ]
+
     def delete_course(self, course_id: int) -> Course | None:
+        """永久刪除，無法復原。介面上一律先移到回收桶（trash_courses）。"""
         existing = self.get_course(course_id)
         if existing is None:
             return None
         with self._conn:
             self._conn.execute("DELETE FROM courses WHERE id = ?", (course_id,))
+            self._conn.execute(
+                "DELETE FROM cover_colors WHERE image_filename = ? AND NOT EXISTS "
+                "(SELECT 1 FROM courses WHERE courses.image_filename = cover_colors.image_filename)",
+                (existing.image_filename,),
+            )
             self._prune_unused_tags()
         return existing
 
@@ -905,6 +1189,8 @@ class CourseDatabase:
             self._conn.execute("DELETE FROM course_resources;")
             self._conn.execute("DELETE FROM course_folder_snapshots;")
             self._conn.execute("DELETE FROM courses;")
+            self._conn.execute("DELETE FROM folders;")
+            self._conn.execute("DELETE FROM cover_colors;")
             self._conn.execute("DELETE FROM tags;")
 
     def get_course(self, course_id: int) -> Course | None:
@@ -916,8 +1202,9 @@ class CourseDatabase:
             return None
         return self._rows_to_courses([row])[0]
 
-    def count_courses(self) -> int:
-        row = self._conn.execute("SELECT COUNT(*) FROM courses").fetchone()
+    def count_courses(self, *, include_trashed: bool = False) -> int:
+        where = "" if include_trashed else " WHERE deleted_at = ''"
+        row = self._conn.execute(f"SELECT COUNT(*) FROM courses{where}").fetchone()
         return int(row[0]) if row else 0
 
     def find_duplicates_by_url(
@@ -933,12 +1220,12 @@ class CourseDatabase:
 
         if exclude_course_id is not None:
             rows = self._conn.execute(
-                "SELECT * FROM courses WHERE normalized_url = ? AND id != ? ORDER BY id ASC",
+                "SELECT * FROM courses WHERE normalized_url = ? AND id != ? AND deleted_at = '' ORDER BY id ASC",
                 (normalized, exclude_course_id),
             ).fetchall()
         else:
             rows = self._conn.execute(
-                "SELECT * FROM courses WHERE normalized_url = ? ORDER BY id ASC",
+                "SELECT * FROM courses WHERE normalized_url = ? AND deleted_at = '' ORDER BY id ASC",
                 (normalized,),
             ).fetchall()
 
@@ -965,7 +1252,7 @@ class CourseDatabase:
                 normalized_cloud_url = ?
                 OR normalized_url = ?
                 OR id IN (SELECT course_id FROM course_resources WHERE normalized_url = ?)
-            ) AND id != ?
+            ) AND id != ? AND deleted_at = ''
             ORDER BY id ASC
             """,
             (normalized, normalized, normalized, -1 if exclude_course_id is None else exclude_course_id),
@@ -979,6 +1266,8 @@ class CourseDatabase:
         selected_tags: list[str] | None = None,
         tag_match_all: bool = False,
         sort_order: SortOrder = SortOrder.RECENT,
+        descending: bool | None = None,
+        random_seed: int = 0,
         download_status: str | None = None,
         watch_status: str | None = None,
         subtitle_filter: str | None = None,
@@ -987,6 +1276,12 @@ class CourseDatabase:
         media_label: str | None = None,
         integrity_status: str | None = None,
         purchase_channel: str | None = None,
+        ratings: Iterable[int] | None = None,
+        cover_colors: Iterable[str] | None = None,
+        added: str | None = None,
+        size: str | None = None,
+        folder_id: int | None = None,
+        include_trashed: bool = False,
         search_snapshots: bool = True,
         search_outlines: bool = True,
         pin_expiring: bool = False,
@@ -995,11 +1290,15 @@ class CourseDatabase:
         """依搜尋關鍵字、多選標籤、快速檢視、歸檔位置、各項狀態與排序方式查詢課程清單。
 
         - 預設多選標籤採聯集，tag_match_all=True 改為交集。
-        - quick_view：all／wishlist／expiring／pending_work／needs_refill／cloud。
+        - quick_view：all／wishlist／expiring／pending_work／needs_refill／cloud／trash。回收桶裡的課程只在 trash 出現，或指定 include_trashed。
         - media_label：只顯示歸檔在指定硬碟標籤的課程。
         - purchase_channel：只顯示指定購買管道；空字串代表「未填購買管道」，None 代表不篩選。
         - search_snapshots：搜尋時一併比對離線目錄樹快照（外接硬碟沒接上也搜得到）。
         - search_outlines：搜尋時一併比對課程介紹與大綱快照。
+        - descending：None 代表該排序的預設方向；沒有資料的課程一律排最後。
+        - ratings：只顯示這些評分（0 = 未評分）；cover_colors：封面含有其中任一種顏色。
+        - added：加入時間（ADDED_*）；size：本機資料夾大小（SIZE_*）。
+        - folder_id：只顯示這個課程資料夾，FOLDER_NONE 代表還沒放進任何資料夾。
         - pin_expiring：把來源連結快到期／已過期且尚未下載完成的課程排在最前面。
         """
         where_clauses: list[str] = []
@@ -1065,6 +1364,28 @@ class CourseDatabase:
             where_clauses.append(_NEEDS_REFILL_SQL)
         elif view == QUICK_VIEW_CLOUD:
             where_clauses.append(_CLOUD_SQL)
+        if view == QUICK_VIEW_TRASH:
+            where_clauses.append("c.deleted_at != ''")
+        elif not include_trashed:
+            where_clauses.append("c.deleted_at = ''")
+
+        rating_values = sorted({normalize_rating(r) for r in ratings or ()})
+        if rating_values:
+            where_clauses.append(f"c.rating IN ({', '.join(str(r) for r in rating_values)})")
+        color_values = list(cover_colors or ())
+        if color_values:
+            where_clauses.append("c.image_filename IN (SELECT value FROM json_each(?))")
+            params.append(json.dumps(self._covers_matching(color_values)))
+        if added:
+            where_clauses.append("c.created_at >= ?")
+            params.append(_added_since(added, today))
+        if size in _SIZE_SQL:
+            where_clauses.append(f"({_SIZE_SQL[size]})")
+        if folder_id == FOLDER_NONE:
+            where_clauses.append("c.id NOT IN (SELECT course_id FROM course_folders)")
+        elif folder_id is not None:
+            where_clauses.append("c.id IN (SELECT course_id FROM course_folders WHERE folder_id = ?)")
+            params.append(folder_id)
 
         if media_label is not None and media_label.strip():
             where_clauses.append("c.archive_media_label = ? COLLATE NOCASE")
@@ -1129,43 +1450,17 @@ class CourseDatabase:
 
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
-        if sort_order == SortOrder.INSTRUCTOR_AZ:
-            # 無講師名稱的課程排在有講師名稱之後，再依課名排序
-            order_sql = """
-                ORDER BY
-                    CASE WHEN TRIM(c.instructor) = '' THEN 1 ELSE 0 END ASC,
-                    c.instructor COLLATE NOCASE ASC,
-                    c.title COLLATE NOCASE ASC,
-                    c.id DESC
-            """
-        elif sort_order == SortOrder.TITLE:
-            order_sql = "ORDER BY c.title COLLATE NOCASE ASC, c.id DESC"
-        elif sort_order == SortOrder.PRICE_DESC:
-            order_sql = """
-                ORDER BY
-                    CASE WHEN c.price_amount IS NULL THEN 1 ELSE 0 END ASC,
-                    c.price_amount DESC,
-                    c.id DESC
-            """
-        elif sort_order == SortOrder.PRICE_ASC:
-            order_sql = """
-                ORDER BY
-                    CASE WHEN c.price_amount IS NULL THEN 1 ELSE 0 END ASC,
-                    c.price_amount ASC,
-                    c.id DESC
-            """
-        else:
-            order_sql = "ORDER BY c.created_at DESC, c.id DESC"
-
+        order_terms, needs_seed = _order_terms(sort_order, descending)
         if pin_expiring or view == QUICK_VIEW_EXPIRING:
             # 快到期／已過期的排最前面，越急越前面
-            order_sql = order_sql.replace(
-                "ORDER BY",
-                f"ORDER BY CASE WHEN {_EXPIRING_SQL} THEN 0 ELSE 1 END ASC, "
-                f"CASE WHEN {_EXPIRING_SQL} THEN c.source_expires_on END ASC,",
-                1,
-            )
+            order_terms[:0] = [
+                f"CASE WHEN {_EXPIRING_SQL} THEN 0 ELSE 1 END ASC",
+                f"CASE WHEN {_EXPIRING_SQL} THEN c.source_expires_on END ASC",
+            ]
             params.extend([cutoff, cutoff])
+        if needs_seed:
+            params.append(random_seed)
+        order_sql = f"ORDER BY {', '.join(order_terms)}"
 
         query = f"SELECT c.* FROM courses c {where_sql} {order_sql}"
         rows = self._conn.execute(query, params).fetchall()
@@ -1183,11 +1478,12 @@ class CourseDatabase:
                 COALESCE(SUM(CASE WHEN {_PENDING_WORK_SQL} THEN 1 ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN {_NEEDS_REFILL_SQL} THEN 1 ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN {_CLOUD_SQL} THEN 1 ELSE 0 END), 0)
-            FROM courses c
+            FROM courses c WHERE c.deleted_at = ''
             """,
             (cutoff,),
         ).fetchone()
-        return QuickViewCounts(*(int(v) for v in row))
+        trashed = self.count_courses(include_trashed=True) - int(row[0])
+        return QuickViewCounts(*(int(v) for v in row), trash=trashed)
 
     def list_media_label_counts(self) -> list[TagCount]:
         """已使用的歸檔媒體（硬碟）標籤與課程數，依名稱排序。"""
@@ -1195,7 +1491,7 @@ class CourseDatabase:
             """
             SELECT MIN(archive_media_label) AS name, COUNT(*) AS cnt
             FROM courses
-            WHERE TRIM(archive_media_label) != ''
+            WHERE TRIM(archive_media_label) != '' AND deleted_at = ''
             GROUP BY archive_media_label COLLATE NOCASE
             ORDER BY name COLLATE NOCASE ASC
             """
@@ -1206,7 +1502,7 @@ class CourseDatabase:
         rows = self._conn.execute(
             """
             SELECT DISTINCT purchase_channel FROM courses
-            WHERE TRIM(purchase_channel) != ''
+            WHERE TRIM(purchase_channel) != '' AND deleted_at = ''
             ORDER BY purchase_channel COLLATE NOCASE ASC
             """
         ).fetchall()
@@ -1219,6 +1515,7 @@ class CourseDatabase:
             SELECT t.name AS name, COUNT(ct.course_id) AS cnt
             FROM tags t
             JOIN course_tags ct ON ct.tag_id = t.id
+            JOIN courses c ON c.id = ct.course_id AND c.deleted_at = ''
             GROUP BY t.id
             HAVING cnt > 0
             ORDER BY cnt DESC, t.name COLLATE NOCASE ASC
@@ -1424,6 +1721,9 @@ class CourseDatabase:
             folder_has_archives=bool(opt_int("folder_has_archives") or 0),
             folder_scanned_at=text("folder_scanned_at"),
             resources=list(resources or []),
+            rating=opt_int("rating") or 0,
+            manual_order=opt_int("manual_order") or 0,
+            deleted_at=text("deleted_at"),
         )
 
 

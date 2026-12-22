@@ -35,10 +35,10 @@ def test_schema_version_and_forward_migration(tmp_path: Path) -> None:
     next_ver = CURRENT_SCHEMA_VERSION + 1
 
     def _migrate_next(conn: sqlite3.Connection) -> None:
-        conn.execute("ALTER TABLE courses ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;")
+        conn.execute("ALTER TABLE courses ADD COLUMN future_note INTEGER NOT NULL DEFAULT 0;")
 
     extended_migrations = list(MIGRATIONS) + [
-        (next_ver, "Add rating column to courses", _migrate_next),
+        (next_ver, "Add a future column to courses", _migrate_next),
     ]
     db2 = CourseDatabase(db_file, migrations=extended_migrations)
     assert db2.get_schema_version() == next_ver

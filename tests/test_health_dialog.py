@@ -13,7 +13,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractButton, QApplication, QFileDialog
 
-from courseshelf.health_check import FolderIssueKind
+from courseshelf.health_check import FolderIssueKind, find_orphan_images
 from courseshelf.i18n import S
 from courseshelf.models import CourseInput, ThemeMode
 from courseshelf.settings_store import SettingsStore
@@ -239,20 +239,21 @@ def test_group_is_compared_side_by_side(win, db) -> None:
     assert "<b>光影課</b> 完整版" in texts[1] and S.health_empty_value in texts[1]
 
 
-def test_delete_duplicate_needs_confirmation_and_keeps_shared_cover(win, db, image_store, answers) -> None:
+def test_delete_duplicate_goes_to_trash_and_keeps_cover(win, db, image_store, answers) -> None:
     cover = _orphan(image_store).name
     for title in ("留下", "刪掉"):
         db.add_course(CourseInput(title=title, url="https://a.example/x", image_filename=cover))
     dlg = _open(win)
-    answers["reply"] = False
-    _card_button(dlg, S.health_btn_delete, "刪掉").click()
-    assert db.count_courses() == 2
-    answers["reply"] = True
     _card_button(dlg, S.health_btn_delete, "刪掉").click()
     assert [c.title for c in db.list_courses()] == ["留下"]
     assert dlg.group_grid.rowCount() == 0 and dlg.compare.isHidden()
+    assert (image_store.images_dir / cover).exists()
+    ids = [c.id for c in db.list_courses(include_trashed=True)]
+    win.move_to_trash(ids)
+    assert cover not in {f.path.name for f in find_orphan_images(image_store, dlg._used_images())}  # 回收桶裡的封面不算多餘
+    win.delete_forever(ids[:1], ask_first=False)
     assert (image_store.images_dir / cover).exists()  # 另一門課還在用
-    win._perform_delete_course(db.list_courses()[0])
+    win.delete_forever(ids[1:], ask_first=False)
     assert not (image_store.images_dir / cover).exists()
 
 

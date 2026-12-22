@@ -1,13 +1,14 @@
-"""勾選課程後出現的批次操作列（全選／取消、批次改下載狀態、加標籤、移到已購買／願望清單、刪除）。"""
+"""勾選課程後出現的批次操作列（全選／取消、批次改下載狀態、整理、移到回收桶）。回收桶裡只剩還原與永久刪除。"""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QMargins, Signal
 
 from courseshelf.i18n import S
-from courseshelf.models import Ownership
+from courseshelf.models import MAX_RATING, Ownership
 from courseshelf.ui.command_bar import FlowBar
-from courseshelf.ui.fluent import ButtonStyle, Role, button, label, menu, menu_button
+from courseshelf.ui.fluent import ButtonStyle, Role, button, label, menu, menu_button, submenu
+from courseshelf.ui.filter_picker import rating_text
 
 
 class BatchBar(FlowBar):
@@ -17,6 +18,9 @@ class BatchBar(FlowBar):
     add_tags_requested = Signal()
     ownership_requested = Signal(str)
     delete_requested = Signal()
+    rating_requested = Signal(int)
+    restore_requested = Signal()
+    delete_forever_requested = Signal()
     folder_scan_requested = Signal()
     folder_rename_requested = Signal()
     folder_upload_requested = Signal()
@@ -45,16 +49,22 @@ class BatchBar(FlowBar):
         self.btn_status = menu_button(S.batch_set_status, self, status_menu)
         add(self.btn_status)
 
-        self.btn_tags = button(S.batch_add_tags, self, on_click=self.add_tags_requested.emit)
-        add(self.btn_tags)
-
-        move_menu = menu(self)
-        self.act_move_owned = move_menu.addAction(S.batch_move_owned)
+        # 不常用的整理動作收在同一個選單，操作列才能維持一排
+        organize_menu = menu(self)
+        rating_menu = submenu(organize_menu, S.rating_name)
+        for value in (*range(MAX_RATING, 0, -1), 0):
+            act = rating_menu.addAction(rating_text(value))
+            act.triggered.connect(lambda _c=False, v=value: self.rating_requested.emit(v))
+        self.folders_menu = submenu(organize_menu, S.folder_put_in)  # 內容由主視窗在打開前填入
+        self.act_tags = organize_menu.addAction(S.batch_add_tags)
+        self.act_tags.triggered.connect(self.add_tags_requested.emit)
+        organize_menu.addSeparator()
+        self.act_move_owned = organize_menu.addAction(S.batch_move_owned)
         self.act_move_owned.triggered.connect(lambda: self.ownership_requested.emit(Ownership.OWNED.value))
-        self.act_move_wishlist = move_menu.addAction(S.batch_move_wishlist)
+        self.act_move_wishlist = organize_menu.addAction(S.batch_move_wishlist)
         self.act_move_wishlist.triggered.connect(lambda: self.ownership_requested.emit(Ownership.WISHLIST.value))
-        self.btn_move = menu_button(S.batch_move, self, move_menu)
-        add(self.btn_move)
+        self.btn_organize = menu_button(S.batch_organize, self, organize_menu)
+        add(self.btn_organize)
 
         folder_menu = menu(self)
         self.act_folder_scan = folder_menu.addAction(S.context_scan_folder)
@@ -74,7 +84,22 @@ class BatchBar(FlowBar):
         self.btn_delete.setCriticalOnHover(True)
         add(self.btn_delete)
 
+        self.btn_restore = button(S.trash_restore, self, icon="restore", on_click=self.restore_requested.emit)
+        add(self.btn_restore)
+        self.btn_delete_forever = button(
+            S.trash_delete_action, self, icon="trash", on_click=self.delete_forever_requested.emit
+        )
+        self.btn_delete_forever.setCriticalOnHover(True)
+        add(self.btn_delete_forever)
+
+        self.set_trash_mode(False)
         self.set_count(0)
+
+    def set_trash_mode(self, trash: bool) -> None:
+        for btn in (self.btn_status, self.btn_organize, self.btn_folder, self.btn_delete):
+            btn.setVisible(not trash)
+        for btn in (self.btn_restore, self.btn_delete_forever):
+            btn.setVisible(trash)
 
     def set_count(self, count: int) -> None:
         self.lbl_count.setText(S.status_checked_count.format(count=count))
