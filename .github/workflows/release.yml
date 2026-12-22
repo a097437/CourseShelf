@@ -36,6 +36,20 @@ jobs:
       - name: Run unit tests
         run: pytest
 
+      # 登入代碼不放在公開的原始碼；申請方式見 docs/google-login-setup.md
+      - name: Add the Google sign-in client
+        shell: pwsh
+        env:
+          GOOGLE_CLIENT_JSON: ${{ secrets.GOOGLE_CLIENT_JSON }}
+        run: |
+          if (-not $env:GOOGLE_CLIENT_JSON) {
+            Write-Output "::warning::沒有設定 GOOGLE_CLIENT_JSON，這次的安裝檔不會有 Google 雲端硬碟功能"
+            exit 0
+          }
+          [IO.File]::WriteAllText("$PWD\courseshelf\assets\google_client.json", $env:GOOGLE_CLIENT_JSON)
+          python -c "import sys; from courseshelf.gdrive import load_client; sys.exit(0 if load_client() else 'GOOGLE_CLIENT_JSON is not a desktop client')"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Build executable with PyInstaller
         run: pyinstaller CourseShelf.spec --noconfirm --clean
 

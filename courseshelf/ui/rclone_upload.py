@@ -1,4 +1,4 @@
-"""Rclone 上傳介面：上傳前確認（含指令預覽／複製）、背景佇列（QProcess，不阻塞介面）、狀態列進度與日誌視窗。"""
+"""上傳介面：Rclone 上傳前確認、背景佇列（Rclone 與 Google 雲端硬碟共用）、狀態列進度與日誌視窗。"""
 
 from __future__ import annotations
 
@@ -6,13 +6,14 @@ from collections import deque
 from dataclasses import dataclass, field
 
 import fluentqt as fluent
-from PySide6.QtCore import QElapsedTimer, QObject, QProcess, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QElapsedTimer, QEvent, QObject, QProcess, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QWidget
 
 from courseshelf import rclone as rclone_mod
+from courseshelf.gdrive import DriveApi, UploadProgress, UploadResult, folder_link
 from courseshelf.i18n import S
-from courseshelf.models import Course
+from courseshelf.models import Course, format_size_bytes
 from courseshelf.rclone import (
     RCLONE_DOWNLOAD_URL,
     RcloneStats,
@@ -26,6 +27,7 @@ from courseshelf.rclone import (
     remote_target_for,
     split_extra_args,
 )
+from courseshelf.ui.cloud_drive import DriveUploadTask, drive_error_text
 from courseshelf.ui.fluent import (
     ButtonStyle,
     Grid,
@@ -61,7 +63,7 @@ class UploadJob:
     title: str
     source: str
     dest: str
-    exe: str
+    exe: str = ""
     extra_args: list[str] = field(default_factory=list)
     dry_run: bool = False
     backfill: bool = True
@@ -71,6 +73,11 @@ class UploadJob:
     stats: RcloneStats | None = None
     exit_code: int | None = None
     message: str = ""
+    # 有值代表傳到 Google 雲端硬碟，沒有就是交給 rclone
+    drive: DriveApi | None = None
+    drive_folder: str = ""  # 目的資料夾編號
+    known_folders: frozenset[str] = frozenset()  # 這門課之前傳到哪些雲端資料夾
+    link: str = ""  # 傳完後，課程資料夾在雲端的網址
 
     @property
     def args(self) -> list[str]:
@@ -99,6 +106,23 @@ def exit_code_message(code: int) -> str:
     return getattr(S, key).format(code=code)
 
 
+def drive_stats(progress: UploadProgress) -> RcloneStats:
+    """換成和 rclone 相同的格式，狀態列與日誌視窗不必分兩種。"""
+    seconds = progress.eta_seconds
+    eta = ""
+    if seconds is not None:
+        hours, rest = divmod(seconds, 3600)
+        minutes, seconds = divmod(rest, 60)
+        eta = f"{hours}h{minutes}m" if hours else f"{minutes}m{seconds}s" if minutes else f"{seconds}s"
+    return RcloneStats(
+        percent=progress.percent,
+        transferred=format_size_bytes(progress.done) or "0 B",
+        total=format_size_bytes(progress.total) or "0 B",
+        speed=f"{format_size_bytes(int(progress.speed))}/s" if progress.speed >= 1 else "",
+        eta=eta,
+    )
+
+
 def stats_detail(stats: RcloneStats | None, *, compact: bool = False) -> str:
     """「34% · 1.2 GiB / 3.5 GiB · 12 MiB/s · 剩 3m10s」這樣的一行摘要；compact 省略容量（狀態列用）。"""
     if stats is None:
@@ -121,7 +145,7 @@ def stats_detail(stats: RcloneStats | None, *, compact: bool = False) -> str:
 
 
 class UploadManager(QObject):
-    """依序執行 rclone copy。rclone 是外部程式，QProcess 以非同步方式讀輸出，介面不會卡住。"""
+    """依序上傳，一次一門課。rclone 用 QProcess 執行，Google 雲端硬碟用背景執行緒，介面都不會卡住。"""
 
     queue_changed = Signal()
     job_started = Signal(object)
@@ -136,6 +160,7 @@ class UploadManager(QObject):
         self.log_lines: deque[str] = deque(maxlen=LOG_MAX_LINES)
         self._batch: list[UploadJob] = []
         self._process: QProcess | None = None
+        self._drive_task: DriveUploadTask | None = None
         self._current: UploadJob | None = None
         self._buffer = ""
         self._stopping = False
@@ -189,6 +214,8 @@ class UploadManager(QObject):
         self._stopping = True
         if self._process is not None and self._process.state() != QProcess.ProcessState.NotRunning:
             self._process.kill()
+        elif self._drive_task is not None:
+            self._drive_task.cancel()
         elif self._current is None:
             self._stopping = False
         self.queue_changed.emit()
@@ -199,10 +226,16 @@ class UploadManager(QObject):
         self.queue_changed.emit()
 
     def kill_now(self, timeout_ms: int = 3000) -> None:
-        """結束程式前呼叫：中斷並等 rclone 真的結束。"""
+        """結束程式前呼叫：中斷並等上傳真的結束。"""
         self.stop_all()
         if self._process is not None:
             self._process.waitForFinished(timeout_ms)
+        if self._drive_task is not None:
+            self._drive_task.wait(timeout_ms)
+            # 剛好在這時傳完的那門要記錄下來；之後就不再處理背景的訊號
+            QApplication.sendPostedEvents(self, QEvent.Type.MetaCall)
+            if self._drive_task is not None:
+                self._drive_task.blockSignals(True)
 
     def wait_idle(self, timeout_ms: int = 15000) -> bool:
         """等佇列跑完（測試用）。"""
@@ -212,6 +245,8 @@ class UploadManager(QObject):
             QApplication.processEvents()
             if self._process is not None:
                 self._process.waitForReadyRead(50)
+            elif self._drive_task is not None:
+                self._drive_task.wait(10)
         QApplication.processEvents()
         return not self.is_busy()
 
@@ -233,6 +268,9 @@ class UploadManager(QObject):
         job.percent = 0
         job.stats = None
         self._log(S.upload_log_start.format(title=job.title, dest=job.dest) + (S.upload_log_dry_suffix if job.dry_run else ""))
+        if job.drive is not None:
+            self._start_drive(job)
+            return
         program, prefix = rclone_mod.rclone_invocation(job.exe)
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
@@ -244,6 +282,41 @@ class UploadManager(QObject):
         self.queue_changed.emit()
         proc.start(program, [*prefix, *job.args])
         proc.closeWriteChannel()
+
+    def _start_drive(self, job: UploadJob) -> None:
+        assert job.drive is not None
+        task = DriveUploadTask(job.drive, job.source, job.drive_folder, job.known_folders)
+        task.progressed.connect(self._on_drive_progress)
+        task.log.connect(self._log)
+        task.done.connect(self._on_drive_done)
+        self._drive_task = task
+        self.job_started.emit(job)
+        self.queue_changed.emit()
+        task.start()
+
+    def _on_drive_progress(self, progress: UploadProgress) -> None:
+        job = self._current
+        if job is None or job.drive is None:
+            return
+        job.stats = drive_stats(progress)
+        job.percent = progress.percent
+        self.job_progress.emit(job)
+
+    def _on_drive_done(self, result: UploadResult | None, kind: str) -> None:
+        self._drive_task = None
+        job = self._current
+        if job is None:
+            return
+        if result is not None:
+            job.link = folder_link(result.folder_id)
+            if result.failed:
+                self._complete(UploadOutcome.FAILED, 1, S.cloud_err_files.format(count=len(result.failed)))
+            else:
+                self._complete(UploadOutcome.OK, 0, "")
+        elif kind:
+            self._complete(UploadOutcome.FAILED, 1, drive_error_text(kind))
+        else:
+            self._complete(UploadOutcome.CANCELLED, 1, "")
 
     def _handle_line(self, line: str) -> None:
         job = self._current
@@ -270,7 +343,7 @@ class UploadManager(QObject):
 
     def _on_error(self, error: QProcess.ProcessError) -> None:
         if error == QProcess.ProcessError.FailedToStart:
-            self._complete(UploadOutcome.FAILED, -1, S.upload_failed_start)
+            self._complete_process(UploadOutcome.FAILED, -1, S.upload_failed_start)
 
     def _on_finished(self, exit_code: int, exit_status: QProcess.ExitStatus) -> None:
         self._on_output()
@@ -282,13 +355,18 @@ class UploadManager(QObject):
         message = ""
         if outcome == UploadOutcome.FAILED:
             message = S.upload_failed_crash if crashed else exit_code_message(exit_code)
-        self._complete(outcome, exit_code, message)
+        self._complete_process(outcome, exit_code, message)
 
-    def _complete(self, outcome: UploadOutcome, exit_code: int, message: str) -> None:
+    def _complete_process(self, outcome: UploadOutcome, exit_code: int, message: str) -> None:
         if self._process is None or self._current is None:
             return
         proc, self._process = self._process, None
         proc.deleteLater()
+        self._complete(outcome, exit_code, message)
+
+    def _complete(self, outcome: UploadOutcome, exit_code: int, message: str) -> None:
+        if self._current is None:
+            return
         job, self._current = self._current, None
         job.state = outcome.value
         job.exit_code = exit_code

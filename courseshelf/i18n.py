@@ -652,7 +652,7 @@ class Strings:
     upload_btn_clear_finished: str = "清除已完成"
     upload_btn_copy_log: str = "複製日誌"
     upload_btn_close: str = "關閉"
-    upload_log_title: str = "Rclone 上傳進度與日誌"
+    upload_log_title: str = "上傳進度與日誌"
     upload_idle: str = "目前沒有進行中的上傳"
     upload_state_queued: str = "等待中"
     upload_state_running: str = "上傳中 {percent}%"
@@ -675,7 +675,7 @@ class Strings:
     upload_quit_title: str = "上傳仍在進行"
     upload_quit_yes: str = "中斷並結束"
     upload_quit_no: str = "繼續上傳"
-    upload_quit_msg: str = "還有 {count} 門課程正在上傳或等待上傳。\n\n現在結束會中斷上傳；下次再上傳時，rclone 會略過已經傳完的檔案。\n\n確定要結束嗎？"
+    upload_quit_msg: str = "還有 {count} 門課程正在上傳或等待上傳。\n\n現在結束會中斷上傳；下次再上傳時，會略過已經傳完的檔案。\n\n確定要結束嗎？"
     rclone_command_copied: str = "已複製 {count} 行 rclone 指令"
     rclone_remote_missing_title: str = "尚未設定遠端目標"
     rclone_remote_missing_msg: str = "請先在「設定 → 雲端上傳」填入 Rclone 的預設遠端目標，例如 gdrive:Courses/。"
@@ -693,6 +693,62 @@ class Strings:
     rclone_exit_8: str = "超過傳輸量上限（代碼 {code}）"
     rclone_exit_9: str = "沒有任何檔案被傳輸（代碼 {code}）"
     rclone_exit_other: str = "rclone 結束代碼 {code}"
+    # Google 雲端硬碟（在瀏覽器登入、左側欄拖曳上傳）
+    nav_section_cloud: str = "Google 雲端硬碟"
+    cloud_sign_in: str = "登入 Google"
+    cloud_sign_in_hint: str = "登入後，把課程拖到這裡的資料夾就能上傳。"
+    cloud_signing_in: str = "請在瀏覽器完成登入…"
+    cloud_offline_hint: str = "連不上 Google，先顯示上次的資料夾。"
+    cloud_all: str = "全部雲端資料夾"
+    cloud_all_tip: str = "不依雲端資料夾篩選"
+    cloud_folder_tip: str = "{path}\n把課程拖到這裡就能上傳"
+    cloud_folder_tip_readonly: str = "{path}\n這個資料夾沒有開放給你新增檔案"
+    cloud_add_tip: str = "新增或加入雲端資料夾"
+    cloud_new_folder: str = "新增雲端資料夾…"
+    cloud_new_subfolder: str = "在裡面新增資料夾…"
+    cloud_new_title: str = "新增雲端資料夾"
+    cloud_pick_folders: str = "加入現有的雲端資料夾…"
+    cloud_pick_title: str = "加入現有的雲端資料夾"
+    cloud_pick_msg: str = "接下來會打開瀏覽器，請在 Google 的畫面選取資料夾，可以一次選好幾個。\n\n加入後可以把課程上傳進去，但不會列出裡面原有的檔案和子資料夾；要用到的子資料夾請一起選。"
+    cloud_pick_action: str = "開啟瀏覽器"
+    cloud_rename: str = "重新命名…"
+    cloud_rename_title: str = "重新命名雲端資料夾"
+    cloud_open_folder: str = "在瀏覽器開啟"
+    cloud_refresh: str = "重新整理"
+    cloud_upload_checked: str = "上傳勾選的課程到這裡（{count}）"
+    cloud_upload_to: str = "上傳到 Google 雲端硬碟"
+    cloud_confirm_title: str = "上傳到「{name}」"
+    cloud_confirm_count: str = "要上傳 {count} 門課程的資料夾，共 {size}。"
+    cloud_confirm_count_only: str = "要上傳 {count} 門課程的資料夾。"
+    cloud_confirm_count_partial: str = "要上傳 {count} 門課程的資料夾。已知大小共 {size}，另外 {unknown} 門還沒掃描過。"
+    cloud_confirm_skipped: str = "另外 {count} 門沒有可用的本機資料夾，或已經在上傳，這次會略過。"
+    cloud_confirm_free: str = "雲端剩餘空間：{size}。"
+    cloud_confirm_note: str = "只會複製，不會刪除電腦或雲端上的檔案；雲端上同名但內容不同的檔案會更新成電腦上的版本。"
+    cloud_no_folder_title: str = "沒有可以上傳的資料夾"
+    cloud_no_folder_msg: str = "這些課程還沒有指定本機資料夾，或資料夾現在找不到。\n\n請先編輯課程，選好電腦上的課程資料夾。"
+    cloud_resource_label: str = "Google 雲端硬碟"
+    cloud_signed_in: str = "已登入 Google 雲端硬碟：{email}"
+    cloud_signed_out: str = "已登出，雲端上的檔案都還在。"
+    cloud_sign_out: str = "登出"
+    cloud_page_ok_title: str = "登入完成"
+    cloud_page_ok_text: str = "可以關閉這個分頁，回到課程收藏簿。"
+    cloud_page_failed_title: str = "沒有完成登入"
+    cloud_page_failed_text: str = "可以關閉這個分頁，回到課程收藏簿再試一次。"
+    cloud_err_offline: str = "連不上 Google，請檢查網路後再試一次"
+    cloud_err_signed_out: str = "Google 登入已失效，請重新登入"
+    cloud_err_full: str = "Google 雲端硬碟的空間不夠"
+    cloud_err_gone: str = "找不到這個雲端資料夾，可能已經被刪除"
+    cloud_err_busy: str = "Google 目前忙線，請稍後再試"
+    cloud_err_denied: str = "沒有完成 Google 登入"
+    cloud_err_timed_out: str = "等候登入的時間太久，已經取消"
+    cloud_err_wrong_account: str = "選到了不同的 Google 帳號，請改用原本登入的帳號"
+    cloud_err_browser: str = "無法開啟瀏覽器，請先設定預設瀏覽器"
+    cloud_err_other: str = "Google 雲端硬碟發生錯誤，詳情請看錯誤日誌"
+    cloud_err_files: str = "{count} 個檔案沒有傳成功，詳情請看上傳日誌"
+    settings_cloud_desc_out: str = "登入後，可以直接把課程上傳到自己的雲端硬碟。"
+    settings_rclone_section: str = "用 rclone 上傳到其他雲端（進階；只用 Google 雲端硬碟的話不必設定）"
+    settings_cloud_desc_in: str = "{email}，已使用 {used}，共 {total}"
+    settings_cloud_desc_in_unlimited: str = "{email}，已使用 {used}"
     settings_rclone_group: str = "雲端上傳"
     settings_rclone_path_label: str = "rclone 程式"
     settings_rclone_auto: str = "自動尋找"
@@ -1638,7 +1694,7 @@ ENGLISH: dict[str, str] = {
     "upload_btn_clear_finished": "Clear finished",
     "upload_btn_copy_log": "Copy log",
     "upload_btn_close": "Close",
-    "upload_log_title": "Rclone upload progress and log",
+    "upload_log_title": "Upload progress and log",
     "upload_idle": "No upload in progress",
     "upload_state_queued": "Queued",
     "upload_state_running": "Uploading {percent}%",
@@ -1661,7 +1717,7 @@ ENGLISH: dict[str, str] = {
     "upload_quit_title": "Upload in progress",
     "upload_quit_yes": "Stop and quit",
     "upload_quit_no": "Keep uploading",
-    "upload_quit_msg": "{count} courses are still uploading or waiting.\n\nQuitting now stops the upload. Next time, rclone skips files that were already copied.\n\nQuit anyway?",
+    "upload_quit_msg": "{count} courses are still uploading or waiting.\n\nQuitting now stops the upload. Next time, files that were already copied are skipped.\n\nQuit anyway?",
     "rclone_command_copied": "Copied {count} rclone commands",
     "rclone_remote_missing_title": "No remote destination set",
     "rclone_remote_missing_msg": "Set a default Rclone remote in Settings → Cloud upload first, for example gdrive:Courses/.",
@@ -1679,6 +1735,61 @@ ENGLISH: dict[str, str] = {
     "rclone_exit_8": "Transfer limit exceeded (code {code})",
     "rclone_exit_9": "No files were transferred (code {code})",
     "rclone_exit_other": "rclone exited with code {code}",
+    "nav_section_cloud": "Google Drive",
+    "cloud_sign_in": "Sign in to Google",
+    "cloud_sign_in_hint": "After signing in, drag courses onto a folder here to upload them.",
+    "cloud_signing_in": "Finish signing in in your browser…",
+    "cloud_offline_hint": "Can't reach Google. Showing the folders from last time.",
+    "cloud_all": "All Drive folders",
+    "cloud_all_tip": "Don't filter by Drive folder",
+    "cloud_folder_tip": "{path}\nDrag courses here to upload them",
+    "cloud_folder_tip_readonly": "{path}\nYou can't add files to this folder",
+    "cloud_add_tip": "Add a Drive folder",
+    "cloud_new_folder": "New Drive folder…",
+    "cloud_new_subfolder": "New folder inside…",
+    "cloud_new_title": "New Drive folder",
+    "cloud_pick_folders": "Add existing Drive folders…",
+    "cloud_pick_title": "Add existing Drive folders",
+    "cloud_pick_msg": "Your browser will open. Select one or more folders on Google's page.\n\nYou can then upload courses into them, but files and subfolders already inside aren't listed. Select any subfolders you need as well.",
+    "cloud_pick_action": "Open browser",
+    "cloud_rename": "Rename…",
+    "cloud_rename_title": "Rename Drive folder",
+    "cloud_open_folder": "Open in browser",
+    "cloud_refresh": "Refresh",
+    "cloud_upload_checked": "Upload checked courses here ({count})",
+    "cloud_upload_to": "Upload to Google Drive",
+    "cloud_confirm_title": "Upload to “{name}”",
+    "cloud_confirm_count": "{count} course folders will be uploaded, {size} in total.",
+    "cloud_confirm_count_only": "{count} course folders will be uploaded.",
+    "cloud_confirm_count_partial": "{count} course folders will be uploaded. Known size: {size}. {unknown} haven't been scanned yet.",
+    "cloud_confirm_skipped": "{count} more have no available local folder or are already uploading, and will be skipped.",
+    "cloud_confirm_free": "Free space in Drive: {size}.",
+    "cloud_confirm_note": "Files are copied; nothing is deleted from this computer or Drive. Files in Drive with the same name but different content are updated to match this computer.",
+    "cloud_no_folder_title": "Nothing to upload",
+    "cloud_no_folder_msg": "These courses have no local folder, or it can't be found right now.\n\nEdit the course and choose its folder on this computer first.",
+    "cloud_resource_label": "Google Drive",
+    "cloud_signed_in": "Signed in to Google Drive: {email}",
+    "cloud_signed_out": "Signed out. Your files in Drive are still there.",
+    "cloud_sign_out": "Sign out",
+    "cloud_page_ok_title": "Sign-in complete",
+    "cloud_page_ok_text": "You can close this tab and return to CourseShelf.",
+    "cloud_page_failed_title": "Sign-in not completed",
+    "cloud_page_failed_text": "You can close this tab, return to CourseShelf and try again.",
+    "cloud_err_offline": "Can't reach Google. Check your connection and try again",
+    "cloud_err_signed_out": "Your Google sign-in has expired. Please sign in again",
+    "cloud_err_full": "Not enough space in Google Drive",
+    "cloud_err_gone": "This Drive folder can't be found. It may have been deleted",
+    "cloud_err_busy": "Google is busy. Please try again later",
+    "cloud_err_denied": "Google sign-in wasn't completed",
+    "cloud_err_timed_out": "Sign-in took too long and was canceled",
+    "cloud_err_wrong_account": "You chose a different Google account. Use the one you signed in with",
+    "cloud_err_browser": "Couldn't open your browser. Set a default browser first",
+    "cloud_err_other": "Something went wrong with Google Drive. See the error log for details",
+    "cloud_err_files": "{count} files weren't uploaded. See the upload log for details",
+    "settings_cloud_desc_out": "Sign in to upload courses straight to your own Drive.",
+    "settings_rclone_section": "Upload to other clouds with rclone (advanced; not needed for Google Drive)",
+    "settings_cloud_desc_in": "{email}, {used} of {total} used",
+    "settings_cloud_desc_in_unlimited": "{email}, {used} used",
     "settings_rclone_group": "Cloud upload",
     "settings_rclone_path_label": "rclone program",
     "settings_rclone_auto": "Find automatically",
@@ -2616,7 +2727,7 @@ SIMPLIFIED: dict[str, str] = {
     "upload_btn_clear_finished": "清除已完成",
     "upload_btn_copy_log": "复制日志",
     "upload_btn_close": "关闭",
-    "upload_log_title": "Rclone 上传进度与日志",
+    "upload_log_title": "上传进度与日志",
     "upload_idle": "目前没有进行中的上传",
     "upload_state_queued": "等待中",
     "upload_state_running": "上传中 {percent}%",
@@ -2639,7 +2750,7 @@ SIMPLIFIED: dict[str, str] = {
     "upload_quit_title": "上传仍在进行",
     "upload_quit_yes": "中断并退出",
     "upload_quit_no": "继续上传",
-    "upload_quit_msg": "还有 {count} 门课程正在上传或等待上传。\n\n现在退出会中断上传；下次再上传时，rclone 会跳过已经传完的文件。\n\n确定要退出吗？",
+    "upload_quit_msg": "还有 {count} 门课程正在上传或等待上传。\n\n现在退出会中断上传；下次再上传时，会跳过已经传完的文件。\n\n确定要退出吗？",
     "rclone_command_copied": "已复制 {count} 行 rclone 命令",
     "rclone_remote_missing_title": "尚未设置远程目标",
     "rclone_remote_missing_msg": "请先在“设置 → 云盘上传”填入 Rclone 的默认远程目标，例如 gdrive:Courses/。",
@@ -2657,6 +2768,61 @@ SIMPLIFIED: dict[str, str] = {
     "rclone_exit_8": "超过流量上限（代码 {code}）",
     "rclone_exit_9": "没有任何文件被传输（代码 {code}）",
     "rclone_exit_other": "rclone 退出代码 {code}",
+    "nav_section_cloud": "Google 云端硬盘",
+    "cloud_sign_in": "登录 Google",
+    "cloud_sign_in_hint": "登录后，把课程拖到这里的文件夹就能上传。",
+    "cloud_signing_in": "请在浏览器中完成登录…",
+    "cloud_offline_hint": "连不上 Google，先显示上次的文件夹。",
+    "cloud_all": "全部云盘文件夹",
+    "cloud_all_tip": "不按云盘文件夹筛选",
+    "cloud_folder_tip": "{path}\n把课程拖到这里就能上传",
+    "cloud_folder_tip_readonly": "{path}\n这个文件夹没有开放给你添加文件",
+    "cloud_add_tip": "新建或加入云盘文件夹",
+    "cloud_new_folder": "新建云盘文件夹…",
+    "cloud_new_subfolder": "在里面新建文件夹…",
+    "cloud_new_title": "新建云盘文件夹",
+    "cloud_pick_folders": "加入现有的云盘文件夹…",
+    "cloud_pick_title": "加入现有的云盘文件夹",
+    "cloud_pick_msg": "接下来会打开浏览器，请在 Google 的页面选择文件夹，可以一次选好几个。\n\n加入后可以把课程上传进去，但不会列出里面原有的文件和子文件夹；要用到的子文件夹请一起选择。",
+    "cloud_pick_action": "打开浏览器",
+    "cloud_rename": "重命名…",
+    "cloud_rename_title": "重命名云盘文件夹",
+    "cloud_open_folder": "在浏览器中打开",
+    "cloud_refresh": "刷新",
+    "cloud_upload_checked": "上传勾选的课程到这里（{count}）",
+    "cloud_upload_to": "上传到 Google 云端硬盘",
+    "cloud_confirm_title": "上传到“{name}”",
+    "cloud_confirm_count": "要上传 {count} 门课程的文件夹，共 {size}。",
+    "cloud_confirm_count_only": "要上传 {count} 门课程的文件夹。",
+    "cloud_confirm_count_partial": "要上传 {count} 门课程的文件夹。已知大小共 {size}，另外 {unknown} 门还没扫描过。",
+    "cloud_confirm_skipped": "另外 {count} 门没有可用的本地文件夹，或已经在上传，这次会跳过。",
+    "cloud_confirm_free": "云盘剩余空间：{size}。",
+    "cloud_confirm_note": "只会复制，不会删除电脑或云盘上的文件；云盘上同名但内容不同的文件会更新成电脑上的版本。",
+    "cloud_no_folder_title": "没有可以上传的文件夹",
+    "cloud_no_folder_msg": "这些课程还没有指定本地文件夹，或文件夹现在找不到。\n\n请先编辑课程，选好电脑上的课程文件夹。",
+    "cloud_resource_label": "Google 云端硬盘",
+    "cloud_signed_in": "已登录 Google 云端硬盘：{email}",
+    "cloud_signed_out": "已退出登录，云盘上的文件都还在。",
+    "cloud_sign_out": "退出登录",
+    "cloud_page_ok_title": "登录完成",
+    "cloud_page_ok_text": "可以关闭这个标签页，回到课程收藏簿。",
+    "cloud_page_failed_title": "没有完成登录",
+    "cloud_page_failed_text": "可以关闭这个标签页，回到课程收藏簿再试一次。",
+    "cloud_err_offline": "连不上 Google，请检查网络后再试一次",
+    "cloud_err_signed_out": "Google 登录已失效，请重新登录",
+    "cloud_err_full": "Google 云端硬盘的空间不够",
+    "cloud_err_gone": "找不到这个云盘文件夹，可能已经被删除",
+    "cloud_err_busy": "Google 目前繁忙，请稍后再试",
+    "cloud_err_denied": "没有完成 Google 登录",
+    "cloud_err_timed_out": "等待登录的时间太久，已经取消",
+    "cloud_err_wrong_account": "选到了不同的 Google 账号，请改用原本登录的账号",
+    "cloud_err_browser": "无法打开浏览器，请先设置默认浏览器",
+    "cloud_err_other": "Google 云端硬盘发生错误，详情请看错误日志",
+    "cloud_err_files": "{count} 个文件没有传成功，详情请看上传日志",
+    "settings_cloud_desc_out": "登录后，可以直接把课程上传到自己的云端硬盘。",
+    "settings_rclone_section": "用 rclone 上传到其他云盘（进阶；只用 Google 云端硬盘的话不必设置）",
+    "settings_cloud_desc_in": "{email}，已使用 {used}，共 {total}",
+    "settings_cloud_desc_in_unlimited": "{email}，已使用 {used}",
     "settings_rclone_group": "云盘上传",
     "settings_rclone_path_label": "rclone 程序",
     "settings_rclone_auto": "自动查找",

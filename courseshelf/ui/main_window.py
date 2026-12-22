@@ -82,6 +82,7 @@ from courseshelf.paths import DataPaths, get_package_assets_dir
 from courseshelf.settings_store import AppSettings, SettingsStore
 from courseshelf.ui.batch_bar import BatchBar
 from courseshelf.ui.command_bar import CommandRow, FilterCombo, FlowBar, StatusStrip, ViewRow
+from courseshelf.ui.cloud_actions import CloudActions
 from courseshelf.ui.course_delegate import (
     ACTION_COPY_CODE,
     ACTION_EDIT,
@@ -425,7 +426,7 @@ class _TitleBarContent(QWidget):
         self._search.setGeometry(x, (h - height) // 2, width, height)
 
 
-class MainWindow(LibraryActions, Window):
+class MainWindow(LibraryActions, CloudActions, Window):
     """課程收藏簿主視窗。
 
     左側導覽直接放在視窗底層，中間是封面書架，右側是課程詳細面板。
@@ -484,6 +485,7 @@ class MainWindow(LibraryActions, Window):
 
         self._handle_version_transition_safety_backup()
         self._init_library()
+        self._init_cloud()
 
         self.setWindowTitle(S.app_title)
         self._fit_screen(self.screen().availableGeometry(), 1440, 900)
@@ -712,6 +714,7 @@ class MainWindow(LibraryActions, Window):
         self.act_extract_archives.triggered.connect(self._action_extract_selected)
         tools_menu.addAction(self.act_extract_archives)
         tools_menu.addSeparator()
+        self.cloud_upload_menu = submenu(tools_menu, S.cloud_upload_to)
         self.act_upload_rclone = QAction(S.action_upload_rclone, self)
         self.act_upload_rclone.triggered.connect(lambda: self.action_upload_courses())
         tools_menu.addAction(self.act_upload_rclone)
@@ -764,6 +767,7 @@ class MainWindow(LibraryActions, Window):
         self.sidebar.folder_move_requested.connect(self.action_move_folder)
         self.sidebar.courses_filed.connect(self.put_in_folder)
         self.sidebar.courses_trashed.connect(self.move_to_trash)
+        self._connect_cloud()
         self.tag_list = self.sidebar.tag_list
         self.btn_clear_tags = self.sidebar.btn_clear_tags
         self.btn_settings = self.sidebar.btn_settings
@@ -887,6 +891,9 @@ class MainWindow(LibraryActions, Window):
         self.batch_bar.restore_requested.connect(lambda: self.restore_courses(self._checked_id_list()))
         self.batch_bar.delete_forever_requested.connect(lambda: self.delete_forever(self._checked_id_list()))
         self.batch_bar.folders_menu.aboutToShow.connect(self._refill_batch_folder_menu)
+        for cloud_menu in (self.batch_bar.cloud_menu, self.cloud_upload_menu):
+            cloud_menu.menuAction().setVisible(self.drive.available)
+            cloud_menu.aboutToShow.connect(lambda m=cloud_menu: self._refill_cloud_menu(m))
         self.batch_bar.folder_scan_requested.connect(self.action_scan_checked_folders)
         self.batch_bar.folder_rename_requested.connect(lambda: self.action_rename_folders())
         self.batch_bar.folder_upload_requested.connect(lambda: self.action_upload_courses())
@@ -1249,6 +1256,7 @@ class MainWindow(LibraryActions, Window):
         self.sidebar.update_quick_counts(self.db.count_quick_views(today=self._today()))
         total = self.db.count_courses()
         self.sidebar.update_folders(self.db.list_folders(), total, self.db.count_unfiled())
+        self._refresh_cloud()
         self.sidebar.update_media_labels(self.db.list_media_label_counts(), total)
         self.sidebar.update_tags(self.db.list_tag_counts())
         self.sidebar.update_stats(self.db.quick_stats())
@@ -1269,6 +1277,9 @@ class MainWindow(LibraryActions, Window):
             editable = name if folder_id != FOLDER_NONE else None
             plain = quick_view == QUICK_VIEW_ALL and not media_label
             title = name if plain else S.fmt_paren.format(text=name, note=title)
+        if cloud_name := self.cloud_folder_name():
+            plain = quick_view == QUICK_VIEW_ALL and not media_label and folder_id is None
+            title, editable = cloud_name if plain else S.fmt_paren.format(text=cloud_name, note=title), None
         self.lbl_view_title.setText(title)
         self.lbl_view_title.set_name(editable)
         self.act_rename_title.setEnabled(editable is not None)
@@ -1329,6 +1340,7 @@ class MainWindow(LibraryActions, Window):
         added = str(self.added_filter_combo.currentData() or "all")
         size = str(self.size_filter_combo.currentData() or "all")
         folder_id = self.sidebar.current_folder()
+        cloud_ids = self.cloud_filter_ids()
         selected_tags = self.get_selected_tags()
         dl_filter = str(self.download_filter_combo.currentData() or "all")
         watch_filter = str(self.watch_filter_combo.currentData() or "all")
@@ -1351,6 +1363,7 @@ class MainWindow(LibraryActions, Window):
             or added != "all"
             or size != "all"
             or folder_id is not None
+            or cloud_ids is not None
             or quick_view != QUICK_VIEW_ALL
             or bool(media_label)
         )
@@ -1378,6 +1391,7 @@ class MainWindow(LibraryActions, Window):
             added=None if added == "all" else added,
             size=None if size == "all" else size,
             folder_id=folder_id,
+            only_ids=cloud_ids,
             # 自己排的順序與隨機順序不插隊
             pin_expiring=not in_trash and self.get_current_sort_order() not in UNDIRECTED_SORTS,
             today=today,
@@ -1449,6 +1463,7 @@ class MainWindow(LibraryActions, Window):
         self.sidebar.set_quick_view(QUICK_VIEW_ALL, emit=False)
         self.sidebar.set_media_label("", emit=False)
         self.sidebar.set_folder(None, emit=False)
+        self.sidebar.set_cloud_folder("", emit=False)
         self.clear_tag_selection()
 
     # ------------------------------------------------------------------
@@ -1971,7 +1986,10 @@ class MainWindow(LibraryActions, Window):
         elif action == FOLDER_ACTION_TREE:
             FolderTreeDialog(course, self.db.get_folder_snapshot(course_id), self).exec()
         elif action == FOLDER_ACTION_UPLOAD:
-            self.action_upload_courses([course])
+            if self.drive.available:
+                self._popup_upload_menu(course)
+            else:
+                self.action_upload_courses([course])
         elif action == FOLDER_ACTION_RCLONE_CMD:
             self.action_copy_rclone_commands([course])
 
@@ -2327,6 +2345,9 @@ class MainWindow(LibraryActions, Window):
     def _on_upload_job_finished(self, job: UploadJob) -> None:
         if job.state != UploadOutcome.OK.value or job.dry_run:
             return
+        if job.drive is not None:
+            self._on_cloud_job_finished(job)
+            return
         if not job.update_status and not job.backfill:
             return
         updated = self.db.mark_cloud_uploaded(
@@ -2540,6 +2561,7 @@ class MainWindow(LibraryActions, Window):
             rclone_remote=self._settings.rclone_remote,
             rclone_extra_args=self._settings.rclone_extra_args,
             language=self._settings.language,
+            drive=self.drive,
             page=page,
             parent=self,
         )
@@ -2692,6 +2714,8 @@ class MainWindow(LibraryActions, Window):
         super().changeEvent(event)
         if event.type() == QEvent.Type.ActivationChange:
             QTimer.singleShot(0, self, self._sync_glass_lit)
+            if self.isActiveWindow():
+                self.drive.refresh(force=False)  # 在網頁上改過的資料夾，切回來就會更新
 
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)
@@ -2756,6 +2780,8 @@ class MainWindow(LibraryActions, Window):
                 elif key == FOLDER_ACTION_UPLOAD:
                     a.setEnabled(not self.upload_manager.is_queued_or_running(int(course.id)))
                 folder_actions[a] = key
+            if self.drive.available:
+                self.fill_cloud_menu(submenu(context, S.cloud_upload_to), self._acting_ids(course))
 
         act_copy_passcode = None
         if course.cloud_passcode.strip():
@@ -2817,6 +2843,8 @@ class MainWindow(LibraryActions, Window):
             open_course_url_safely(self, course.cloud_url)
         elif chosen == act_open_folder:
             self.open_course_folder(course)
+        elif folder_actions.get(chosen) == FOLDER_ACTION_UPLOAD:
+            self.action_upload_courses([course])
         elif chosen in folder_actions:
             self._on_folder_action(folder_actions[chosen], int(course.id))
         elif act_copy_passcode is not None and chosen == act_copy_passcode:
@@ -2984,6 +3012,7 @@ class MainWindow(LibraryActions, Window):
                 pass
             self._update_thread.wait(1200)
         self._stop_library()
+        self.drive.shutdown()
         self._save_current_state()
         self.thumb_loader.shutdown()
         self.db.close()

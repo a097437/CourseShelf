@@ -72,6 +72,7 @@ class BatchBar(FlowBar):
         self.act_folder_rename = folder_menu.addAction(S.action_rename_folders)
         self.act_folder_rename.triggered.connect(self.folder_rename_requested.emit)
         folder_menu.addSeparator()
+        self.cloud_menu = submenu(folder_menu, S.cloud_upload_to)  # 內容由主視窗在打開前填入
         self.act_folder_upload = folder_menu.addAction(S.action_upload_rclone)
         self.act_folder_upload.triggered.connect(self.folder_upload_requested.emit)
         self.act_folder_rclone_cmd = folder_menu.addAction(S.action_copy_rclone_command)

@@ -8,6 +8,10 @@ venv/
 ENV/
 env/
 
+# Google 登入代碼：由發布流程從 GitHub 的加密設定寫入，不可提交
+courseshelf/assets/google_client.json
+client_secret_*.json
+
 # Packaging & Distribution
 build/
 dist/

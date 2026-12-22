@@ -14,6 +14,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 # 避免一般介面測試在背景發送真實網路請求或啟動無頭瀏覽器
 os.environ.setdefault("COURSESHELF_DISABLE_AUTO_WEB_FETCH", "1")
+# 測試不可用到真正的 Google 登入代碼；需要時由測試自己換成模擬的
+os.environ["COURSESHELF_GOOGLE_CLIENT"] = str(Path(__file__).with_name("no-google-client.json"))
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:

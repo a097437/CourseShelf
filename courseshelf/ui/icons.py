@@ -30,6 +30,7 @@ ICONS: dict[str, str] = {
     "clock": "clock",
     "close": "dismiss",
     "cloud": "cloud",
+    "cloud_drive": "cloud_sync",
     "color": "color",
     "copy": "copy",
     "descending": "arrow_down",

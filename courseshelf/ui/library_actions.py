@@ -167,7 +167,11 @@ class LibraryActions(_Base):
     def _start_course_drag(self, course: Course) -> None:
         ids = self._acting_ids(course)
         text = course.title if len(ids) == 1 else S.drag_courses.format(count=len(ids))
-        start_course_drag(self.course_view, ids, text)
+        self.sidebar.set_dragging(True)
+        try:
+            start_course_drag(self.course_view, ids, text)
+        finally:
+            self.sidebar.set_dragging(False)
 
     def reorder_courses(self, ids: list[int], row: int) -> None:
         """手動排序：把課程放到目前畫面第 row 個位置之前（等於總數時是最後面）。"""

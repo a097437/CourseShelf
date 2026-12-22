@@ -36,6 +36,8 @@
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
 | `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
 | `courseshelf/rclone.py` | Rclone 上傳 |
+| `courseshelf/gdrive.py` | Google 雲端硬碟：瀏覽器登入、加密保存憑證、列資料夾、可續傳的上傳（只用標準函式庫，不碰介面） |
+| `courseshelf/ui/cloud_drive.py`、`ui/cloud_actions.py` | 前者是登入狀態與背景連線 `DriveController`，後者是 `MainWindow` 的一部分（mixin）：左側欄的雲端資料夾、拖曳上傳與選單 |
 | `courseshelf/url_parser.py`、`web_fetcher.py`、`image_ocr.py` | 網址辨識、網頁擷取、Windows 離線 OCR |
 | `courseshelf/updater.py` | 檢查 GitHub 新版與下載安裝檔 |
 | `courseshelf/settings_store.py` | `settings.json`（`AppSettings`） |
@@ -66,6 +68,7 @@
 9. **刪除課程一律走回收桶**（`MainWindow.move_to_trash`）。`db.delete_course` 是永久刪除，只給 `delete_forever` 使用，它會先詢問並備份。
    - 新增查詢課程的 SQL 時，要排除 `deleted_at` 不是空白的課程；只有孤兒圖片檢查與備份需要包含回收桶。
 10. **「我的資料夾」只是程式裡的分類**，和本機資料夾（`folder_path`）無關，不可因此移動或刪除使用者的檔案。
+11. **Google 登入代碼不可提交**：`courseshelf/assets/google_client.json` 已列入 `.gitignore`，正式版由發布流程從 GitHub 的加密設定 `GOOGLE_CLIENT_JSON` 寫入。申請步驟見 [docs/google-login-setup.md](docs/google-login-setup.md)。測試一律用 `tests/fake_google.py`，不可連到真正的 Google。
 
 ## FluentQt 與 PySide6 6.9 注意事項
 
@@ -94,6 +97,12 @@
 - **側欄統計用 `db.quick_stats()`**：每次重新整理都會執行，只用 SQL 加總；算法要和 `library_stats.collect_stats` 一致（測試會比對）。
 - **`RatingControl` 以半顆星為單位**，未評分是 -1；一律用 `StarRating`，它只給整顆星，也能用鍵盤操作。
 - **`InfoBar` 的說明圖示會畫成星號**（FluentQt 1.13.5），所以 `InfoStrip.set_informational` 把圖示隱藏。
+- **Google 雲端硬碟**：
+  - 沒有登入代碼時 `DriveController.available` 是 False，左側欄、選單與設定的相關項目都要隱藏。
+  - 權限只能用 `drive.file`。改成更大的範圍要每年付費做安全性評估，所以列不出使用者整個雲端硬碟。
+  - 登出只清掉這台電腦的憑證，**不可向 Google 撤銷授權**：撤銷後會看不到程式以前建立的資料夾。
+  - 上傳只新增與更新，不刪除。課程資料夾用課程記錄的連結或 `MARK_SOURCE` 辨認，不能只看名稱，否則同名的不同課程會互相覆蓋。
+  - 雲端資料夾裡有哪些課程，是用「個人雲端歸檔連結」與額外資源的網址比對，資料庫沒有另外的欄位。
 - **圖表**：每張圖只用一個強調色，數值直接標在橫條末端；只有一項時列出數字，不畫圖。
 - **背景工作的結果可能在視窗關閉後才回來**：在 `_stop_library` 取消並中斷連線，資料庫關閉後不可再讀寫。
 - **計時器一律指定綁定物件**：寫成 `QTimer.singleShot(毫秒, self, 函式)`。PySide6 6.9 不會在物件刪除後自動取消排程，觸發時會出現 `RuntimeError`。
@@ -122,7 +131,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 514 個測試，必須全部通過才能提交。
+- 目前共 543 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -145,6 +154,14 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-22 · Claude Code → Codex（登入 Google，拖曳上傳到雲端硬碟）
+
+- **已完成**：左側新增「Google 雲端硬碟」，在瀏覽器登入後列出雲端資料夾，把課程拖過去就在背景上傳。也能從右鍵、批次列、「更多 → 工具」與詳細面板上傳；設定的「雲端上傳」頁可以登入與登出。資料庫結構與備份格式沒有更動。
+- **使用者的決定**：看不懂 rclone，選擇在程式裡線上登入。rclone 保留為進階選項。百度網盤這次不做：官方介面只能傳到固定的資料夾，還要實名審核。
+- **目前狀態**：分支 `feat/google-drive`，版本仍為 v1.9.5，尚未推送。543 個測試通過，打包後的程式能啟動並顯示登入按鈕。
+- **尚未驗證**：**還沒連過真正的 Google**，登入、挑選資料夾與上傳都只用本機的模擬伺服器測過；用滑鼠實際拖曳也還沒測。
+- **下一步**：使用者依 [docs/google-login-setup.md](docs/google-login-setup.md) 申請登入代碼，用真實帳號測過，再問使用者要不要推送與發布。
 
 ### 2026-12-22 · Claude Code → Codex（GitHub 頁面加入簡體中文）
 

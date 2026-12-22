@@ -25,7 +25,7 @@ from courseshelf.i18n import DEFAULT_LANGUAGE, LANGUAGE_CHOICES, S, normalize_la
 from courseshelf.naming import DEFAULT_FOLDER_TEMPLATE
 from courseshelf import rclone as rclone_mod
 from courseshelf.rclone import detect_rclone, is_valid_remote, parse_listremotes, remote_name
-from courseshelf.models import ColorFamily, ThemeMode, UpdateCheckResult, WindowMaterial
+from courseshelf.models import ColorFamily, ThemeMode, UpdateCheckResult, WindowMaterial, format_size_bytes
 from courseshelf.ui.fluent import (
     ButtonStyle,
     ClearScroll,
@@ -44,6 +44,7 @@ from courseshelf.ui.messages import confirm
 from courseshelf.ui.sidebar import NavList
 from courseshelf.ui.theme import ThemeColors, ThemeManager, Tone, family_accent, glass_supported
 from courseshelf.ui.work_dialog import MARGIN, WorkDialog
+from courseshelf.ui.cloud_drive import DriveController
 from courseshelf.updater import GITHUB_RELEASES_PAGE_URL, download_update_installer, notes_for_language
 
 
@@ -126,6 +127,7 @@ class SettingsDialog(WorkDialog):
         rclone_remote: str = "",
         rclone_extra_args: str = "",
         language: str = DEFAULT_LANGUAGE,
+        drive: DriveController | None = None,
         page: str = PAGE_GENERAL,
         parent=None,
     ) -> None:
@@ -135,6 +137,7 @@ class SettingsDialog(WorkDialog):
         self._backups_dir = self._data_dir / "backups"
         self._theme_manager = theme_manager
         self._on_check_update_callback = on_check_update_callback
+        self._drive = drive if drive is not None and drive.available else None
         self.setMinimumWidth(720)
 
         self.nav = NavList(self, name=S.settings_nav_name)
@@ -316,6 +319,13 @@ class SettingsDialog(WorkDialog):
 
     def _build_rclone_page(self, path: str, remote: str, extra_args: str) -> None:
         page = self._page(self.PAGE_CLOUD, S.settings_rclone_group, "upload")
+        if self._drive is not None:
+            self.btn_drive = button(S.cloud_sign_in, page, on_click=self._on_drive_clicked)
+            self.card_drive = self._card(page, fluent.Icons.Cloud, S.nav_section_cloud, "", self.btn_drive)
+            self._drive.changed.connect(self._sync_drive)
+            self._sync_drive()
+            page.layout().addSpacing(8)
+            page.layout().addWidget(label(S.settings_rclone_section, page, secondary=True, wrap=True))
         self.rclone_edit = line_edit(page, path, S.settings_rclone_auto, clear=True)
         browse = button(S.settings_extractor_browse, page, on_click=self._browse_rclone)
         self.card_rclone = self._card(
@@ -345,6 +355,29 @@ class SettingsDialog(WorkDialog):
         self.rclone_edit.editingFinished.connect(self._refresh_rclone_label)
         self.remote_edit.editingFinished.connect(self._validate_remote)
         self._refresh_rclone_label()
+
+    def _on_drive_clicked(self) -> None:
+        assert self._drive is not None
+        if self._drive.signing_in:
+            self._drive.cancel_sign_in()
+        elif self._drive.signed_in:
+            self._drive.sign_out()
+        else:
+            self._drive.sign_in()
+
+    def _sync_drive(self) -> None:
+        assert self._drive is not None
+        session = self._drive.session
+        if self._drive.signing_in:
+            text, action = S.cloud_signing_in, S.form_btn_cancel
+        elif session is None:
+            text, action = self._drive.hint() or S.settings_cloud_desc_out, S.cloud_sign_in
+        else:
+            template = S.settings_cloud_desc_in if session.limit else S.settings_cloud_desc_in_unlimited
+            used, total = format_size_bytes(session.used), format_size_bytes(session.limit)
+            text, action = template.format(email=session.email, used=used, total=total), S.cloud_sign_out
+        self.card_drive.setDescription(text)
+        self.btn_drive.setText(action)
 
     @property
     def auto_check_updates(self) -> bool:
