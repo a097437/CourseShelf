@@ -891,6 +891,13 @@ class CourseDatabase:
             self._prune_unused_tags()
         return existing
 
+    def is_image_used(self, image_filename: str) -> bool:
+        """還有沒有課程使用這張封面。"""
+        row = self._conn.execute(
+            "SELECT 1 FROM courses WHERE image_filename = ? COLLATE NOCASE LIMIT 1", (image_filename.strip(),)
+        ).fetchone()
+        return row is not None
+
     def clear_all_courses(self) -> None:
         with self._conn:
             self._conn.execute("DELETE FROM course_tags;")

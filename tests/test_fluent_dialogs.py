@@ -21,6 +21,7 @@ from courseshelf.ui.dialogs_misc import BackupImportModeDialog, SettingsDialog, 
 from courseshelf.ui.fluent import Notice, button
 from courseshelf.ui.folder_tools import ExtractDialog, FolderTreeDialog, RenameDialog
 from courseshelf.ui.form_widgets import OptionalDateField
+from courseshelf.ui.health_dialog import HealthDialog
 from courseshelf.ui.messages import PRIMARY, SECONDARY, MessageDialog, ask_text, choose, confirm, inform
 from courseshelf.ui.purchase_dialog import PurchaseDialog
 from courseshelf.ui.rclone_upload import UploadLogDialog, UploadManager, UploadPlanDialog
@@ -29,7 +30,7 @@ from courseshelf.ui.work_dialog import WorkDialog
 
 DIALOGS = (
     "form", "purchase", "settings", "import", "update", "batch", "picker", "tree", "rename", "extract",
-    "upload_plan", "upload_log",
+    "upload_plan", "upload_log", "health",
 )
 
 
@@ -73,8 +74,20 @@ def make_dialog(host, theme, db, image_store, tmp_path: Path):
         "extract": lambda: ExtractDialog(courses[0], str(folder), [Extractor("7z", "7z.exe")], parent=host),
         "upload_plan": lambda: UploadPlanDialog(targets, exe="rclone.exe", remote="r:x", parent=host),
         "upload_log": lambda: UploadLogDialog(UploadManager(host), host),
+        "health": lambda: _checked_health(db, image_store, host),
     }
     return lambda name: factories[name]()
+
+
+def _checked_health(db, image_store, host) -> HealthDialog:
+    """資料夾、重複課程與孤兒圖片都有內容，三頁的元件才會都出現。"""
+    for title in ("甲", "乙") if current_language() != "en" else ("Same", "Copy"):
+        db.add_course(CourseInput(title=title, url="https://a.co/x", local_folder="C:\\Missing"))
+    (image_store.images_dir / "mine.png").write_bytes(b"x")
+    dlg = HealthDialog(db, image_store, host, edit_course=lambda _c: None, delete_course=lambda _c: None)
+    dlg.start_check()
+    assert dlg.wait_done()
+    return dlg
 
 
 def _show(app: QApplication, widget: QWidget) -> None:
@@ -103,9 +116,16 @@ def test_dialog_texts_names_and_layout(qapp, make_dialog, name, language):
             "https", "instructor", "title", "platform", "channel", "purchase_date", "year", "media", "purchase", "date",
         }
         found, unnamed, squeezed = [], [], []
-        for w in dlg.findChildren(QWidget):
-            if not w.isVisible():
-                continue
+        widgets, areas = [], []
+        for page in range(dlg.pages.count() if name == "health" else 1):  # 健檢視窗分三頁，每頁都要看
+            if name == "health":
+                dlg.tabs.setSelectedIndex(page)
+                _show(qapp, dlg)
+            widgets += [w for w in dlg.findChildren(QWidget) if w.isVisible()]
+            areas += [
+                a.horizontalScrollBar().maximum() for a in dlg.findChildren(fluentqt.ScrollView) if a.isVisible()
+            ]
+        for w in widgets:
             texts = [w.accessibleName()]
             if isinstance(w, QAbstractButton):
                 texts += [w.text(), w.toolTip()]
@@ -119,8 +139,7 @@ def test_dialog_texts_names_and_layout(qapp, make_dialog, name, language):
                 if any(h not in allowed for h in wrong.findall(re.sub(r"[A-Za-z]:\\\S*|\S+\.exe\S*", "", text))):
                     found.append((type(w).__name__, text))
         assert (found, unnamed, squeezed) == ([], [], [])
-        for area in dlg.findChildren(fluentqt.ScrollView):
-            assert area.horizontalScrollBar().maximum() == 0
+        assert not any(areas)
     finally:
         set_language(original)
 

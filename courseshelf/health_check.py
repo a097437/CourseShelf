@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from itertools import combinations
 import os
@@ -408,6 +408,20 @@ class HealthReport:
     @property
     def problem_count(self) -> int:
         return self.folder_problems + len(self.duplicates) + len(self.removable)
+
+    # ---- 處理完一項後的報告，不必整個重新檢查 ----
+    def without_folders(self, course_ids: set[int]) -> HealthReport:
+        return replace(self, folders=[i for i in self.folders if i.course.id not in course_ids])
+
+    def without_group(self, group: DuplicateGroup) -> HealthReport:
+        return replace(self, duplicates=[g for g in self.duplicates if g is not group])
+
+    def without_course(self, course_id: int) -> HealthReport:
+        kept = [replace(g, courses=tuple(c for c in g.courses if c.id != course_id)) for g in self.duplicates]
+        return replace(self.without_folders({course_id}), duplicates=[g for g in kept if len(g.courses) > 1])
+
+    def with_orphans(self, orphans: list[OrphanFile]) -> HealthReport:
+        return replace(self, orphans=orphans)
 
 
 def run_health_check(

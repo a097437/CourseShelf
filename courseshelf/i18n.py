@@ -826,6 +826,85 @@ class Strings:
     drawer_delete_course: str = "刪除這門課程…"
     fmt_status_separator: str = " ｜ "
     fmt_name_separator: str = "｜"
+    action_health_check: str = "資料庫健檢與清理…"
+    health_title: str = "資料庫健檢與清理"
+    health_tabs_name: str = "檢查項目"
+    health_tab_folders: str = "資料夾"
+    health_tab_duplicates: str = "重複課程"
+    health_tab_images: str = "孤兒圖片"
+    health_btn_rerun: str = "重新檢查"
+    health_btn_stop: str = "停止"
+    health_btn_close: str = "關閉"
+    health_checking: str = "正在檢查…"
+    health_running: str = "正在讀取課程…"
+    health_stage_folders: str = "正在檢查資料夾：{done} / {total}"
+    health_stage_duplicates: str = "正在比對重複課程：{done} / {total}"
+    health_not_checked: str = "尚未完成檢查"
+    health_stopped: str = "按「重新檢查」開始。檢查不會更動任何資料。"
+    health_summary: str = "發現 {count} 個問題，可釋放 {size}"
+    health_all_good: str = "沒有發現問題"
+    health_checked_at: str = "檢查時間 {time}"
+    health_offline_note: str = "另有 {count} 門課的硬碟未連接，暫時無法驗證"
+    health_folder_hint: str = "課程綁定的資料夾不見、改名，或硬碟換了代號。硬碟未連接的只列出來，不算問題。"
+    health_folder_none: str = "綁定的資料夾都找得到"
+    health_col_course: str = "課程"
+    health_col_state: str = "狀況"
+    health_col_path: str = "資料夾"
+    health_state_missing: str = "已遺失或改名"
+    health_state_missing_tip: str = "硬碟接著，但找不到這個資料夾"
+    health_state_relocated: str = "硬碟換了代號"
+    health_state_relocated_tip: str = "同一顆硬碟換了代號，已找到資料夾的新位置"
+    health_state_offline: str = "外接硬碟未連接"
+    health_state_offline_tip: str = "外接硬碟或網路位置未連接，暫時無法驗證"
+    health_new_path: str = "{old} → {new}"
+    health_btn_rebind: str = "重新選擇資料夾…"
+    health_btn_use_new: str = "改用新位置"
+    health_btn_clear_path: str = "清除路徑"
+    health_btn_edit: str = "編輯課程"
+    health_pick_folder: str = "選擇這門課現在的資料夾"
+    health_clear_title: str = "清除資料夾路徑？"
+    health_clear_msg: str = "會清除 {count} 門課記錄的資料夾路徑。\n先前掃描的目錄樹會保留，硬碟裡的檔案也不會更動。"
+    health_clear_offline: str = "其中 {count} 門只是硬碟沒接上，資料夾可能還在。"
+    health_changed_title: str = "課程已經變更"
+    health_changed_msg: str = "這門課在檢查後被修改或刪除了，將重新檢查。"
+    health_dup_hint: str = "選一組來並排比較。不是同一門課的話，標記後就不會再列出。"
+    health_dup_none: str = "沒有疑似重複的課程"
+    health_col_count: str = "課程數"
+    health_col_reason: str = "原因"
+    health_group_size: str = "{count} 門"
+    health_reason_exact: str = "高度重複：網址或雲端連結相同"
+    health_reason_similar: str = "疑似撞課：名稱相似 {percent}%"
+    health_compare_name: str = "並排比較"
+    health_more_courses: str = "還有 {count} 門"
+    health_empty_value: str = "未填寫"
+    health_field_instructor: str = "繪師／講師"
+    health_field_status: str = "下載狀態"
+    health_field_cloud: str = "雲端連結"
+    health_field_url: str = "課程網址"
+    health_btn_ignore: str = "這些不是重複的課"
+    health_btn_restore: str = "重新列出已標記的（{count} 對）"
+    health_btn_delete: str = "刪除"
+    health_delete_msg: str = "確定要刪除「{title}」嗎？\n只會刪除收藏紀錄與封面圖片，硬碟和雲端上的課程檔案不會更動。此動作無法復原。"
+    health_image_hint: str = "沒有任何課程使用的封面與縮圖。剛建立的檔案和不是本程式產生的檔案只會列出，不會刪除。"
+    health_image_none: str = "沒有多餘的圖片"
+    health_col_file: str = "檔名"
+    health_col_kind: str = "類型"
+    health_col_size: str = "大小"
+    health_kind_cover: str = "封面"
+    health_kind_thumb: str = "縮圖"
+    health_file_removable: str = "可以清理"
+    health_file_recent: str = "剛建立，先保留"
+    health_file_unknown: str = "不是本程式產生的，保留"
+    health_btn_clean: str = "清理所有孤兒圖片"
+    health_image_total: str = "{count} 個檔案，共 {size}"
+    health_image_listed: str = "清單只列出前 {count} 個"
+    health_clean_title: str = "清理孤兒圖片"
+    health_clean_msg: str = "會永久刪除 {count} 個檔案，釋放 {size}。\n不會移到資源回收筒，此動作無法復原。"
+    health_clean_action: str = "永久刪除"
+    health_cleaning: str = "正在清理圖片…"
+    health_clean_done: str = "已刪除 {count} 個檔案，釋放 {size}。"
+    health_clean_failed: str = "有 {count} 個檔案正在使用中或無法刪除，已略過："
+    fmt_list_separator: str = "、"
     placeholder_course_label: str = "課程"
     err_import_mode: str = "不支援的匯入模式：{mode}"
     err_backup_not_zip: str = "選擇的檔案不是有效的 ZIP 備份壓縮檔。"
@@ -1584,6 +1663,85 @@ ENGLISH: dict[str, str] = {
     "drawer_delete_course": "Delete this course…",
     "fmt_status_separator": " | ",
     "fmt_name_separator": " | ",
+    "action_health_check": "Library health check…",
+    "health_title": "Library health check",
+    "health_tabs_name": "Check categories",
+    "health_tab_folders": "Folders",
+    "health_tab_duplicates": "Duplicates",
+    "health_tab_images": "Unused images",
+    "health_btn_rerun": "Check again",
+    "health_btn_stop": "Stop",
+    "health_btn_close": "Close",
+    "health_checking": "Checking…",
+    "health_running": "Reading courses…",
+    "health_stage_folders": "Checking folders: {done} / {total}",
+    "health_stage_duplicates": "Comparing courses: {done} / {total}",
+    "health_not_checked": "Not checked yet",
+    "health_stopped": "Click Check again to start. Checking doesn't change anything.",
+    "health_summary": "Problems found: {count}. Space to free: {size}",
+    "health_all_good": "No problems found",
+    "health_checked_at": "Checked at {time}",
+    "health_offline_note": "{count} more on drives that aren't connected, so they can't be checked",
+    "health_folder_hint": "Course folders that were moved, renamed or got a new drive letter. Drives that aren't connected are listed but not counted as problems.",
+    "health_folder_none": "All course folders were found",
+    "health_col_course": "Course",
+    "health_col_state": "Status",
+    "health_col_path": "Folder",
+    "health_state_missing": "Missing or renamed",
+    "health_state_missing_tip": "The drive is connected, but this folder isn't there",
+    "health_state_relocated": "Drive letter changed",
+    "health_state_relocated_tip": "The same drive has a new letter, and the folder was found there",
+    "health_state_offline": "Drive not connected",
+    "health_state_offline_tip": "The external drive or network location isn't connected, so it can't be checked now",
+    "health_new_path": "{old} → {new}",
+    "health_btn_rebind": "Choose folder…",
+    "health_btn_use_new": "Use new location",
+    "health_btn_clear_path": "Clear path",
+    "health_btn_edit": "Edit course",
+    "health_pick_folder": "Choose this course's current folder",
+    "health_clear_title": "Clear folder path?",
+    "health_clear_msg": "This clears the saved folder path of courses: {count}.\nScanned folder trees are kept, and files on your drives aren't touched.",
+    "health_clear_offline": "The drive isn't connected for {count} of them, so the folder may still exist.",
+    "health_changed_title": "Course has changed",
+    "health_changed_msg": "This course was edited or deleted after the check. Checking again.",
+    "health_dup_hint": "Select a group to compare side by side. If they aren't the same course, mark them and they won't be listed again.",
+    "health_dup_none": "No possible duplicates",
+    "health_col_count": "Courses",
+    "health_col_reason": "Reason",
+    "health_group_size": "{count}",
+    "health_reason_exact": "Same course or cloud link",
+    "health_reason_similar": "Similar name: {percent}%",
+    "health_compare_name": "Side-by-side comparison",
+    "health_more_courses": "{count} more",
+    "health_empty_value": "Not set",
+    "health_field_instructor": "Artist",
+    "health_field_status": "Status",
+    "health_field_cloud": "Cloud",
+    "health_field_url": "Link",
+    "health_btn_ignore": "Not duplicates",
+    "health_btn_restore": "Show marked pairs again ({count})",
+    "health_btn_delete": "Delete",
+    "health_delete_msg": "Delete \"{title}\"?\nOnly the record and its cover image are deleted. Course files on your drives and in the cloud aren't touched. This can't be undone.",
+    "health_image_hint": "Covers and thumbnails that no course uses. New files and files this app didn't create are listed but never deleted.",
+    "health_image_none": "No unused images",
+    "health_col_file": "File",
+    "health_col_kind": "Type",
+    "health_col_size": "Size",
+    "health_kind_cover": "Cover",
+    "health_kind_thumb": "Thumbnail",
+    "health_file_removable": "Can be deleted",
+    "health_file_recent": "New, kept for now",
+    "health_file_unknown": "Not created by this app, kept",
+    "health_btn_clean": "Delete all unused images",
+    "health_image_total": "Files: {count}, {size}",
+    "health_image_listed": "Only the first {count} are listed",
+    "health_clean_title": "Delete unused images",
+    "health_clean_msg": "This permanently deletes files: {count}, freeing {size}.\nThey don't go to the Recycle Bin, and this can't be undone.",
+    "health_clean_action": "Delete permanently",
+    "health_cleaning": "Deleting images…",
+    "health_clean_done": "Files deleted: {count}. Space freed: {size}.",
+    "health_clean_failed": "Files in use or that couldn't be deleted, skipped: {count}",
+    "fmt_list_separator": ", ",
     "placeholder_course_label": "Course",
     "err_import_mode": "Unsupported import mode: {mode}",
     "err_backup_not_zip": "That file isn't a valid ZIP backup.",
