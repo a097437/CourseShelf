@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from enum import Enum
 import re
 
@@ -267,6 +267,18 @@ def format_price(amount: float | None, currency: str = CurrencyCode.TWD.value) -
     if rounded.is_integer():
         return f"{prefix} {int(rounded):,}"
     return f"{prefix} {rounded:,.2f}".rstrip("0").rstrip(".")
+
+
+def format_iso_to_local(iso_str: str) -> str:
+    if not iso_str:
+        return "-"
+    try:
+        dt = datetime.fromisoformat(iso_str)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone()
+        return dt.strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return iso_str
 
 
 def format_size_bytes(size: int | None) -> str:

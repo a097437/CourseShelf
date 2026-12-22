@@ -127,6 +127,7 @@ from courseshelf.ui.fluent import (
     Role,
     Surface,
     button,
+    check,
     label,
     menu,
     menu_button,
@@ -629,6 +630,7 @@ class MainWindow(Window):
         self.splitter.addWidget(self.shelf)
 
         self.drawer = DetailDrawer(self.image_store, self.theme_manager.colors, self.splitter)
+        self.drawer.load_snapshot = self.db.get_course_snapshot
         self.drawer.edit_requested.connect(self._on_drawer_edit)
         self.drawer.folder_action_requested.connect(self._on_folder_action)
         self.drawer.delete_requested.connect(self._on_drawer_delete)
@@ -915,6 +917,14 @@ class MainWindow(Window):
         self.channel_filter_combo = combo(S.filter_channel_name, S.filter_channel_all, None, ())
         self.channel_filter_combo.setVisible(False)
 
+        # 只有搜尋時才用得到，平常不佔位置
+        self.chk_search_outlines = check(
+            S.filter_search_outlines, bar, self._settings.search_outlines, S.filter_search_outlines_tip
+        )
+        self.chk_search_outlines.setVisible(False)
+        self.chk_search_outlines.toggled.connect(self._on_search_outlines_toggled)
+        bar.flow.addWidget(self.chk_search_outlines)
+
         self.btn_reset_quick_filters = button(
             S.sidebar_clear_tags, bar, icon="close", style=ButtonStyle.Subtle, on_click=self.clear_all_filters
         )
@@ -1110,8 +1120,13 @@ class MainWindow(Window):
         )
 
         today = self._today()
+        search_text = self.search_edit.text()
+        search_outlines = self.chk_search_outlines.isChecked()
+        self.chk_search_outlines.setVisible(bool(search_text.strip()))
+        self.drawer.search_text = search_text if search_outlines else ""
         courses = self.db.list_courses(
-            search=self.search_edit.text(),
+            search=search_text,
+            search_outlines=search_outlines,
             selected_tags=selected_tags,
             sort_order=self.get_current_sort_order(),
             download_status=None if dl_filter == "all" else dl_filter,
@@ -2370,6 +2385,10 @@ class MainWindow(Window):
 
     def _on_search_text_changed(self, _text: str) -> None:
         self._search_timer.start()
+
+    def _on_search_outlines_toggled(self, checked: bool) -> None:
+        self._settings.search_outlines = checked
+        self.flush_search()
 
     def _on_sort_changed(self) -> None:
         self._settings.sort_order = self.get_current_sort_order().value

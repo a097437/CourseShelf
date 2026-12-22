@@ -45,6 +45,7 @@ class AppSettings:
     # v1.4：右側詳細面板顯示與否、左側導覽收合的區段
     drawer_visible: bool = True
     collapsed_nav_sections: list[str] | None = None
+    search_outlines: bool = True  # 搜尋時一併比對課程介紹與大綱
     # v1.4 階段 3：本機資料夾工具
     folder_name_template: str = ""  # 空白＝預設範本
     extractor_path: str = ""  # 空白＝自動偵測 7-Zip／Bandizip
@@ -128,6 +129,7 @@ class SettingsStore:
                     if isinstance(raw.get("collapsed_nav_sections"), list)
                     else None
                 ),
+                search_outlines=bool(raw.get("search_outlines", True)),
                 folder_name_template=str(raw.get("folder_name_template", "")),
                 extractor_path=str(raw.get("extractor_path", "")),
                 extract_trash_archives=bool(raw.get("extract_trash_archives", False)),

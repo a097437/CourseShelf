@@ -9,13 +9,14 @@ from PySide6.QtCore import QSize, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QDoubleValidator, QDragEnterEvent, QDropEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QTextEdit, QVBoxLayout, QWidget
 
-from courseshelf.db import CourseDatabase
+from courseshelf.db import CourseDatabase, utc_now_iso
 from courseshelf.i18n import S
 from courseshelf.image_ocr import recognize_course_info_from_image_bytes
 from courseshelf.image_store import ImageStore
 from courseshelf.models import (
     Course,
     CourseInput,
+    CourseSnapshot,
     CurrencyCode,
     DownloadStatus,
     ImageOcrResult,
@@ -24,6 +25,7 @@ from courseshelf.models import (
     SubtitleType,
     WatchStatus,
     WebPageMetadata,
+    format_iso_to_local,
 )
 from courseshelf.ui.fluent import (
     ButtonStyle,
@@ -49,10 +51,11 @@ from courseshelf.url_parser import (
     parse_cloud_share_text,
     parse_course_url,
 )
-from courseshelf.web_fetcher import fetch_course_web_info
+from courseshelf.web_fetcher import fetch_course_outline, fetch_course_web_info
 
 WebFetcherFn = Callable[..., WebPageMetadata]
 ImageOcrFn = Callable[..., ImageOcrResult]
+OutlineFetcherFn = Callable[[str], CourseSnapshot]
 
 # 保留尚未結束的背景抓取／OCR 執行緒參考，避免對話框提前關閉時觸發 Qt 銷毀執行中 QThread 例外
 _RUNNING_FETCH_THREADS: set[QThread] = set()
@@ -83,6 +86,25 @@ class _WebFetchThread(QThread):
         except Exception as exc:  # pragma: no cover
             meta = WebPageMetadata(url=self._url, error_message=str(exc))
         self.fetch_completed.emit(self._request_id, self._force_screenshot, meta)
+
+
+class _OutlineFetchThread(QThread):
+    """背景重新擷取課程介紹與大綱的執行緒。"""
+
+    fetch_completed = Signal(int, object)
+
+    def __init__(self, request_id: int, url: str, *, fetcher_fn: OutlineFetcherFn) -> None:
+        super().__init__(None)
+        self._request_id = request_id
+        self._url = url
+        self._fetcher_fn = fetcher_fn
+
+    def run(self) -> None:
+        try:
+            snapshot = self._fetcher_fn(self._url)
+        except Exception:  # 擷取失敗就當成沒找到，不可中斷編輯
+            snapshot = CourseSnapshot()
+        self.fetch_completed.emit(self._request_id, snapshot)
 
 
 class _ImageOcrThread(QThread):
@@ -190,6 +212,7 @@ class CourseFormDialog(WorkDialog):
         initial_image_bytes: bytes | None = None,
         web_fetcher_fn: WebFetcherFn | None = None,
         image_ocr_fn: ImageOcrFn | None = None,
+        outline_fetcher_fn: OutlineFetcherFn | None = None,
         auto_fetch_web: bool | None = None,
         initial_ownership: str = Ownership.OWNED.value,
         parent=None,
@@ -201,6 +224,7 @@ class CourseFormDialog(WorkDialog):
         self._editing_course = course
         self._web_fetcher_fn: WebFetcherFn = web_fetcher_fn or fetch_course_web_info
         self._image_ocr_fn: ImageOcrFn = image_ocr_fn or recognize_course_info_from_image_bytes
+        self._outline_fetcher_fn: OutlineFetcherFn = outline_fetcher_fn or fetch_course_outline
 
         if auto_fetch_web is None:
             env_disabled = os.environ.get("COURSESHELF_DISABLE_AUTO_WEB_FETCH", "").strip() == "1"
@@ -216,6 +240,10 @@ class CourseFormDialog(WorkDialog):
         self._last_fetched_url: str = ""
         self._active_fetch_id: int = 0
         self._active_ocr_id: int = 0
+        self._active_outline_id: int = 0
+        # 開啟視窗時資料庫裡的快照，以及目前文字的來源；儲存時用來判斷有沒有改過
+        self._saved_snapshot = db.get_course_snapshot(course.id) if course is not None else CourseSnapshot()
+        self._outline_source = self._saved_snapshot
         self._web_status_text: str = ""
         self._cloud_hint_text: str = ""
         self._suppress_cloud_signal: bool = False
@@ -281,8 +309,9 @@ class CourseFormDialog(WorkDialog):
         files = self._build_files_card(host)
         purchase = self._build_purchase_card(host)
         notes = self._build_notes_card(host)
-        FormCard.align(basic, files, purchase, notes)
-        for card in (basic, files, purchase, notes):
+        outline = self._build_outline_card(host)
+        FormCard.align(basic, files, purchase, notes, outline)
+        for card in (basic, files, purchase, notes, outline):
             cards.addWidget(card)
         cards.addStretch(1)
 
@@ -437,6 +466,26 @@ class CourseFormDialog(WorkDialog):
         self.image_picker.ocr_requested.connect(self.start_image_ocr)
         self.image_picker.user_image_loaded.connect(self._on_user_image_loaded)
         card.row(S.form_image_label, self.image_picker)
+        return card
+
+    def _build_outline_card(self, host: QWidget) -> FormCard:
+        card = FormCard(host, S.form_section_outline)
+        self.description_edit = text_box(card, S.form_description_placeholder, lines=(3, 8))
+        card.row(S.form_description_label, self.description_edit)
+        self.syllabus_edit = text_box(card, S.form_syllabus_placeholder, lines=(4, 14))
+        self.btn_fetch_outline = button(
+            S.form_btn_fetch_outline, card, tip=S.form_btn_fetch_outline_tip, on_click=self.start_outline_fetch
+        )
+        self.outline_status = label(S.outline_hint, card, Role.Caption, secondary=True, wrap=True)
+        below = vbox(self.syllabus_edit, self.outline_status)
+        below.insertLayout(1, hbox(self.btn_fetch_outline))
+        card.row(S.form_syllabus_label, below)
+        self.syllabus_edit.setAccessibleName(S.form_syllabus_label.rstrip("：: "))
+        self.description_edit.setPlainText(self._saved_snapshot.description)
+        self.syllabus_edit.setPlainText(self._saved_snapshot.syllabus)
+        if self._saved_snapshot.captured_at:
+            date_text = format_iso_to_local(self._saved_snapshot.captured_at)[:10]
+            self.outline_status.setText(S.outline_captured_at.format(date=date_text))
         return card
 
     @staticmethod
@@ -745,6 +794,9 @@ class CourseFormDialog(WorkDialog):
             self.chk_has_assets.setChecked(True)
             applied_any = True
 
+        if self._fill_empty_outline(meta):
+            applied_any = True
+
         if meta.image_bytes:
             if force_screenshot or not self.image_picker.has_image() or self._image_is_auto_fetched:
                 if self.image_picker.load_from_bytes(meta.image_bytes, hint_name="web_cover.png"):
@@ -763,6 +815,75 @@ class CourseFormDialog(WorkDialog):
             self._web_status_text = S.web_fetch_failed
 
         self._refresh_url_info_label()
+
+    # ------------------------------------------------------------------
+    # 課程介紹與大綱快照
+    # ------------------------------------------------------------------
+    def _outline_texts(self) -> tuple[str, str]:
+        return self.description_edit.toPlainText().strip(), self.syllabus_edit.toPlainText().strip()
+
+    def _apply_outline(self, description: str, syllabus: str, url: str) -> None:
+        """空白代表網頁上沒有找到，保留原本的內容。"""
+        if description:
+            self.description_edit.setPlainText(description)
+        if syllabus:
+            self.syllabus_edit.setPlainText(syllabus)
+        self._outline_source = CourseSnapshot(source_url=url, captured_at=utc_now_iso())
+        self.outline_status.setText(S.outline_done if self._outline_texts()[1] else S.outline_done_no_syllabus)
+
+    def _fill_empty_outline(self, meta: WebPageMetadata) -> bool:
+        """自動辨識只填空白的欄位；已有的快照要按「重新從網址擷取」才會更換。"""
+        description, syllabus = self._outline_texts()
+        found = ("" if description else meta.description, "" if syllabus else meta.syllabus)
+        if not any(found):
+            return False
+        self._apply_outline(*found, meta.url)
+        return True
+
+    def start_outline_fetch(self) -> None:
+        url = self.url_edit.text().strip()
+        if not looks_like_url(url):
+            self.outline_status.setText(S.outline_need_url)
+            self.url_edit.setFocus()
+            return
+        self._active_outline_id += 1
+        self.btn_fetch_outline.setEnabled(False)
+        self.btn_fetch_outline.setText(S.form_btn_fetch_outline_busy)
+        self.outline_status.setText(S.outline_loading)
+        thread = _OutlineFetchThread(self._active_outline_id, url, fetcher_fn=self._outline_fetcher_fn)
+        _RUNNING_FETCH_THREADS.add(thread)
+        thread.fetch_completed.connect(self._on_outline_fetch_finished)
+        thread.finished.connect(lambda t=thread: _RUNNING_FETCH_THREADS.discard(t))
+        thread.finished.connect(thread.deleteLater)
+        thread.start()
+
+    def _on_outline_fetch_finished(self, request_id: int, snapshot: CourseSnapshot) -> None:
+        if self._closed or request_id != self._active_outline_id:
+            return
+        self.btn_fetch_outline.setEnabled(True)
+        self.btn_fetch_outline.setText(S.form_btn_fetch_outline)
+        if snapshot.is_empty:
+            self.outline_status.setText(S.outline_not_found)
+            return
+        found = (snapshot.description.strip(), snapshot.syllabus.strip())
+        changed = [(old, new) for old, new in zip(self._outline_texts(), found) if new and new != old]
+        if not changed:
+            self.outline_status.setText(S.outline_same)
+            return
+        if any(old for old, _new in changed) and not confirm(
+            self, S.outline_overwrite_title, S.outline_overwrite_msg, S.outline_overwrite_action
+        ):
+            self.outline_status.setText(S.outline_kept)
+            return
+        self._apply_outline(*found, snapshot.source_url)
+
+    def _snapshot_to_save(self) -> CourseSnapshot | None:
+        """沒有改過就回傳 None，資料庫會保留原本的快照與擷取時間。"""
+        texts = self._outline_texts()
+        saved = self._saved_snapshot
+        if texts == (saved.description, saved.syllabus) and self._outline_source is saved:
+            return None
+        return CourseSnapshot(*texts, self._outline_source.source_url, self._outline_source.captured_at)
 
     # ------------------------------------------------------------------
     # 背景圖片離線文字辨識（OCR）
@@ -910,6 +1031,7 @@ class CourseFormDialog(WorkDialog):
             integrity_status=str(self.integrity_combo.currentData() or IntegrityStatus.UNKNOWN.value),
             archive_media_label=self.media_label_combo.currentText().strip(),
             resources=self.resource_table.resources(),
+            snapshot=self._snapshot_to_save(),
         )
         self.accept()
 

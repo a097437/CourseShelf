@@ -98,7 +98,7 @@ class Strings:
     action_about: str = "關於課程收藏簿(&A)"
 
     # 主視窗上方工具列
-    search_placeholder: str = "搜尋課程名稱、繪師／講師、標籤、筆記或路徑（Ctrl+F）..."
+    search_placeholder: str = "搜尋課程名稱、繪師／講師、標籤、筆記、路徑或課程大綱（Ctrl+F）..."
     search_short_hint: str = "搜尋課程（Ctrl+F）"
     sort_recent: str = "最近加入"
     sort_instructor_az: str = "繪師／講師 A→Z"
@@ -458,6 +458,16 @@ class Strings:
     drawer_expiry_set: str = "來源連結到期日：{date}"
     drawer_btn_edit: str = "編輯"
     drawer_no_notes: str = "沒有筆記"
+    drawer_section_outline: str = "課程介紹與大綱"
+    drawer_outline_show: str = "展開"
+    drawer_outline_hide: str = "收合"
+    drawer_outline_show_name: str = "展開課程介紹與大綱"
+    drawer_outline_hide_name: str = "收合課程介紹與大綱"
+    drawer_outline_none: str = "還沒有快照。編輯課程時可以從網址擷取，或自己貼上。"
+    drawer_outline_copy: str = "複製純文字"
+    drawer_outline_description: str = "課程介紹"
+    drawer_outline_syllabus: str = "章節大綱"
+    drawer_outline_match: str = "大綱中符合「{keyword}」的內容："
     drawer_open_url_disabled_tip: str = "只能開啟 https:// 開頭的網址"
 
     integrity_unknown: str = "未確認"
@@ -500,6 +510,26 @@ class Strings:
     form_section_files: str = "雲端與檔案"
     form_section_purchase: str = "購買與狀態"
     form_section_notes: str = "筆記與封面"
+    form_section_outline: str = "課程介紹與大綱"
+    form_description_label: str = "課程介紹："
+    form_description_placeholder: str = "自動辨識時會一併擷取，也可以自己貼上..."
+    form_syllabus_label: str = "章節大綱："
+    form_syllabus_placeholder: str = "章節目錄或課表，每行一項..."
+    form_btn_fetch_outline: str = "重新從網址擷取"
+    form_btn_fetch_outline_busy: str = "擷取中..."
+    form_btn_fetch_outline_tip: str = "從課程網址重新讀取課程介紹與章節大綱"
+    outline_hint: str = "存成純文字，網頁下架後仍能查閱與搜尋。"
+    outline_captured_at: str = "擷取於 {date}"
+    outline_need_url: str = "請先填寫課程網址。"
+    outline_loading: str = "正在背景讀取課程介紹與大綱..."
+    outline_done: str = "已擷取，按「儲存」後才會保留。"
+    outline_done_no_syllabus: str = "只找到課程介紹，沒有找到章節大綱。可以自己貼上。"
+    outline_not_found: str = "沒有找到課程介紹或大綱（網頁可能已下架或需要登入）。原本的內容沒有變動。"
+    outline_same: str = "內容和網頁上的相同。"
+    outline_kept: str = "已保留原本的內容。"
+    outline_overwrite_title: str = "用網頁內容覆蓋嗎？"
+    outline_overwrite_msg: str = "網頁上的內容和目前的不同。覆蓋後，原本的課程介紹與大綱會被取代。"
+    outline_overwrite_action: str = "覆蓋"
     form_archive_url_label: str = "個人歸檔："
     form_archive_url_placeholder: str = "自己備份的位置，例如 Google 雲端連結或 rclone 路徑 gdrive:課程/…"
     form_expires_label: str = "連結到期："
@@ -731,6 +761,8 @@ class Strings:
     filter_integrity_all: str = "全部完整性"
     filter_channel_all: str = "全部購買管道"
     filter_channel_none: str = "（未填購買管道）"
+    filter_search_outlines: str = "也搜尋介紹與大綱"
+    filter_search_outlines_tip: str = "搜尋時一併比對課程介紹與章節大綱"
     settings_language_label: str = "語言／Language"
     settings_language_restart: str = "重新啟動 CourseShelf 後才會套用新語言。"
     settings_language_changed: str = "介面語言已改為 {language}，重新啟動 CourseShelf 後套用"
@@ -898,7 +930,7 @@ ENGLISH: dict[str, str] = {
     "action_focus_search": "&Find courses",
     "action_check_update": "Check for &updates...",
     "action_about": "&About CourseShelf",
-    "search_placeholder": "Search titles, artists, tags, notes or paths (Ctrl+F)...",
+    "search_placeholder": "Search titles, artists, tags, notes, paths or syllabuses (Ctrl+F)...",
     "search_short_hint": "Search courses (Ctrl+F)",
     "sort_recent": "Recently added",
     "sort_instructor_az": "Artist A→Z",
@@ -1194,6 +1226,16 @@ ENGLISH: dict[str, str] = {
     "drawer_expiry_set": "Source link expires on {date}",
     "drawer_btn_edit": "Edit",
     "drawer_no_notes": "No notes",
+    "drawer_section_outline": "Description & syllabus",
+    "drawer_outline_show": "Show",
+    "drawer_outline_hide": "Hide",
+    "drawer_outline_show_name": "Show description and syllabus",
+    "drawer_outline_hide_name": "Hide description and syllabus",
+    "drawer_outline_none": "Nothing saved yet. Edit the course to read it from the page or paste it in.",
+    "drawer_outline_copy": "Copy as text",
+    "drawer_outline_description": "Description",
+    "drawer_outline_syllabus": "Syllabus",
+    "drawer_outline_match": "Matches for \"{keyword}\":",
     "drawer_open_url_disabled_tip": "Only https:// links can be opened",
     "integrity_unknown": "Not checked",
     "integrity_verified": "Complete, verified",
@@ -1229,6 +1271,26 @@ ENGLISH: dict[str, str] = {
     "form_section_files": "Cloud & files",
     "form_section_purchase": "Purchase & status",
     "form_section_notes": "Notes & cover",
+    "form_section_outline": "Description & syllabus",
+    "form_description_label": "Description:",
+    "form_description_placeholder": "Saved when the page is read. You can also paste it here...",
+    "form_syllabus_label": "Syllabus:",
+    "form_syllabus_placeholder": "Chapters or lessons, one per line...",
+    "form_btn_fetch_outline": "Read from page again",
+    "form_btn_fetch_outline_busy": "Reading...",
+    "form_btn_fetch_outline_tip": "Read the description and syllabus from the course page again",
+    "outline_hint": "Kept as plain text, so you can still read and search it after the page is gone.",
+    "outline_captured_at": "Captured {date}",
+    "outline_need_url": "Enter the course link first.",
+    "outline_loading": "Reading the description and syllabus in the background...",
+    "outline_done": "Captured. Click Save to keep it.",
+    "outline_done_no_syllabus": "Found a description but no syllabus. You can paste one in.",
+    "outline_not_found": "No description or syllabus found. The page may be gone or need a login. Nothing was changed.",
+    "outline_same": "This already matches the page.",
+    "outline_kept": "Your existing text was kept.",
+    "outline_overwrite_title": "Replace with the page's text?",
+    "outline_overwrite_msg": "The page's text is different. Replacing it overwrites the current description and syllabus.",
+    "outline_overwrite_action": "Replace",
     "form_archive_url_label": "My archive:",
     "form_archive_url_placeholder": "Where you keep your own copy, e.g. a Google Drive link or an rclone path like gdrive:Courses/…",
     "form_expires_label": "Link expires:",
@@ -1458,6 +1520,8 @@ ENGLISH: dict[str, str] = {
     "filter_integrity_all": "File integrity",
     "filter_channel_all": "All channels",
     "filter_channel_none": "(No channel)",
+    "filter_search_outlines": "Include syllabus text",
+    "filter_search_outlines_tip": "Also search course descriptions and syllabuses",
     "settings_language_label": "Language / 語言",
     "settings_language_restart": "The new language applies after you restart CourseShelf.",
     "settings_language_changed": "Language changed to {language}. Restart CourseShelf to apply it",

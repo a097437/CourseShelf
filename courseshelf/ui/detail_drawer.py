@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
+from typing import Callable
 
 import fluentqt as fluent
 from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal
@@ -22,11 +23,13 @@ from courseshelf.i18n import S
 from courseshelf.image_store import ImageStore, get_placeholder_info
 from courseshelf.models import (
     Course,
+    CourseSnapshot,
     DownloadStatus,
     ExpiryState,
     IntegrityStatus,
     SubtitleType,
     WatchStatus,
+    format_iso_to_local,
     format_price,
     format_size_bytes,
 )
@@ -52,18 +55,6 @@ from courseshelf.url_parser import detect_cloud_provider_label, extract_site_lab
 # ----------------------------------------------------------------------
 # 共用工具（主視窗與面板都會用到）
 # ----------------------------------------------------------------------
-
-
-def format_iso_to_local(iso_str: str) -> str:
-    if not iso_str:
-        return "-"
-    try:
-        dt = datetime.fromisoformat(iso_str)
-        if dt.tzinfo is not None:
-            dt = dt.astimezone()
-        return dt.strftime("%Y-%m-%d %H:%M")
-    except ValueError:
-        return iso_str
 
 
 def download_status_label(value: str) -> str:
@@ -217,8 +208,9 @@ class DetailDrawer(Surface):
         "btn_open_url", "btn_copy_url", "btn_open_cloud", "btn_copy_passcode", "btn_copy_archive_pwd",
         "btn_open_archive", "btn_scan_folder", "btn_rename_folder", "btn_extract", "btn_view_tree",
         "btn_upload", "btn_rclone_cmd", "btn_mark_purchased", "lbl_expiry", "lbl_title", "lbl_notes",
-        "steps", "lbl_step", "lbl_status",
+        "steps", "lbl_step", "lbl_status", "btn_outline", "btn_copy_outline", "outline_box", "lbl_outline_match",
     )
+    MAX_OUTLINE_MATCHES = 3
 
     def __init__(self, image_store: ImageStore, colors: ThemeColors = LIGHT_COLORS, parent=None) -> None:
         super().__init__(parent)
@@ -230,6 +222,10 @@ class DetailDrawer(Surface):
         self.cover: _Cover | None = None
         self._cover_cache: tuple[str, QPixmap | None] = ("", None)
         self.today: date | None = None  # 測試時可固定日期
+        # 由主視窗提供；快照是長文字，顯示到這門課時才從資料庫讀取
+        self.load_snapshot: Callable[[int], CourseSnapshot] = lambda _course_id: CourseSnapshot()
+        self.search_text = ""  # 目前的搜尋字；大綱裡有符合的內容時直接列出來
+        self._outline_open = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(1, 1, 1, 1)
@@ -378,6 +374,7 @@ class DetailDrawer(Surface):
         self._build_links(course)
         self._build_local(course)
         self._build_notes(course)
+        self._build_outline(course)
         self.body_layout.addStretch(1)
         tint_icons(self.body, self._colors)
         self._show_body()
@@ -649,6 +646,65 @@ class DetailDrawer(Surface):
         notes = course.notes.strip()
         self.lbl_notes = self._value_label(notes or S.drawer_no_notes, muted=not notes)
         self.body_layout.addWidget(self.lbl_notes)
+
+    def _build_outline(self, course: Course) -> None:
+        snapshot = self.load_snapshot(int(course.id))
+        if snapshot.is_empty:
+            self._section_title(S.drawer_section_outline)
+            self._caption(S.drawer_outline_none)
+            return
+        self.btn_outline = button("", self.body, style=ButtonStyle.Subtle, small=True, on_click=self._toggle_outline)
+        self._section_title(S.drawer_section_outline, self.btn_outline)
+
+        text = "\n\n".join(part for part in (snapshot.description, snapshot.syllabus) if part)
+        keyword = self.search_text.strip()
+        matches = [line.strip() for line in text.splitlines() if keyword and keyword.casefold() in line.casefold()]
+        if matches:
+            self._caption(S.drawer_outline_match.format(keyword=keyword))
+            self.lbl_outline_match = self._plain_text("\n".join(matches[: self.MAX_OUTLINE_MATCHES]), self.body)
+            self.body_layout.addWidget(self.lbl_outline_match)
+
+        box = QWidget(self.body)
+        row = FlowLayout(box, h_spacing=8)
+        self.btn_copy_outline = self._small_button(S.drawer_outline_copy, "copy")
+        self.btn_copy_outline.clicked.connect(lambda: self._copy(self.btn_copy_outline, text))
+        row.addWidget(self.btn_copy_outline)
+        if snapshot.captured_at:
+            captured = S.outline_captured_at.format(date=format_iso_to_local(snapshot.captured_at)[:10])
+            row.addWidget(label(captured, box, Role.Caption, secondary=True))
+        self.body_layout.addWidget(box)
+
+        self.outline_box = QWidget(self.body)
+        QVBoxLayout(self.outline_box).setContentsMargins(0, 0, 0, 0)
+        self._outline_parts = [
+            (S.drawer_outline_description, snapshot.description), (S.drawer_outline_syllabus, snapshot.syllabus)
+        ]
+        self.body_layout.addWidget(self.outline_box)
+        self._sync_outline()
+
+    def _plain_text(self, text: str, parent: QWidget) -> fluent.Label:
+        lbl = self._value_label("")
+        lbl.setParent(parent)
+        lbl.setTextFormat(Qt.TextFormat.PlainText)  # 網頁文字可能含有角括號，不可當成 HTML
+        lbl.setText(text)
+        return lbl
+
+    def _toggle_outline(self) -> None:
+        self._outline_open = not self._outline_open
+        self._sync_outline()
+
+    def _sync_outline(self) -> None:
+        """第一次展開才放進長文字，切換課程時就不必每次重新排版。"""
+        opened = self._outline_open
+        layout = self.outline_box.layout()
+        if opened and layout.count() == 0:
+            for caption, text in self._outline_parts:
+                if text:
+                    layout.addWidget(label(caption, self.outline_box, Role.Caption, secondary=True))
+                    layout.addWidget(self._plain_text(text, self.outline_box))
+        self.outline_box.setVisible(opened)
+        self.btn_outline.setText(S.drawer_outline_hide if opened else S.drawer_outline_show)
+        self.btn_outline.setAccessibleName(S.drawer_outline_hide_name if opened else S.drawer_outline_show_name)
 
     # ------------------------------------------------------------------
     def _popup_more(self) -> None:
