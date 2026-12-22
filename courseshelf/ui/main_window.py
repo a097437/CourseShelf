@@ -1,4 +1,4 @@
-"""主視窗模組：整合搜尋（Debounce）、排序、多選標籤篩選、卡片／清單檢視、快速貼上新增與備份管理。"""
+"""主視窗模組：整合搜尋（Debounce）、排序、多選標籤篩選、卡片／清單／看板檢視、快速貼上新增與備份管理。"""
 
 from __future__ import annotations
 
@@ -83,7 +83,9 @@ from courseshelf.settings_store import AppSettings, SettingsStore
 from courseshelf.ui.batch_bar import BatchBar
 from courseshelf.ui.command_bar import CommandRow, FilterCombo, FlowBar, StatusStrip, ViewRow
 from courseshelf.ui.cloud_actions import CloudActions
+from courseshelf.ui.board_view import BoardDelegate, BoardView
 from courseshelf.ui.course_delegate import (
+    ACTION_NEXT_STEP,
     ACTION_COPY_CODE,
     ACTION_EDIT,
     ACTION_OPEN_FOLDER,
@@ -151,13 +153,14 @@ from courseshelf.ui.fluent import (
     tint_icons,
 )
 from courseshelf.ui.health_dialog import HealthDialog
-from courseshelf.ui.course_drag import MIME_COURSES, dragged_ids
 from courseshelf.ui.filter_picker import ColorFilter, RatingFilter
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.image_drop import copy_image_to_clipboard, extract_clipboard_image_bytes
+from courseshelf.ui.board_actions import BoardActions
+from courseshelf.ui.course_list import CourseListView
 from courseshelf.ui.library_actions import LibraryActions
 from courseshelf.ui.sidebar import SidebarPanel
-from courseshelf.ui.theme import ThemeColors, ThemeManager, current_colors, set_caption_color, set_window_lit
+from courseshelf.ui.theme import ThemeColors, ThemeManager, set_caption_color, set_window_lit
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
 from courseshelf.updater import (
     GITHUB_RELEASES_PAGE_URL,
@@ -181,6 +184,9 @@ _BACKDROPS = {
 }
 
 
+VIEW_MODES = (ViewMode.GRID, ViewMode.LIST, ViewMode.BOARD)  # 和檢視切換的分頁順序相同
+
+
 class _UpdateCheckThread(QThread):
     """在背景執行緒查詢 GitHub 最新版本，避免網路延遲影響主視窗流暢度。"""
 
@@ -202,200 +208,6 @@ class _UpdateCheckThread(QThread):
         except Exception as exc:
             res = UpdateCheckResult(current_version=__version__, error_message=str(exc))
         self.check_finished.emit(res, self._manual)
-
-
-class _ResponsiveCourseListView(QListView):
-    """在視窗寬度變動時自動重排清單列寬度或卡片網格；處理勾選框、懸停快捷按鈕與 Enter 編輯。"""
-
-    checkbox_toggled = Signal(int)
-    action_triggered = Signal(str, int)
-    edit_requested = Signal(int)
-    drag_started = Signal(object)  # Course
-    courses_dropped = Signal(list, int)  # 課程編號, 要放到第幾個位置之前
-    zoom_requested = Signal(int)  # Ctrl＋滾輪；正數放大
-
-    SCROLL_EDGE = 48  # 拖到離上下邊緣這麼近時自動捲動
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.can_reorder: Callable[[], bool] = lambda: False
-        self._drop_row = -1
-        self._own_press = False  # 按在勾選框或快捷按鈕上，不可當成拖曳卡片
-
-    # ---- 拖曳 ----
-    def startDrag(self, _actions) -> None:  # noqa: N802
-        course = self._course_at(self.currentIndex())
-        if course is not None and course.id is not None:
-            self.drag_started.emit(course)
-
-    def drop_row_at(self, pos: QPoint) -> int:
-        """滑鼠位置對應到第幾個位置之前；沒有對到課程時是最後面。"""
-        index = self.indexAt(pos)
-        if not index.isValid():
-            return self.model().rowCount()
-        rect = self.visualRect(index)
-        if self.viewMode() == QListView.ViewMode.IconMode:
-            return index.row() + (pos.x() > rect.center().x())
-        return index.row() + (pos.y() > rect.center().y())
-
-    def _set_drop_row(self, row: int) -> None:
-        if row != self._drop_row:
-            self._drop_row = row
-            self.viewport().update()
-
-    def dragEnterEvent(self, event) -> None:  # noqa: N802
-        if event.mimeData().hasFormat(MIME_COURSES) and self.can_reorder():
-            event.acceptProposedAction()
-        else:
-            event.ignore()
-
-    def dragMoveEvent(self, event) -> None:  # noqa: N802
-        pos = event.position().toPoint()
-        bar, step = self.verticalScrollBar(), 24
-        if pos.y() < self.SCROLL_EDGE:
-            bar.setValue(bar.value() - step)
-        elif pos.y() > self.viewport().height() - self.SCROLL_EDGE:
-            bar.setValue(bar.value() + step)
-        self._set_drop_row(self.drop_row_at(pos))
-        event.acceptProposedAction()
-
-    def dragLeaveEvent(self, _event) -> None:  # noqa: N802
-        self._set_drop_row(-1)
-
-    def dropEvent(self, event) -> None:  # noqa: N802
-        row = self.drop_row_at(event.position().toPoint())
-        self._set_drop_row(-1)
-        event.acceptProposedAction()
-        self.courses_dropped.emit(dragged_ids(event.mimeData()), row)
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        super().paintEvent(event)
-        if self._drop_row < 0 or not self.model().rowCount():
-            return
-        # 插入位置的指示線：卡片畫在左緣，清單畫在上緣；最後面則畫在前一項的另一側
-        last = self._drop_row >= self.model().rowCount()
-        rect = self.visualRect(self.model().index(self._drop_row - last, 0))
-        painter = QPainter(self.viewport())
-        color = QColor(current_colors().accent)
-        if self.viewMode() == QListView.ViewMode.IconMode:
-            painter.fillRect(rect.right() - 2 if last else rect.left(), rect.top() + 8, 3, rect.height() - 16, color)
-        else:
-            painter.fillRect(rect.left() + 8, rect.bottom() - 2 if last else rect.top(), rect.width() - 16, 3, color)
-        painter.end()
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        self.scheduleDelayedItemsLayout()
-
-    def wheelEvent(self, event) -> None:  # noqa: N802
-        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            if event.angleDelta().y():
-                self.zoom_requested.emit(1 if event.angleDelta().y() > 0 else -1)
-            event.accept()
-            return
-        super().wheelEvent(event)
-
-    def _course_at(self, index: QModelIndex):
-        model = self.model()
-        return model.course_at(index) if hasattr(model, "course_at") else None
-
-    def _checkbox_index_at(self, pos) -> QModelIndex | None:
-        index = self.indexAt(pos)
-        if not index.isValid():
-            return None
-        hit_fn = getattr(self.itemDelegate(), "checkbox_hit_rect", None)
-        if hit_fn is None:
-            return None
-        if hit_fn(self.visualRect(index)).contains(pos):
-            return index
-        return None
-
-    def _action_at(self, pos) -> tuple[str, int] | None:
-        index = self.indexAt(pos)
-        if not index.isValid():
-            return None
-        course = self._course_at(index)
-        hit_fn = getattr(self.itemDelegate(), "hover_action_at", None)
-        if course is None or course.id is None or hit_fn is None:
-            return None
-        action = hit_fn(self.visualRect(index), course, pos)
-        return (action, int(course.id)) if action else None
-
-    def _toggle_index(self, index: QModelIndex) -> None:
-        course = self._course_at(index)
-        if course is None or course.id is None:
-            return
-        self.model().toggle_checked(course.id)
-        self.checkbox_toggled.emit(int(course.id))
-
-    def mousePressEvent(self, event) -> None:
-        self._own_press = False
-        if event.button() == Qt.MouseButton.LeftButton:
-            pos = event.position().toPoint()
-            index = self._checkbox_index_at(pos)
-            if index is not None:
-                self._own_press = True
-                self._toggle_index(index)
-                event.accept()
-                return
-            hit = self._action_at(pos)
-            if hit is not None:
-                self._own_press = True
-                # 先選取這門課，讓右側面板同步顯示
-                self.setCurrentIndex(self.indexAt(pos))
-                self.action_triggered.emit(*hit)
-                event.accept()
-                return
-        super().mousePressEvent(event)
-
-    def mouseDoubleClickEvent(self, event) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            pos = event.position().toPoint()
-            # 快速連點勾選框時不要誤開編輯，視為再切換一次
-            index = self._checkbox_index_at(pos)
-            if index is not None:
-                self._toggle_index(index)
-                event.accept()
-                return
-            if self._action_at(pos) is not None:
-                event.accept()
-                return
-        super().mouseDoubleClickEvent(event)
-
-    def mouseMoveEvent(self, event) -> None:
-        if event.buttons() == Qt.MouseButton.NoButton:
-            self._own_press = False
-        if not self._own_press:  # 否則 Qt 會從上一次按下的卡片開始拖曳
-            super().mouseMoveEvent(event)
-        delegate = self.itemDelegate()
-        if hasattr(delegate, "set_hover_pos"):
-            pos = event.position().toPoint()
-            delegate.set_hover_pos(pos)
-            index = self.indexAt(pos)
-            if index.isValid():
-                self.viewport().update(self.visualRect(index))
-
-    def leaveEvent(self, event) -> None:
-        delegate = self.itemDelegate()
-        if hasattr(delegate, "set_hover_pos"):
-            delegate.set_hover_pos(None)
-        super().leaveEvent(event)
-
-    def keyPressEvent(self, event) -> None:
-        mods = event.modifiers()
-        if event.key() == Qt.Key.Key_Space and mods == Qt.KeyboardModifier.NoModifier:
-            index = self.currentIndex()
-            if index.isValid():
-                self._toggle_index(index)
-                event.accept()
-                return
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and mods == Qt.KeyboardModifier.NoModifier:
-            course = self._course_at(self.currentIndex())
-            if course is not None and course.id is not None:
-                self.edit_requested.emit(int(course.id))
-                event.accept()
-                return
-        super().keyPressEvent(event)
 
 
 class _TitleBarContent(QWidget):
@@ -433,7 +245,7 @@ class _TitleBarContent(QWidget):
         self._search.setGeometry(x, (h - height) // 2, width, height)
 
 
-class MainWindow(LibraryActions, CloudActions, Window):
+class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
     """課程收藏簿主視窗。
 
     左側導覽直接放在視窗底層，中間是封面書架，右側是課程詳細面板。
@@ -506,6 +318,7 @@ class MainWindow(LibraryActions, CloudActions, Window):
             colors=self.theme_manager.colors,
             parent=self,
         )
+        self.board_delegate = BoardDelegate(self.thumb_loader, colors=self.theme_manager.colors, parent=self)
         self.thumb_loader.thumbnail_ready.connect(self._on_thumbnail_ready)
         self.theme_manager.theme_changed.connect(self._on_theme_colors_changed)
         self.theme_manager.glass_changed.connect(self._apply_glass)
@@ -524,7 +337,10 @@ class MainWindow(LibraryActions, CloudActions, Window):
 
         self.refresh_all()
         # 預設焦點放在課程清單區，讓剛開啟程式時直接按 Ctrl+V 即可觸發快速新增
-        self.course_view.setFocus()
+        if self.shows_board():
+            self.board.focus_list()
+        else:
+            self.course_view.setFocus()
 
         if enable_startup_update_check and self._settings.auto_check_updates:
             QTimer.singleShot(800, self, lambda: self.start_update_check(manual=False))
@@ -635,6 +451,12 @@ class MainWindow(LibraryActions, CloudActions, Window):
         self.act_quick_paste.triggered.connect(self.action_quick_paste)
         edit_menu.addAction(self.act_quick_paste)
 
+        self.act_undo_move = QAction(S.board_undo, self)
+        self.act_undo_move.setShortcut(QKeySequence("Ctrl+Z"))
+        self.act_undo_move.setEnabled(False)
+        self.act_undo_move.triggered.connect(self.undo_board_move)
+        edit_menu.addAction(self.act_undo_move)
+
         edit_menu.addSeparator()
         self.act_add_folder = QAction(S.folder_new, self)
         self.act_add_folder.triggered.connect(lambda: self.action_add_folder())
@@ -646,16 +468,20 @@ class MainWindow(LibraryActions, CloudActions, Window):
         view_group = QActionGroup(self)
         self.act_view_grid = QAction(S.action_view_grid, self, checkable=True)
         self.act_view_list = QAction(S.action_view_list, self, checkable=True)
+        self.act_view_board = QAction(S.action_view_board, self, checkable=True)
         self.act_view_grid.setChecked(True)
-        view_group.addAction(self.act_view_grid)
-        view_group.addAction(self.act_view_list)
+        for act in (self.act_view_grid, self.act_view_list, self.act_view_board):
+            view_group.addAction(act)
+        self.act_view_board.triggered.connect(lambda: self.set_view_mode(ViewMode.BOARD))
         self.act_view_grid.triggered.connect(lambda: self.set_view_mode(ViewMode.GRID))
         self.act_view_list.triggered.connect(lambda: self.set_view_mode(ViewMode.LIST))
         view_menu.addAction(self.act_view_grid)
         view_menu.addAction(self.act_view_list)
+        view_menu.addAction(self.act_view_board)
 
         view_menu.addSeparator()
 
+        self.card_size_actions: list[QAction] = []
         for text, keys, run in (
             (S.action_cards_larger, ("Ctrl++", "Ctrl+="), lambda: self.step_card_size(1)),
             (S.action_cards_smaller, ("Ctrl+-",), lambda: self.step_card_size(-1)),
@@ -665,6 +491,7 @@ class MainWindow(LibraryActions, CloudActions, Window):
             act.setShortcuts([QKeySequence(k) for k in keys])
             act.triggered.connect(lambda _c=False, run=run: run())
             view_menu.addAction(act)
+            self.card_size_actions.append(act)
         self.act_rename_title = QAction(S.action_rename_title, self)
         self.act_rename_title.setShortcut(QKeySequence(Qt.Key.Key_F2))
         self.act_rename_title.triggered.connect(lambda: self.lbl_view_title.start_edit())
@@ -946,8 +773,9 @@ class MainWindow(LibraryActions, CloudActions, Window):
         self.empty_page = self._create_empty_welcome_page()
         self.no_match_page = self._create_no_match_page()
         self.course_view = self._create_course_list_view()
+        self.board = self._create_board_view()
         self.trash_page = self._message_page(S.trash_page_title, S.trash_page_body, [])
-        for page in (self.empty_page, self.no_match_page, self.trash_page, self.course_view):
+        for page in (self.empty_page, self.no_match_page, self.trash_page, self.course_view, self.board):
             self.content_stack.addWidget(page)
         middle = QHBoxLayout()
         # 卡片自己留了外距，這裡扣掉，左緣才會對齊上方的文字與按鈕
@@ -1059,7 +887,7 @@ class MainWindow(LibraryActions, CloudActions, Window):
 
         self.view_selector = fluent.SelectorBar(row)
         self.view_selector.setAccessibleName(S.view_mode_name)
-        for text in (S.seg_view_grid, S.seg_view_list):
+        for text in (S.seg_view_grid, S.seg_view_list, S.seg_view_board):
             self.view_selector.addItem(text)
         self.view_selector.setSelectedIndex(0)
         self.view_selector.setBackgroundVisible(False)
@@ -1067,9 +895,7 @@ class MainWindow(LibraryActions, CloudActions, Window):
         self.view_selector.resize(self.view_selector.sizeHint())
         last = self.view_selector.itemGeometry(self.view_selector.itemCount() - 1)
         self.view_selector.setFixedWidth(last.right() + 9)
-        self.view_selector.selectedIndexChanged.connect(
-            lambda index: self.set_view_mode(ViewMode.LIST if index == 1 else ViewMode.GRID)
-        )
+        self.view_selector.selectedIndexChanged.connect(lambda index: self.set_view_mode(VIEW_MODES[max(0, index)]))
         # SelectorBar 比按鈕高，往上移到文字和按鈕對齊，底線仍要露出來
         host = QWidget(row)
         self.view_selector.setParent(host)
@@ -1197,7 +1023,7 @@ class MainWindow(LibraryActions, CloudActions, Window):
         )
 
     def _create_course_list_view(self) -> QListView:
-        view = _ResponsiveCourseListView(self)
+        view = CourseListView(self)
         view.setObjectName("CourseListView")
         view.setModel(self.course_model)
         view.setItemDelegate(self.course_delegate)
@@ -1207,21 +1033,35 @@ class MainWindow(LibraryActions, CloudActions, Window):
         view.setMouseTracking(True)
         view.setDropIndicatorShown(False)
         view.can_reorder = self._can_reorder
-        view.drag_started.connect(self._start_course_drag)
         view.courses_dropped.connect(self.reorder_courses)
         view.zoom_requested.connect(self.step_card_size)
         view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-
-        view.clicked.connect(lambda _index: self._on_course_clicked())
-        view.doubleClicked.connect(self._on_course_double_clicked)
-        view.customContextMenuRequested.connect(self._on_course_context_menu)
-        view.action_triggered.connect(self._on_hover_action)
-        view.edit_requested.connect(self._edit_course_by_id)
+        self._connect_course_list(view)
         # 用 selectionChanged（currentChanged 會在選取更新前就觸發）
-        view.selectionModel().selectionChanged.connect(lambda *_: self._sync_drawer())
+        view.selectionModel().selectionChanged.connect(lambda *_: self._on_selection_changed())
         self.course_model.checked_changed.connect(self._on_checked_changed)
         self._apply_list_view_mode(view, ViewMode.GRID)
         return view
+
+    def _connect_course_list(self, view: CourseListView) -> None:
+        """課程清單與看板每一欄共用的操作。"""
+        view.drag_started.connect(self._start_course_drag)
+        view.clicked.connect(lambda _index: self._on_course_clicked())
+        view.doubleClicked.connect(self._on_course_double_clicked)
+        view.customContextMenuRequested.connect(lambda pos: self._on_course_context_menu(pos, view))
+        view.action_triggered.connect(self._on_hover_action)
+        view.edit_requested.connect(self._edit_course_by_id)
+
+    def _create_board_view(self) -> BoardView:
+        board = BoardView(self.course_model, self.board_delegate, self)
+        board.set_colors(self.theme_manager.colors)
+        for lane in board.lanes:
+            self._connect_course_list(lane.list)
+        board.course_selected.connect(self._select_in_model)
+        board.move_requested.connect(self.move_to_lane)
+        board.undo_requested.connect(self.undo_board_move)
+        board.wishlist_requested.connect(lambda: self.sidebar.set_quick_view(QUICK_VIEW_WISHLIST))
+        return board
 
     def _setup_shortcuts(self) -> None:
         # 主視窗 Ctrl+V 快速新增（當焦點不在搜尋框，或搜尋框聚焦但剪貼簿為圖片時皆可觸發）
@@ -1432,12 +1272,13 @@ class MainWindow(LibraryActions, CloudActions, Window):
         elif len(courses) == 0:
             self.content_stack.setCurrentWidget(self.no_match_page)
         else:
-            self.content_stack.setCurrentWidget(self.course_view)
+            self._show_course_page()
             if preserve_course_id is not None:
                 row = self.course_model.find_row_by_id(preserve_course_id)
                 if row >= 0:
                     idx = self.course_model.index(row, 0)
                     self.course_view.setCurrentIndex(idx)
+        self._sync_board_selection()
         self._sync_drawer()
         self._color_timer.start()
 
@@ -1577,8 +1418,9 @@ class MainWindow(LibraryActions, CloudActions, Window):
         """把目前上傳的進度送到課程卡片與詳細面板。"""
         job = self.upload_manager.current
         active = job is not None and not job.dry_run
-        self.course_delegate.set_uploads({job.course_id: job.percent} if active else {})
-        self.course_view.viewport().update()
+        for delegate in (self.course_delegate, self.board_delegate):
+            delegate.set_uploads({job.course_id: job.percent} if active else {})
+        self.repaint_courses()
         if active:
             detail = " · ".join(t for t in (S.step_upload, stats_detail(job.stats)) if t)
             self.drawer.set_upload(job.course_id, job.percent, detail)
@@ -1637,6 +1479,8 @@ class MainWindow(LibraryActions, CloudActions, Window):
             self.statusBar().showMessage(S.status_copied_text, 2500)
         elif action == ACTION_EDIT:
             self.edit_course(course)
+        elif action == ACTION_NEXT_STEP:
+            self.move_to_next_lane(course)
 
     def _apply_icons(self, colors: ThemeColors) -> None:
         self.welcome_icon.setPixmap(make_icon("library", colors.accent, 40).pixmap(40, 40))
@@ -1645,13 +1489,17 @@ class MainWindow(LibraryActions, CloudActions, Window):
 
     def set_view_mode(self, mode: ViewMode) -> None:
         self._settings.view_mode = mode.value
-        is_grid = mode == ViewMode.GRID
-        self.view_selector.setSelectedIndex(0 if is_grid else 1)
-        self.act_view_grid.setChecked(is_grid)
-        self.act_view_list.setChecked(not is_grid)
+        self.view_selector.setSelectedIndex(VIEW_MODES.index(mode))
+        actions = (self.act_view_grid, self.act_view_list, self.act_view_board)
+        actions[VIEW_MODES.index(mode)].setChecked(True)
 
-        self.course_delegate.set_view_mode(mode)
-        self._apply_list_view_mode(self.course_view, mode)
+        # 願望清單與回收桶沒有保存流程，選了看板也用卡片顯示
+        shown = ViewMode.LIST if mode == ViewMode.LIST else ViewMode.GRID
+        self.course_delegate.set_view_mode(shown)
+        self._apply_list_view_mode(self.course_view, shown)
+        if self.content_stack.currentWidget() in (self.course_view, self.board):
+            self._show_course_page()
+            self._sync_board_selection()
 
     @staticmethod
     def _apply_list_view_mode(view: QListView, mode: ViewMode) -> None:
@@ -1947,9 +1795,10 @@ class MainWindow(LibraryActions, CloudActions, Window):
         self.batch_bar.set_count(count)
         self.act_check_all_visible.setEnabled(not has)
         if self.course_delegate is not None:
-            self.course_delegate.set_check_mode(has)
-            if hasattr(self, "course_view"):
-                self.course_view.viewport().update()
+            for delegate in (self.course_delegate, self.board_delegate):
+                delegate.set_check_mode(has)
+            if hasattr(self, "board"):
+                self.repaint_courses()
         self.btn_copy_list.setText(
             S.action_copy_selected_btn.format(count=count) if has else S.action_copy_list_btn
         )
@@ -2343,6 +2192,7 @@ class MainWindow(LibraryActions, CloudActions, Window):
         row = self.course_model.find_row_by_id(course_id)
         if row >= 0:
             self.course_view.scrollTo(self.course_model.index(row, 0))
+            self.board.reveal(course_id)
 
     def action_mark_purchased(self, course_id: int, *, exec_dialog: bool = True) -> PurchaseDialog | None:
         """願望清單 →「轉為已購買」：彈出確認視窗補填價格與雲端連結。exec_dialog=False 供測試取得視窗。"""
@@ -2709,8 +2559,10 @@ class MainWindow(LibraryActions, CloudActions, Window):
         self.course_model.notify_thumbnail_loaded(image_filename)
 
     def _on_theme_colors_changed(self, colors: ThemeColors) -> None:
-        self.course_delegate.set_colors(colors)
+        for delegate in (self.course_delegate, self.board_delegate):
+            delegate.set_colors(colors)
         self.course_view.viewport().update()
+        self.board.set_colors(colors)
         self.sidebar.set_colors(colors)
         self.drawer.set_colors(colors)
         self._apply_icons(colors)
@@ -2759,16 +2611,16 @@ class MainWindow(LibraryActions, CloudActions, Window):
     def _on_course_double_clicked(self, index: QModelIndex) -> None:
         """按兩下＝編輯（單擊只會在右側面板顯示詳細資料）。"""
         self._overlay_timer.stop()
-        course = self.course_model.course_at(index)
+        course = index.model().course_at(index) if index.isValid() else None
         if course is not None and course.id is not None:
             self._edit_course_by_id(int(course.id))
 
-    def _on_course_context_menu(self, pos: QPoint) -> None:
-        index = self.course_view.indexAt(pos)
-        course = self.course_model.course_at(index)
+    def _on_course_context_menu(self, pos: QPoint, view: QListView | None = None) -> None:
+        view = view or self.course_view
+        course = view.model().course_at(view.indexAt(pos))
         context = menu(self)
         context.aboutToHide.connect(lambda: QTimer.singleShot(0, context, context.deleteLater))
-        where = self.course_view.viewport().mapToGlobal(pos)
+        where = view.viewport().mapToGlobal(pos)
         if course is None or course.is_trashed:
             if course is not None:
                 self._show_trash_menu(context, course)

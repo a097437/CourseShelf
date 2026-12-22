@@ -92,6 +92,7 @@ class Strings:
     action_quit: str = "結束(&Q)"
     action_view_grid: str = "卡片檢視"
     action_view_list: str = "清單檢視"
+    action_view_board: str = "流程看板檢視"
     action_focus_search: str = "搜尋課程(&F)"
     action_check_update: str = "檢查最新版本(&U)..."
     action_about: str = "關於課程收藏簿(&A)"
@@ -412,6 +413,7 @@ class Strings:
     # ------------------------------------------------------------------
     seg_view_grid: str = "卡片"
     seg_view_list: str = "清單"
+    seg_view_board: str = "看板"
     btn_toggle_drawer: str = "詳細面板"
     tooltip_toggle_drawer: str = "顯示或收合右側詳細面板（Ctrl+I）"
     action_toggle_drawer: str = "顯示詳細面板(&D)"
@@ -493,6 +495,7 @@ class Strings:
     qa_open_folder: str = "開啟本機資料夾"
     qa_copy_code: str = "複製提取碼"
     qa_edit: str = "編輯"
+    qa_next_step: str = "移到下一步：{lane}"
 
     batch_select_all: str = "全選本頁"
     batch_clear: str = "取消全選"
@@ -879,6 +882,20 @@ class Strings:
     step_upload: str = "上傳"
     step_archive: str = "歸檔"
     step_dual_backup: str = "雙備份"
+    board_lane_download: str = "待下載"
+    board_hint_download: str = "下一步：下載到電腦"
+    board_hint_extract: str = "下一步：解壓與整理"
+    board_hint_upload: str = "下一步：上傳到雲端"
+    board_hint_cloud: str = "下一步：備份到硬碟"
+    board_hint_archive: str = "硬碟 {drive} 門 · 雙備份 {dual} 門"
+    board_lane_tip: str = "{name}：{count} 門，占 {percent}%"
+    board_empty: str = "把課程拖到這裡"
+    board_wishlist: str = "願望清單 {count} 門"
+    board_wishlist_tip: str = "願望清單的課程買了之後，會從這一欄開始"
+    board_moved_one: str = "已把「{title}」移到「{lane}」"
+    board_moved_many: str = "已把 {count} 門課移到「{lane}」"
+    board_undo: str = "復原移動"
+    board_undone: str = "已復原到原本的狀態"
     step_accessible: str = "保存流程：已完成 {done}／{total} 步，目前「{name}」"
     drawer_section_steps: str = "保存流程"
     drawer_step_of: str = "第 {step} 步 · 共 {total} 步"
@@ -1220,6 +1237,7 @@ ENGLISH: dict[str, str] = {
     "action_quit": "&Quit",
     "action_view_grid": "Card view",
     "action_view_list": "List view",
+    "action_view_board": "Pipeline board view",
     "action_focus_search": "&Find courses",
     "action_check_update": "Check for &updates...",
     "action_about": "&About CourseShelf",
@@ -1479,6 +1497,7 @@ ENGLISH: dict[str, str] = {
     "btn_backup_menu": "Backup",
     "seg_view_grid": "Cards",
     "seg_view_list": "List",
+    "seg_view_board": "Board",
     "btn_toggle_drawer": "Details",
     "tooltip_toggle_drawer": "Show or hide the details panel (Ctrl+I)",
     "action_toggle_drawer": "Show &details panel",
@@ -1556,6 +1575,7 @@ ENGLISH: dict[str, str] = {
     "qa_open_folder": "Open local folder",
     "qa_copy_code": "Copy code",
     "qa_edit": "Edit",
+    "qa_next_step": "Move to next step: {lane}",
     "batch_select_all": "Select page",
     "batch_clear": "Clear selection",
     "batch_set_status": "Download status",
@@ -1936,6 +1956,20 @@ ENGLISH: dict[str, str] = {
     "step_upload": "Upload",
     "step_archive": "Archive",
     "step_dual_backup": "2 copies",
+    "board_lane_download": "To download",
+    "board_hint_download": "Next: download to this PC",
+    "board_hint_extract": "Next: extract and sort",
+    "board_hint_upload": "Next: upload to the cloud",
+    "board_hint_cloud": "Next: back up to a drive",
+    "board_hint_archive": "Drive {drive} · 2 backups {dual}",
+    "board_lane_tip": "{name}: {count} courses, {percent}%",
+    "board_empty": "Drag courses here",
+    "board_wishlist": "Wishlist: {count}",
+    "board_wishlist_tip": "Wishlist courses start in this column once you buy them",
+    "board_moved_one": "Moved \"{title}\" to \"{lane}\"",
+    "board_moved_many": "Moved {count} courses to \"{lane}\"",
+    "board_undo": "Undo move",
+    "board_undone": "Moved back",
     "step_accessible": "Backup steps: {done} of {total} done, now {name}",
     "drawer_section_steps": "Backup steps",
     "drawer_step_of": "Step {step} of {total}",
@@ -2273,6 +2307,7 @@ SIMPLIFIED: dict[str, str] = {
     "action_quit": "退出(&Q)",
     "action_view_grid": "卡片视图",
     "action_view_list": "列表视图",
+    "action_view_board": "流程看板视图",
     "action_focus_search": "搜索课程(&F)",
     "action_check_update": "检查最新版本(&U)...",
     "action_about": "关于课程收藏簿(&A)",
@@ -2529,6 +2564,7 @@ SIMPLIFIED: dict[str, str] = {
     "error_detail_label": "错误信息：",
     "seg_view_grid": "卡片",
     "seg_view_list": "列表",
+    "seg_view_board": "看板",
     "btn_toggle_drawer": "详细面板",
     "tooltip_toggle_drawer": "显示或收起右侧详细面板（Ctrl+I）",
     "action_toggle_drawer": "显示详细面板(&D)",
@@ -2606,6 +2642,7 @@ SIMPLIFIED: dict[str, str] = {
     "qa_open_folder": "打开本地文件夹",
     "qa_copy_code": "复制提取码",
     "qa_edit": "编辑",
+    "qa_next_step": "移到下一步：{lane}",
     "batch_select_all": "全选本页",
     "batch_clear": "取消全选",
     "batch_set_status": "下载状态",
@@ -2986,6 +3023,20 @@ SIMPLIFIED: dict[str, str] = {
     "step_upload": "上传",
     "step_archive": "归档",
     "step_dual_backup": "双备份",
+    "board_lane_download": "待下载",
+    "board_hint_download": "下一步：下载到电脑",
+    "board_hint_extract": "下一步：解压与整理",
+    "board_hint_upload": "下一步：上传到云盘",
+    "board_hint_cloud": "下一步：备份到硬盘",
+    "board_hint_archive": "硬盘 {drive} 门 · 双备份 {dual} 门",
+    "board_lane_tip": "{name}：{count} 门，占 {percent}%",
+    "board_empty": "把课程拖到这里",
+    "board_wishlist": "心愿单 {count} 门",
+    "board_wishlist_tip": "心愿单的课程购买后，会从这一栏开始",
+    "board_moved_one": "已把“{title}”移到“{lane}”",
+    "board_moved_many": "已把 {count} 门课移到“{lane}”",
+    "board_undo": "撤销移动",
+    "board_undone": "已恢复到原来的状态",
     "step_accessible": "保存流程：已完成 {done}／{total} 步，当前“{name}”",
     "drawer_section_steps": "保存流程",
     "drawer_step_of": "第 {step} 步 · 共 {total} 步",

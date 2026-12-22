@@ -171,7 +171,7 @@ class LibraryActions(_Base):
         self._dim_dragged(ids)
         try:
             start_course_drag(
-                self.course_view, ids, text,
+                self.content_stack.currentWidget(), ids, text,
                 lambda painter, rect: self.course_delegate.paint_cover(painter, rect, course, font_pt=8),
             )
         finally:
@@ -179,8 +179,9 @@ class LibraryActions(_Base):
             self.sidebar.set_dragging(False)
 
     def _dim_dragged(self, ids: list[int]) -> None:
-        self.course_delegate.set_dragged(ids)
-        self.course_view.viewport().update()
+        for delegate in (self.course_delegate, self.board_delegate):
+            delegate.set_dragged(ids)
+        self.repaint_courses()
 
     def reorder_courses(self, ids: list[int], row: int) -> None:
         """手動排序：把課程放到目前畫面第 row 個位置之前（等於總數時是最後面）。"""

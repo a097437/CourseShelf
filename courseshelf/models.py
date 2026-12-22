@@ -35,6 +35,7 @@ UNDIRECTED_SORTS: frozenset[SortOrder] = frozenset({SortOrder.MANUAL, SortOrder.
 class ViewMode(str, Enum):
     GRID = "grid"
     LIST = "list"
+    BOARD = "board"  # 保存流程看板
 
 
 class ThemeMode(str, Enum):

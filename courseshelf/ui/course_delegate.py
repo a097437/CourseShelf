@@ -58,11 +58,13 @@ ACTION_OPEN_URL = "open_url"
 ACTION_OPEN_FOLDER = "open_folder"
 ACTION_COPY_CODE = "copy_code"
 ACTION_EDIT = "edit"
+ACTION_NEXT_STEP = "next_step"  # 只有看板有
 _ACTION_ICONS = {
     ACTION_OPEN_URL: "open",
     ACTION_OPEN_FOLDER: "folder",
     ACTION_COPY_CODE: "copy",
     ACTION_EDIT: "edit",
+    ACTION_NEXT_STEP: "next",
 }
 
 # 處理狀態徽章的語意：處理中用強調色，需要動手用警示色，已歸檔用成功色
@@ -80,7 +82,7 @@ _K_ATTR = "attr"
 _K_TAG = "tag"
 
 
-def _wrap_two_lines(text: str, fm: QFontMetrics, max_width: int) -> tuple[str, str]:
+def wrap_two_lines(text: str, fm: QFontMetrics, max_width: int) -> tuple[str, str]:
     """將多行文字壓成最多兩行顯示，超出第二行寬度時自動加上省略號。"""
     if max_width <= 10 or not text.strip():
         return ("", "")
@@ -163,7 +165,7 @@ def corner_badge_for(course: Course, expiry: ExpiryState | None) -> tuple[str, T
     return badge or watch_badge_for(course)
 
 
-def _status_badge(course: Course) -> tuple[str, Tone]:
+def status_badge_for(course: Course) -> tuple[str, Tone]:
     short = {
         DownloadStatus.DOWNLOADING.value: S.dl_downloading,
         DownloadStatus.PENDING_EXTRACT.value: S.dl_short_pending_extract,
@@ -175,10 +177,10 @@ def _status_badge(course: Course) -> tuple[str, Tone]:
     return short, STATUS_TONES.get(course.download_status, Tone.NEUTRAL)
 
 
-def card_pill_for(
+def attention_pill_for(
     course: Course, expiry: ExpiryState | None, upload_percent: int | None = None
-) -> tuple[str, Tone, str]:
-    """卡片上唯一的狀態膠囊：（文字, 語意, 圖示）。"""
+) -> tuple[str, Tone, str] | None:
+    """比下載狀態更需要注意的事：（文字, 語意, 圖示）。"""
     badge = expiry_badge_for(course, expiry)
     if badge is not None:
         return badge[0], badge[1], "clock"
@@ -190,14 +192,21 @@ def card_pill_for(
         return S.ownership_wishlist, Tone.NEUTRAL, "heart"
     if course.integrity_status == IntegrityStatus.ONGOING.value:
         return S.integrity_ongoing, Tone.CAUTION, ""
-    return *_status_badge(course), ""
+    return None
+
+
+def card_pill_for(
+    course: Course, expiry: ExpiryState | None, upload_percent: int | None = None
+) -> tuple[str, Tone, str]:
+    """卡片上唯一的狀態膠囊：（文字, 語意, 圖示）。"""
+    return attention_pill_for(course, expiry, upload_percent) or (*status_badge_for(course), "")
 
 
 def attr_badges_for(course: Course) -> list[tuple[str, Tone]]:
     """屬性徽章（文字, 語意）。"""
     badges: list[tuple[str, Tone]] = []
     if not course.is_wishlist and course.download_status in STATUS_TONES:
-        badges.append(_status_badge(course))
+        badges.append(status_badge_for(course))
     if course.integrity_status == IntegrityStatus.ONGOING.value:
         badges.append((S.integrity_ongoing, Tone.CAUTION))
     elif course.integrity_status == IntegrityStatus.DEFECTIVE.value:
@@ -376,19 +385,30 @@ class CourseItemDelegate(QStyledItemDelegate):
         """滑鼠點擊判定範圍（比繪製範圍稍大，較好點）。"""
         return self.checkbox_rect(outer_rect).adjusted(-6, -6, 6, 6)
 
-    def hover_action_rects(self, outer_rect: QRect, course: Course) -> list[tuple[str, QRect]]:
-        actions = hover_actions_for(course)
-        s, gap = self.ACTION_SIZE, self.ACTION_GAP
-        total = len(actions) * s + (len(actions) - 1) * gap
+    def actions_for(self, course: Course) -> list[str]:
+        return hover_actions_for(course)
+
+    def action_tip(self, action: str, _course: Course) -> str:
+        return {
+            ACTION_OPEN_URL: S.qa_open_url,
+            ACTION_OPEN_FOLDER: S.qa_open_folder,
+            ACTION_COPY_CODE: S.qa_copy_code,
+            ACTION_EDIT: S.qa_edit,
+        }[action]
+
+    def _actions_origin(self, outer: QRect) -> tuple[int, int]:
+        """快捷按鈕的（右緣, 上緣）。"""
         if self._view_mode == ViewMode.GRID:
-            thumb = self.thumb_rect(outer_rect)
-            right = int(thumb.right()) - 5
-            top = int(thumb.top()) + 5
-        else:
-            row = self._row_rect(outer_rect)
-            right = int(row.right()) - 12
-            top = int(row.bottom()) - 10 - s
-        left = right - total
+            thumb = self.thumb_rect(outer)
+            return int(thumb.right()) - 5, int(thumb.top()) + 5
+        row = self._row_rect(outer)
+        return int(row.right()) - 12, int(row.bottom()) - 10 - self.ACTION_SIZE
+
+    def hover_action_rects(self, outer_rect: QRect, course: Course) -> list[tuple[str, QRect]]:
+        actions = self.actions_for(course)
+        s, gap = self.ACTION_SIZE, self.ACTION_GAP
+        right, top = self._actions_origin(outer_rect)
+        left = right - (len(actions) * s + (len(actions) - 1) * gap)
         return [(a, QRect(left + i * (s + gap), top, s, s)) for i, a in enumerate(actions)]
 
     def hover_action_at(self, outer_rect: QRect, course: Course, pos: QPoint) -> str | None:
@@ -445,13 +465,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         if course is not None and event is not None:
             action = self.hover_action_at(option.rect, course, event.pos())
             if action is not None:
-                tips = {
-                    ACTION_OPEN_URL: S.qa_open_url,
-                    ACTION_OPEN_FOLDER: S.qa_open_folder,
-                    ACTION_COPY_CODE: S.qa_copy_code,
-                    ACTION_EDIT: S.qa_edit,
-                }
-                QToolTip.showText(event.globalPos(), tips[action], view)
+                QToolTip.showText(event.globalPos(), self.action_tip(action, course), view)
                 return True
             if self._view_mode == ViewMode.GRID:
                 QToolTip.showText(event.globalPos(), card_tooltip(course, index.data(INFO_ROLE)), view, option.rect)
@@ -671,7 +685,7 @@ class CourseItemDelegate(QStyledItemDelegate):
             return
         painter.setPen(QColor(c.text_secondary))
         if max_lines >= 2:
-            line1, line2 = _wrap_two_lines("\n".join(lines), fm, avail)
+            line1, line2 = wrap_two_lines("\n".join(lines), fm, avail)
             draw = [ln for ln in (line1, line2) if ln]
         else:
             draw = [fm.elidedText(" ".join(lines), Qt.TextElideMode.ElideRight, avail)]
@@ -719,9 +733,7 @@ class CourseItemDelegate(QStyledItemDelegate):
     # 卡片檢視
     # ------------------------------------------------------------------
 
-    def _paint_grid_card(self, painter, outer_rect, course, site_label, state, expiry, _info) -> None:
-        c = self._colors
-        card = self._card_rect(outer_rect)
+    def _paint_card_frame(self, painter: QPainter, card: QRectF, state: tuple[bool, bool, bool]) -> None:
         bg, border, border_w = self._frame_colors(state)
         painter.setPen(QPen(border, border_w))
         painter.setBrush(bg)
@@ -729,14 +741,23 @@ class CourseItemDelegate(QStyledItemDelegate):
         painter.drawRoundedRect(card.adjusted(edge, edge, -edge, -edge), 8.0, 8.0)
         painter.setBrush(Qt.BrushStyle.NoBrush)
 
-        thumb = self.thumb_rect(outer_rect)
-        cover_path = QPainterPath()
-        cover_path.addRoundedRect(thumb, 6.0, 6.0)
+    def _paint_rounded_cover(
+        self, painter: QPainter, thumb: QRectF, course: Course, *, radius: float, font_pt: int,
+        badge: tuple[str, Tone] | None = None,
+    ) -> None:
+        path = QPainterPath()
+        path.addRoundedRect(thumb, radius, radius)
         painter.save()
-        painter.setClipPath(cover_path)
-        self.paint_cover(painter, thumb, course, font_pt=20)
-        self._paint_corner_badge(painter, thumb, watch_badge_for(course))
+        painter.setClipPath(path)
+        self.paint_cover(painter, thumb, course, font_pt=font_pt)
+        self._paint_corner_badge(painter, thumb, badge)
         painter.restore()
+
+    def _paint_grid_card(self, painter, outer_rect, course, site_label, state, expiry, _info) -> None:
+        c = self._colors
+        self._paint_card_frame(painter, self._card_rect(outer_rect), state)
+        thumb = self.thumb_rect(outer_rect)
+        self._paint_rounded_cover(painter, thumb, course, radius=6, font_pt=20, badge=watch_badge_for(course))
 
         left, width = int(thumb.left()), int(thumb.width())
         align_left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
@@ -746,7 +767,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         tfm, cfm = self._title_fm, self._caption_fm
         painter.setFont(self._title_font)
         painter.setPen(QColor(c.text_primary))
-        for n, line in enumerate(_wrap_two_lines(course.title, tfm, width)):
+        for n, line in enumerate(wrap_two_lines(course.title, tfm, width)):
             painter.drawText(QRect(left, y + n * tfm.height(), width, tfm.height()), align_left, line)
         y += 2 * tfm.height() + 4
 
