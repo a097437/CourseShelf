@@ -31,6 +31,7 @@ from courseshelf.models import (
     FolderScanResult,
     IntegrityStatus,
     Ownership,
+    QuickStats,
     QuickViewCounts,
     SortOrder,
     TagCount,
@@ -1153,6 +1154,33 @@ class CourseDatabase:
             self._conn.executemany(
                 "INSERT OR REPLACE INTO cover_colors (image_filename, palette) VALUES (?, ?)", list(palettes.items())
             )
+
+    def cover_palettes(self) -> dict[str, str]:
+        """每張封面分析出來的顏色，格式見 `cover_colors.parse_palette`。"""
+        rows = self._conn.execute("SELECT image_filename, palette FROM cover_colors WHERE palette != ''").fetchall()
+        return {str(name): str(text) for name, text in rows}
+
+    def quick_stats(self) -> QuickStats:
+        row = self._conn.execute(
+            """
+            SELECT COUNT(*), COALESCE(SUM(ownership != ?), 0), COALESCE(SUM(watch_status = ?), 0),
+                   AVG(NULLIF(rating, 0)), COALESCE(SUM(folder_size_bytes), 0)
+            FROM courses WHERE deleted_at = ''
+            """,
+            (Ownership.WISHLIST.value, WatchStatus.COMPLETED.value),
+        ).fetchone()
+        spending = self._conn.execute(
+            """
+            SELECT price_currency, SUM(price_amount) FROM courses
+            WHERE deleted_at = '' AND ownership != ? GROUP BY price_currency
+            HAVING SUM(price_amount) > 0 ORDER BY COUNT(*) DESC, price_currency
+            """,
+            (Ownership.WISHLIST.value,),
+        ).fetchall()
+        return QuickStats(
+            total=int(row[0]), owned=int(row[1]), finished=int(row[2]), average_rating=row[3], file_bytes=int(row[4]),
+            spending=tuple((str(currency), float(amount)) for currency, amount in spending),
+        )
 
     def _covers_matching(self, colors: Iterable[str]) -> list[str]:
         wanted = list(colors)

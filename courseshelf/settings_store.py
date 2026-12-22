@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
 
 from courseshelf.i18n import DEFAULT_LANGUAGE, normalize_language
 from courseshelf.models import (
+    CARD_SIZE_DEFAULT,
+    CARD_SIZE_MAX,
+    CARD_SIZE_MIN,
     ColorFamily,
     CopyImageMode,
     SortOrder,
@@ -20,9 +23,9 @@ from courseshelf.models import (
 DEFAULT_GLASS_TRANSPARENCY = 60
 
 
-def _percent(value: object, default: int) -> int:
+def _bounded(value: object, default: int, low: int = 0, high: int = 100) -> int:
     try:
-        return max(0, min(100, int(value)))  # type: ignore[call-overload]
+        return max(low, min(high, int(value)))  # type: ignore[call-overload]
     except (TypeError, ValueError, OverflowError):
         return default
 
@@ -34,6 +37,8 @@ class AppSettings:
     window_material: str = WindowMaterial.SOLID.value
     glass_transparency: int = DEFAULT_GLASS_TRANSPARENCY  # 0～100，越大越透明
     view_mode: str = ViewMode.GRID.value
+    card_size: int = CARD_SIZE_DEFAULT
+    view_names: dict[str, str] = field(default_factory=dict)  # 使用者替快速檢視取的名稱
     sort_order: str = SortOrder.RECENT.value
     sort_descending: bool | None = None  # None = 該排序的預設方向
     window_geometry_b64: str = ""
@@ -114,8 +119,14 @@ class SettingsStore:
                 theme_mode=str(raw.get("theme_mode", ThemeMode.SYSTEM.value)),
                 color_family=str(raw.get("color_family", ColorFamily.DEFAULT.value)),
                 window_material=str(raw.get("window_material", WindowMaterial.SOLID.value)),
-                glass_transparency=_percent(raw.get("glass_transparency"), DEFAULT_GLASS_TRANSPARENCY),
+                glass_transparency=_bounded(raw.get("glass_transparency"), DEFAULT_GLASS_TRANSPARENCY),
                 view_mode=str(raw.get("view_mode", ViewMode.GRID.value)),
+                card_size=_bounded(raw.get("card_size"), CARD_SIZE_DEFAULT, CARD_SIZE_MIN, CARD_SIZE_MAX),
+                view_names=(
+                    {str(k): v for k, v in raw["view_names"].items() if isinstance(v, str) and v.strip()}
+                    if isinstance(raw.get("view_names"), dict)
+                    else {}
+                ),
                 sort_order=str(raw.get("sort_order", SortOrder.RECENT.value)),
                 sort_descending=raw["sort_descending"] if isinstance(raw.get("sort_descending"), bool) else None,
                 window_geometry_b64=str(raw.get("window_geometry_b64", "")),

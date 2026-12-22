@@ -47,6 +47,8 @@ ICONS: dict[str, str] = {
     "panel": "panel_right",
     "scan": "folder_search",
     "shuffle": "arrow_shuffle",
+    "star": "star",
+    "stats": "data_histogram",
     "restore": "arrow_undo",
     "settings": "settings",
     "sort": "arrow_sort",
@@ -97,6 +99,17 @@ def _shape(name: str, size: int) -> QPainterPath:
     font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     path.addText(QPointF(0, _EM), font, glyphs[min(glyphs, key=lambda s: abs(s - size))])
     return QTransform.fromScale(1 / _EM, 1 / _EM).map(path)
+
+
+@lru_cache(maxsize=8)
+def outline_and_filled(name: str) -> tuple[QPainterPath, QPainterPath]:
+    """圖示的線條款與實心款，邊長 1；FluentQt 只有線條款，實心款取它的外框。"""
+    outline = _shape(name, 16)
+    filled = QPainterPath()
+    parts = outline.toSubpathPolygons()
+    if parts:
+        filled.addPolygon(max(parts, key=lambda p: p.boundingRect().width()))
+    return outline, filled
 
 
 def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None:

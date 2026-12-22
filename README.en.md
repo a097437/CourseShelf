@@ -39,7 +39,8 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 - **Sorting and filters**: sort by date added, modified or purchased, title, artist, rating, price or file size, drag courses into your own order, or shuffle them. Filter by rating, cover color (including any custom color), date added, file size and more.
 - **My folders and ratings**: drag courses into folders in the sidebar; a course can be in several folders, and nothing moves on your disk. Rate each course from 1 to 5 stars.
 - **Recycle bin**: deleted courses can be restored. Deleting for good asks first and makes a backup.
-- **Library statistics**: bar charts for download status, watch progress, artists, tags, spending per year and storage used.
+- **Library statistics**: bar charts for download status, watch progress, artists, tags, spending per year and storage used, with the key numbers always shown below the sidebar.
+- **Make it yours**: click the heading to rename a view, and resize cards with the slider or Ctrl + mouse wheel. Cards and the detail panel list the main colors of each cover; click a color to find similar ones.
 - **Themes and colors**: light, dark, high contrast or follow the system, plus five muted Morandi color families. Pick them in Settings → Appearance; they apply right away.
 - **Course banner screenshot**: capture the course page's banner with its title and artist (1920 pixels wide) as the cover, and download it to your computer.
 - **Description and syllabus snapshots**: when a course link is read, its description and syllabus are saved as plain text, so you can still read, copy and search them after the page is gone.

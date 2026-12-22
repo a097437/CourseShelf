@@ -147,6 +147,7 @@ class ViewRow(QWidget):
         self._lay.setVerticalSpacing(8)
         self._lay.setColumnStretch(1, 1)
         self._fixed: list[QWidget] = []
+        self._optional: list[QWidget] = []
         self._below = False
 
     def set_filters(self, first: QWidget, bar: FlowBar) -> None:
@@ -159,6 +160,11 @@ class ViewRow(QWidget):
     def add_fixed(self, widget: QWidget) -> None:
         self._lay.addWidget(widget, 0, 2 + len(self._fixed), Qt.AlignmentFlag.AlignTop)
         self._fixed.append(widget)
+
+    def add_optional(self, widget: QWidget) -> None:
+        """空間不夠時最先收起來的元件。"""
+        self.add_fixed(widget)
+        self._optional.append(widget)
 
     def _place_filters(self, below: bool) -> None:
         if below == self._below:
@@ -176,18 +182,29 @@ class ViewRow(QWidget):
             self._fit()
         return super().event(event)
 
+    @staticmethod
+    def _width_of(widget: QWidget) -> int:
+        """有固定寬度的元件（檢視切換、滑桿）以設定的寬度為準，它的 sizeHint 不可靠。"""
+        return max(widget.minimumWidth(), min(widget.sizeHint().width(), widget.maximumWidth()))
+
     def _fit(self) -> None:
         combos = [w for w in self._fixed if isinstance(w, FilterCombo)]
-        # 有固定寬度的元件（檢視切換）以設定的寬度為準，它的 sizeHint 不可靠
         others = [
-            max(w.minimumWidth(), min(w.sizeHint().width(), w.maximumWidth())) for w in self._fixed
-            if w not in combos and not w.isHidden()
+            self._width_of(w) for w in self._fixed
+            if w not in combos and w not in self._optional and not w.isHidden()
         ]
         needed = self._first.sizeHint().width() + sum(others) + sum(c.full_width() for c in combos)
         gap = self._lay.horizontalSpacing()
         needed += gap * len(self._fixed)
         for combo in combos:
             combo.set_compact(needed > self.width())
+        extra = sum(self._width_of(w) for w in self._optional)
+        roomy = needed + extra <= self.width()
+        for w in self._optional:
+            if w.isHidden() == roomy:
+                w.setVisible(roomy)
+        if roomy:
+            others.append(extra)
         for chip in self._filters.findChildren(FilterCombo):
             chip.set_limit(self.width() - self.INDENT)
         flow = self._filters.flow
