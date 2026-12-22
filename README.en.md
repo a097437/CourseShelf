@@ -1,6 +1,6 @@
 # CourseShelf (課程收藏簿)
 
-[繁體中文](README.md) | [English](README.en.md)
+[繁體中文](README.md) | [简体中文](README.zh-CN.md) | [English](README.en.md)
 
 **CourseShelf** is a free, open-source native **Windows 10 / 11** desktop application for organizing and tracking the online courses you have purchased across any learning platform.
 

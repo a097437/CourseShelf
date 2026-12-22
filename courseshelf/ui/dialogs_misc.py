@@ -44,7 +44,7 @@ from courseshelf.ui.messages import confirm
 from courseshelf.ui.sidebar import NavList
 from courseshelf.ui.theme import ThemeColors, ThemeManager, Tone, family_accent, glass_supported
 from courseshelf.ui.work_dialog import MARGIN, WorkDialog
-from courseshelf.updater import GITHUB_RELEASES_PAGE_URL, download_update_installer
+from courseshelf.updater import GITHUB_RELEASES_PAGE_URL, download_update_installer, notes_for_language
 
 
 class BackupImportModeDialog(WorkDialog):
@@ -587,7 +587,7 @@ class UpdateDialog(WorkDialog):
         )
         notes_label = label(S.update_dialog_notes_label, self, Role.BodyStrong)
         self.body.addLayout(hbox((notes_label, 1), self.btn_open_release))
-        notes = update_info.release_notes.strip() or S.update_dialog_notes_empty
+        notes = notes_for_language(update_info.release_notes) or S.update_dialog_notes_empty
         self.notes_view = MarkdownText(self, notes, S.update_dialog_notes_label)
         self.body.addWidget(self.notes_view, 1)
         self.body.addWidget(Notice(self, Tone.ACCENT, S.update_dialog_safety_note))

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QDialog
 
 from courseshelf import __version__
 from courseshelf.db import CourseDatabase
-from courseshelf.i18n import S
+from courseshelf.i18n import LANG_EN, LANG_ZH_CN, LANG_ZH_TW, S, set_language
 from courseshelf.image_store import ImageStore
 from courseshelf.models import ThemeMode, UpdateCheckResult
 from courseshelf.paths import DataPaths
@@ -22,6 +22,7 @@ from courseshelf.ui import fluent as ui_fluent
 from courseshelf.ui.dialogs_misc import UpdateDialog
 from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.theme import ThemeManager
+from courseshelf.updater import SIMPLIFIED_NOTES_HEADING, notes_for_language
 
 NOTES = "### 新增\n- **資料庫健檢**：找出遺失的資料夾\n\n" + "\n".join(f"- 第 {i} 項" for i in range(60))
 
@@ -201,3 +202,15 @@ def test_release_notes_come_from_changelog():
     assert module.release_notes("1.0.0", sample) == "- 乙\n"
     with pytest.raises(ValueError):
         module.release_notes("v1.1", sample)
+
+    # 發布說明有繁體與簡體，更新視窗只顯示符合介面語言的那一段
+    both = module.bilingual_notes(f"v{__version__}")
+    assert module.SIMPLIFIED_HEADING == SIMPLIFIED_NOTES_HEADING
+    simplified = module.release_notes(f"v{__version__}", (root / "CHANGELOG.zh-CN.md").read_text(encoding="utf-8"))
+    try:
+        for language, expected in ((LANG_ZH_TW, notes), (LANG_EN, notes), (LANG_ZH_CN, simplified)):
+            set_language(language)
+            assert notes_for_language(both) == expected.strip()
+            assert notes_for_language("只有繁體\n") == "只有繁體"
+    finally:
+        set_language(LANG_ZH_TW)

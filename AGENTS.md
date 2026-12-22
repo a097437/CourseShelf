@@ -122,7 +122,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 511 個測試，必須全部通過才能提交。
+- 目前共 514 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -131,8 +131,9 @@ $env:QT_QPA_PLATFORM = "offscreen"
 
 - 本機打包：`.\.venv\Scripts\python.exe -m PyInstaller CourseShelf.spec --noconfirm --clean`（輸出在 `dist/`，已被 `.gitignore` 排除）。
 - 正式發布：推送 `v*` 標籤（例如 `v1.4.1`）會觸發 `.github/workflows/release.yml`：跑測試 → 打包 → Inno Setup 安裝檔 → 建立 GitHub Release。**已安裝的使用者會收到更新通知，推送標籤前一定要先問使用者。**
-- 發布前：更新版本號（三處）與 `CHANGELOG.md`。
-- GitHub 發布說明由 `scripts/release_notes.py` 從 `CHANGELOG.md` 取出該版內容，程式的更新視窗會直接顯示，所以要寫成使用者看得懂的文字。該版沒有內容時，發布流程會停止。
+- 發布前：更新版本號（三處）、`CHANGELOG.md` 與 `CHANGELOG.zh-CN.md`。
+- GitHub 說明頁有三種語言（`README.md`、`README.zh-CN.md`、`README.en.md`），改功能說明時要一起改；繁簡兩份的章節必須相同（測試會檢查）。
+- GitHub 發布說明由 `scripts/release_notes.py` 從兩份更新紀錄取出該版內容，繁體在前、簡體接在「## 简体中文」後面；更新視窗用 `updater.notes_for_language` 只顯示介面語言的那一段，程式的更新視窗會直接顯示，所以要寫成使用者看得懂的文字。該版沒有內容時，發布流程會停止。
 
 ## Git 慣例
 
@@ -144,6 +145,12 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-22 · Claude Code → Codex（GitHub 頁面加入簡體中文）
+
+- **已完成**：新增 `README.zh-CN.md`、`CHANGELOG.zh-CN.md`（從 v1.9.5 開始）與簡體介面截圖；發布說明改成繁簡並列，更新視窗只顯示介面語言的那一段。
+- **目前狀態**：分支 `docs/github-simplified`，版本仍為 v1.9.5。更新視窗的修改列在「未發布」，下次發布才會生效；已安裝的 v1.9.5 遇到下一版時，會同時看到繁簡兩段。
+- **沒有改的地方**：`CONTRIBUTING.md` 與 `THIRD_PARTY_LICENSES.md` 仍只有原本的語言。
 
 ### 2026-12-22 · Claude Code → Codex（v1.9.5 安裝檔加入簡體中文）
 

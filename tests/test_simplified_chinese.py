@@ -37,6 +37,7 @@ from courseshelf.ui.form_widgets import _calendar_locale
 from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.theme import ThemeManager
 
+ROOT = Path(__file__).resolve().parents[1]
 TRADITIONAL = {name: getattr(Strings(), name) for name in SIMPLIFIED}
 # 只換字形、沒換成大陸說法的詞
 TAIWAN_TERMS = re.compile(
@@ -183,3 +184,21 @@ def test_font_follows_language(qapp: QApplication, simplified) -> None:
             if families:
                 QFont.insertSubstitutions(name, families)
         qapp.setFont(app_font)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="用到 Windows 的字元轉換")
+@pytest.mark.parametrize("name", ["README.zh-CN.md", "CHANGELOG.zh-CN.md"])
+def test_github_pages_are_simplified(name: str) -> None:
+    text = (ROOT / name).read_text(encoding="utf-8").replace("繁體中文", "")  # 語言名稱用該語言自己的寫法
+    assert [line for line in text.splitlines() if to_simplified(line) != line] == []
+    assert TAIWAN_TERMS.findall(text) == [] and re.findall("[「」]", text) == []
+
+
+def test_readmes_have_the_same_sections_and_valid_links() -> None:
+    pages = {n: (ROOT / n).read_text(encoding="utf-8") for n in ("README.md", "README.zh-CN.md", "README.en.md")}
+    levels = {n: re.findall(r"^#{2,3}(?= )", re.sub(r"```.*?```", "", t, flags=re.S), re.M) for n, t in pages.items()}
+    assert levels["README.md"] == levels["README.zh-CN.md"]
+    for name, text in pages.items():
+        assert all(f"({other})" in text for other in pages), name
+        links = [u for u in re.findall(r"\]\(([^)#]+)\)", text) if not u.startswith("http")]
+        assert [u for u in links if not (ROOT / u).exists()] == [], name
