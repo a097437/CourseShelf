@@ -190,6 +190,10 @@ class ClearScroll(fluent.ScrollView):
         super().showEvent(event)
         self.clear_fill()
 
+    def onThemeUpdated(self) -> None:  # noqa: N802
+        super().onThemeUpdated()  # 換主題時 FluentQt 會把底色加回來
+        self.clear_fill()
+
 
 class MonoText(QPlainTextEdit):
     """等寬、不自動換行的文字區：目錄樹、指令、上傳日誌與貼上的清單。"""

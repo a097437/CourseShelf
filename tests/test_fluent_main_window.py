@@ -37,6 +37,17 @@ def make_window(qapp, temp_paths, db, image_store):
         win.close()
 
 
+def test_panels_keep_their_color_after_switching_theme(qapp, make_window) -> None:
+    """換主題時 FluentQt 會替捲動區加回底色，詳細面板會變成一塊灰色。"""
+    win = make_window()
+    for mode in (ThemeMode.DARK, ThemeMode.LIGHT):
+        win.theme_manager.set_theme_mode(mode)
+        _settle(qapp)
+        image = win.drawer.grab().toImage()
+        shown = image.pixelColor(image.width() // 2, image.height() - 80).name()
+        assert shown == win.theme_manager.colors.bg_surface
+
+
 def _settle(app) -> None:
     for _ in range(4):
         app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
