@@ -110,6 +110,9 @@
 - **畫到一半不可拋出錯誤**：`QPainter` 還沒結束就中斷，Qt 會直接中止整個程式；先檢查參數再開始畫。
 - **無法改寫的英文**：`SelectorBar` 分頁的朗讀說明（Item 1 of 2）由 FluentQt 內部產生，沒有開放設定。`InfoBar` 的嚴重程度可以用 `setAccessibleDescription` 改寫。
 - **安裝檔**：`installer/CourseShelf.iss` 的 `[InstallDelete]` 會在升級時先清掉 `{app}\_internal`，避免不同版本的 Qt 檔案混在一起。只能清這個資料夾，不可動到使用者資料。
+  - 安裝語言有繁體中文、簡體中文與英文，文字放在 `[CustomMessages]`，三種都要有。選好的語言寫進 `{app}\install.ini`，程式只在還沒有 `settings.json` 時讀取（`settings_store.installed_language`）。
+  - 捷徑名稱會跟著安裝語言變，改名時 `[InstallDelete]` 裡要刪的舊名稱也要一起改。
+  - `scripts/check_installer.ps1` 會在 GitHub Actions 上實際安裝、換語言升級、啟動與解除安裝；不要在自己的電腦執行。
 - **打包**：`_fluentqt.pyd` 直接連結 Qt6Qml、Qt6Quick 等 DLL（FluentQt 選用的 QML 橋接功能，不是網頁元件，本程式不使用）。`CourseShelf.spec` 裡的執行期掛鉤 `packaging/pyi_rth_fluentqt_dlls.py` 和 `collect_data_files("fluentqt")` 缺一不可，少了任一項，打包後的程式都無法啟動。
 
 ## 測試
@@ -119,7 +122,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 502 個測試，必須全部通過才能提交。
+- 目前共 511 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -141,6 +144,13 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-22 · Claude Code → Codex（v1.9.5 安裝檔加入簡體中文）
+
+- **已完成**：安裝精靈新增簡體中文，第一次啟動會沿用安裝時選的語言；發布流程新增安裝檔的實際安裝檢查。
+- **使用者的決定**：不另開版本號，直接放進 v1.9.5。所以 `v1.9.5` 標籤移到新的提交並重新產生安裝檔；移動前指向 `985d137`，當時的安裝檔已下載 2 次；那些電腦不會再收到更新通知，要重新下載才有簡體中文選項。
+- **沒有改的地方**：選英文安裝時，捷徑名稱仍是「課程收藏簿」。
+- **下一步**：沒有進行中的工作。
 
 ### 2026-12-22 · Claude Code → Codex（v1.9.5：標題改名、側欄統計、五顆星、封面顏色與卡片大小）
 
