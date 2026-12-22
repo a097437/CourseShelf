@@ -34,6 +34,7 @@ _USER_AGENT = (
 
 _MAX_HTML_BYTES = 2 * 1024 * 1024  # 2 MB
 _MAX_IMAGE_BYTES = 15 * 1024 * 1024  # 15 MB
+_SCREENSHOT_WIDTH = 1920  # 版面寬度不變，用較高的像素密度拍，標題與講師名字才清楚
 _MIN_COVER_WIDTH = 120
 _MIN_COVER_HEIGHT = 80
 
@@ -273,6 +274,30 @@ _PREPARE_CLEAN_HERO_JS = r"""
 
   return { cropHeight: 720 };
 })()
+"""
+
+
+# 可以拍照了嗎。課程頁只看封面圖、字型、標題與講師名字：標題會淡入，太早拍會只有底圖；
+# 頁面下方的圖要捲動才載入，等不到，所以不列入條件
+_HERO_READY_JS = r"""
+((needCaption) => {
+  if (!needCaption) {
+    return document.readyState === 'complete' && Array.from(document.images).slice(0, 8).every(i => i.complete);
+  }
+  const covers = Array.from(document.querySelectorAll('.catalog-cover img'));
+  if (document.fonts.status !== 'loaded' || !covers.every(i => i.complete || i.loading === 'lazy')) return false;
+  const shown = (selector) => {
+    const el = document.querySelector(selector);
+    if (!el || !el.textContent.trim() || el.getBoundingClientRect().height < 1) return false;
+    for (let node = el; node; node = node.parentElement) {
+      const style = window.getComputedStyle(node);
+      if (style.visibility === 'hidden' || Number(style.opacity) < 0.99) return false;
+    }
+    return true;
+  };
+  return shown('[data-testid="intl.product.cover.title"], .catalog-cover__caption-title')
+    && shown('[data-testid="intl.product.cover.creator-name"], .catalog-cover__creator');
+})(__NEED_CAPTION__)
 """
 
 
@@ -980,10 +1005,7 @@ def download_valid_image_bytes(image_url: str, *, referer: str = "", timeout: fl
 
 
 def find_headless_browsers() -> list[Path]:
-    """本機可用的 Microsoft Edge 與 Google Chrome，依嘗試順序排列。
-
-    有些電腦的 Edge 在無頭模式會立刻結束又沒有任何輸出，所以要能換下一個試。
-    """
+    """本機可用的 Microsoft Edge 與 Google Chrome，依嘗試順序排列；前一個沒有結果就換下一個。"""
     candidates: list[Path] = []
     pf_x86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
     pf = os.environ.get("ProgramFiles", r"C:\Program Files")
@@ -1005,6 +1027,46 @@ def find_headless_browsers() -> list[Path]:
     if found:
         return found
     return [Path(exe) for name in ("msedge", "chrome", "chromium") if (exe := shutil.which(name))]
+
+
+# Edge 預設會重新啟動自己再結束原本的程序：拿不到輸出，也沒辦法關掉它。第二個參數讓它直接執行；Chrome 會忽略
+_HEADLESS_ARGS = ("--headless=new", "--edge-skip-compat-layer-relaunch")
+
+
+def _stop_browser(proc: subprocess.Popen) -> None:
+    """連同子程序一起關掉。Chrome 會再啟動一組程序，只結束最外層的話，其餘會留在背景拖慢電腦。"""
+    if proc.poll() is None and os.name == "nt":
+        taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "taskkill.exe"
+        try:
+            subprocess.run(
+                [str(taskkill), "/PID", str(proc.pid), "/T", "/F"],
+                capture_output=True,
+                timeout=10,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    try:
+        proc.kill()
+        proc.wait(timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _run_browser(cmd: list[str], *, timeout: float) -> bytes:
+    """執行一次就結束的瀏覽器指令，回傳輸出內容；逾時會整組關掉。"""
+    with subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ) as proc:
+        try:
+            return proc.communicate(timeout=timeout)[0] or b""
+        except subprocess.TimeoutExpired:
+            return b""
+        finally:
+            _stop_browser(proc)
 
 
 # ---------------------------------------------------------------------------
@@ -1100,7 +1162,7 @@ def _capture_screenshot_via_cdp(
     remove_top_header: bool = True,
     timeout: float = 20.0,
 ) -> bytes | None:
-    """透過本機無頭瀏覽器 CDP 協定移除頂部導覽列與彈窗遮罩後，拍攝乾淨的 1280×720 主視覺截圖。"""
+    """透過本機無頭瀏覽器 CDP 協定移除頂部導覽列與彈窗遮罩後，拍攝乾淨、寬 1920 像素的主視覺截圖。"""
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock_probe:
@@ -1109,15 +1171,19 @@ def _capture_screenshot_via_cdp(
     except OSError:
         return None
 
-    viewport_w = 960 if parse_course_url(url).is_coloso else 1280
+    is_coloso = parse_course_url(url).is_coloso
+    viewport_w = 960 if is_coloso else 1280
+    # 只有課程頁有標題與講師名字；分類頁等其他頁面不必等
+    need_caption = is_coloso and "/products/" in urlsplit(url).path
+    ready_js = _HERO_READY_JS.replace("__NEED_CAPTION__", "true" if need_caption else "false")
     deadline = time.monotonic() + timeout
     try:
-        with tempfile.TemporaryDirectory(prefix="courseshelf_cdp_") as tmpdir:
+        with tempfile.TemporaryDirectory(prefix="courseshelf_cdp_", ignore_cleanup_errors=True) as tmpdir:
             user_data_dir = Path(tmpdir) / "profile"
             proc = subprocess.Popen(
                 [
                     str(browser),
-                    "--headless=new",
+                    *_HEADLESS_ARGS,
                     "--disable-gpu",
                     "--hide-scrollbars",
                     "--mute-audio",
@@ -1167,7 +1233,7 @@ def _capture_screenshot_via_cdp(
                             "params": {
                                 "width": viewport_w,
                                 "height": 820,
-                                "deviceScaleFactor": 1,
+                                "deviceScaleFactor": _SCREENSHOT_WIDTH / viewport_w,
                                 "mobile": False,
                             },
                         },
@@ -1180,7 +1246,7 @@ def _capture_screenshot_via_cdp(
                     _cdp_ws_send(ws, {"id": 3, "method": "Page.navigate", "params": {"url": url}})
                     _cdp_ws_recv(ws, 3, deadline)
 
-                    wait_end = min(deadline - 1.5, time.monotonic() + 4.8)
+                    wait_end = min(deadline - 4.0, time.monotonic() + (12.0 if need_caption else 4.8))
                     req_id = 10
                     while time.monotonic() < wait_end:
                         req_id += 1
@@ -1190,10 +1256,7 @@ def _capture_screenshot_via_cdp(
                                 "id": req_id,
                                 "method": "Runtime.evaluate",
                                 "params": {
-                                    "expression": (
-                                        "document.readyState === 'complete' && "
-                                        "Array.from(document.images).slice(0, 8).every(i => i.complete)"
-                                    ),
+                                    "expression": ready_js,
                                     "returnByValue": True,
                                 },
                             },
@@ -1269,25 +1332,20 @@ def _capture_screenshot_via_cdp(
                     except OSError:
                         pass
             finally:
-                try:
-                    proc.kill()
-                    proc.wait(timeout=3)
-                except Exception:
-                    pass
+                _stop_browser(proc)
     except Exception:
         return None
 
 
 def _capture_screenshot_via_cli(browser: Path, url: str, *, timeout: float = 20.0) -> bytes | None:
     """備援截圖模式：直接以無頭瀏覽器 `--screenshot` 參數拍攝。"""
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
-        with tempfile.TemporaryDirectory(prefix="courseshelf_shot_") as tmpdir:
+        with tempfile.TemporaryDirectory(prefix="courseshelf_shot_", ignore_cleanup_errors=True) as tmpdir:
             out_png = Path(tmpdir) / "capture.png"
             user_data_dir = Path(tmpdir) / "profile"
             cmd = [
                 str(browser),
-                "--headless=new",
+                *_HEADLESS_ARGS,
                 "--disable-gpu",
                 "--hide-scrollbars",
                 "--mute-audio",
@@ -1296,16 +1354,12 @@ def _capture_screenshot_via_cli(browser: Path, url: str, *, timeout: float = 20.
                 "--lang=zh-TW",
                 f"--user-data-dir={user_data_dir}",
                 "--window-size=1280,720",
+                f"--force-device-scale-factor={_SCREENSHOT_WIDTH / 1280}",
                 "--virtual-time-budget=3500",
                 f"--screenshot={out_png}",
                 url,
             ]
-            subprocess.run(
-                cmd,
-                capture_output=True,
-                timeout=timeout,
-                creationflags=creationflags,
-            )
+            _run_browser(cmd, timeout=timeout)
             if not out_png.is_file():
                 return None
             raw = out_png.read_bytes()
@@ -1325,7 +1379,7 @@ def capture_webpage_screenshot_bytes(
     remove_top_header: bool = True,
     timeout: float = 20.0,
 ) -> bytes | None:
-    """以本機 Edge / Chrome 無頭模式拍攝乾淨的 1280×720 課程主視覺截圖（自動去除頂部導覽列與彈窗遮罩）。"""
+    """以本機 Edge / Chrome 無頭模式拍攝寬 1920 像素的課程主視覺截圖，含標題與講師名字（自動去除頂部導覽列與彈窗遮罩）。"""
     if not _is_http_url(url):
         return None
     for browser in find_headless_browsers():
@@ -1352,13 +1406,12 @@ def dump_rendered_dom_via_browser(url: str, *, timeout: float = 12.0) -> str:
 
 
 def _dump_dom(browser: Path, url: str, *, timeout: float) -> str:
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
-        with tempfile.TemporaryDirectory(prefix="courseshelf_dom_") as tmpdir:
+        with tempfile.TemporaryDirectory(prefix="courseshelf_dom_", ignore_cleanup_errors=True) as tmpdir:
             user_data_dir = Path(tmpdir) / "profile"
             cmd = [
                 str(browser),
-                "--headless=new",
+                *_HEADLESS_ARGS,
                 "--disable-gpu",
                 "--no-first-run",
                 "--no-default-browser-check",
@@ -1368,14 +1421,7 @@ def _dump_dom(browser: Path, url: str, *, timeout: float) -> str:
                 "--dump-dom",
                 url,
             ]
-            proc = subprocess.run(
-                cmd,
-                capture_output=True,
-                timeout=timeout,
-                creationflags=creationflags,
-            )
-            if proc.stdout:
-                return proc.stdout[:_MAX_HTML_BYTES].decode("utf-8", errors="replace")
+            return _run_browser(cmd, timeout=timeout)[:_MAX_HTML_BYTES].decode("utf-8", errors="replace")
     except (subprocess.SubprocessError, OSError):
         pass
     return ""

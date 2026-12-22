@@ -48,6 +48,15 @@ class UnsupportedImageError(ValueError):
     """當輸入的檔案或資料不是支援的圖片格式時拋出。"""
 
 
+def image_extension(raw_bytes: bytes) -> str:
+    """依實際內容判斷副檔名；不是支援的圖片時回傳空字串。"""
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            return _FORMAT_TO_EXT.get((img.format or "").upper(), "")
+    except (UnidentifiedImageError, OSError):
+        return ""
+
+
 def is_supported_image_file(path: Path | str) -> bool:
     return Path(path).suffix.lower() in SUPPORTED_EXTENSIONS
 

@@ -41,7 +41,6 @@ from courseshelf.ui.fluent import (
 from courseshelf.ui.form_widgets import FormCard, OptionalDateField, ResourceTable, hbox, vbox
 from courseshelf.ui.image_drop import ImagePickerWidget, extract_clipboard_image_bytes
 from courseshelf.ui.messages import confirm, inform
-from courseshelf.ui.page_images_dialog import PageImagesDialog
 from courseshelf.ui.tag_input import CommaTagLineEdit
 from courseshelf.ui.theme import Tone
 from courseshelf.ui.work_dialog import MARGIN, WorkDialog
@@ -435,7 +434,6 @@ class CourseFormDialog(WorkDialog):
             parent=card,
         )
         self.image_picker.screenshot_requested.connect(lambda: self.start_web_fetch(force_screenshot=True))
-        self.image_picker.page_images_requested.connect(self.open_page_images)
         self.image_picker.ocr_requested.connect(self.start_image_ocr)
         self.image_picker.user_image_loaded.connect(self._on_user_image_loaded)
         card.row(S.form_image_label, self.image_picker)
@@ -765,18 +763,6 @@ class CourseFormDialog(WorkDialog):
             self._web_status_text = S.web_fetch_failed
 
         self._refresh_url_info_label()
-
-    def open_page_images(self) -> None:
-        """列出課程網頁裡的圖片，讓使用者挑選下載，或選一張當封面。"""
-        url = self.url_edit.text().strip()
-        if not looks_like_url(url):
-            inform(self, S.app_title, S.page_images_need_url)
-            return
-        dlg = PageImagesDialog(url, folder=self.local_folder_edit.text().strip(), parent=self)
-        dlg.exec()
-        if dlg.cover_bytes and self.image_picker.load_from_bytes(dlg.cover_bytes, hint_name="web_cover.png"):
-            self._image_is_auto_fetched = False
-        dlg.deleteLater()
 
     # ------------------------------------------------------------------
     # 背景圖片離線文字辨識（OCR）

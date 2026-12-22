@@ -234,36 +234,6 @@ def card_tooltip(course: Course, info: tuple[str, list[str], bool] | None) -> st
     return "<br>".join(html.escape(line) for line in lines)
 
 
-def paint_checkbox(painter: QPainter, box: QRect, is_checked: bool, c: ThemeColors) -> None:
-    """疊在圖片上的勾選框，任何底圖上都看得清楚。"""
-    rect = QRectF(box)
-    path = QPainterPath()
-    path.addRoundedRect(rect, 5.0, 5.0)
-    painter.save()
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    if is_checked:
-        painter.fillPath(path, QColor(c.accent))
-        painter.setPen(QPen(QColor("#FFFFFF"), 1.5))
-        painter.drawPath(path)
-        pen = QPen(QColor(c.accent_fg), 2.6)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        painter.setPen(pen)
-        w, h, x0, y0 = rect.width(), rect.height(), rect.left(), rect.top()
-        painter.drawPolyline(
-            [
-                QPointF(x0 + w * 0.24, y0 + h * 0.52),
-                QPointF(x0 + w * 0.43, y0 + h * 0.70),
-                QPointF(x0 + w * 0.77, y0 + h * 0.32),
-            ]
-        )
-    else:
-        painter.fillPath(path, QColor(18, 22, 32, 150))
-        painter.setPen(QPen(QColor(255, 255, 255, 230), 1.6))
-        painter.drawPath(path)
-    painter.restore()
-
-
 class CourseItemDelegate(QStyledItemDelegate):
     """在 QListView 中高效繪製「卡片檢視」與「清單檢視」。"""
 
@@ -427,7 +397,7 @@ class CourseItemDelegate(QStyledItemDelegate):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(rect.adjusted(-3, -3, 3, 3), 11, 11)
         if is_checked or is_hovered or self._check_mode:
-            paint_checkbox(painter, self.checkbox_rect(option.rect), is_checked, self._colors)
+            self._paint_checkbox(painter, self.checkbox_rect(option.rect), is_checked)
         if is_hovered:
             self._paint_hover_actions(painter, option.rect, course)
         painter.restore()
@@ -466,6 +436,34 @@ class CourseItemDelegate(QStyledItemDelegate):
             bg = QColor(c.bg_card_selected)
             border = QColor(c.accent)
         return bg, border, width
+
+    def _paint_checkbox(self, painter: QPainter, box: QRect, is_checked: bool) -> None:
+        c = self._colors
+        rect = QRectF(box)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 5.0, 5.0)
+        painter.save()
+        if is_checked:
+            painter.fillPath(path, QColor(c.accent))
+            painter.setPen(QPen(QColor("#FFFFFF"), 1.5))
+            painter.drawPath(path)
+            pen = QPen(QColor(c.accent_fg), 2.6)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            w, h, x0, y0 = rect.width(), rect.height(), rect.left(), rect.top()
+            painter.drawPolyline(
+                [
+                    QPointF(x0 + w * 0.24, y0 + h * 0.52),
+                    QPointF(x0 + w * 0.43, y0 + h * 0.70),
+                    QPointF(x0 + w * 0.77, y0 + h * 0.32),
+                ]
+            )
+        else:
+            painter.fillPath(path, QColor(18, 22, 32, 150))
+            painter.setPen(QPen(QColor(255, 255, 255, 230), 1.6))
+            painter.drawPath(path)
+        painter.restore()
 
     def _paint_hover_actions(self, painter: QPainter, outer_rect: QRect, course: Course) -> None:
         c = self._colors

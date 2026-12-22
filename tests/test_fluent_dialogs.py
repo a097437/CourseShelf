@@ -22,7 +22,6 @@ from courseshelf.ui.fluent import Notice, button
 from courseshelf.ui.folder_tools import ExtractDialog, FolderTreeDialog, RenameDialog
 from courseshelf.ui.form_widgets import OptionalDateField
 from courseshelf.ui.messages import PRIMARY, SECONDARY, MessageDialog, ask_text, choose, confirm, inform
-from courseshelf.ui.page_images_dialog import PageImagesDialog
 from courseshelf.ui.purchase_dialog import PurchaseDialog
 from courseshelf.ui.rclone_upload import UploadLogDialog, UploadManager, UploadPlanDialog
 from courseshelf.ui.theme import ThemeManager, Tone, current_colors
@@ -30,7 +29,7 @@ from courseshelf.ui.work_dialog import WorkDialog
 
 DIALOGS = (
     "form", "purchase", "settings", "import", "update", "batch", "picker", "tree", "rename", "extract",
-    "upload_plan", "upload_log", "page_images",
+    "upload_plan", "upload_log",
 )
 
 
@@ -49,8 +48,7 @@ def theme(qapp):
 
 
 @pytest.fixture
-def make_dialog(host, theme, db, image_store, tmp_path: Path, monkeypatch):
-    monkeypatch.setattr("courseshelf.page_images.list_page_images", lambda _url: [])
+def make_dialog(host, theme, db, image_store, tmp_path: Path):
     folder = tmp_path / "Course A"
     folder.mkdir()
     (folder / "a.zip").write_bytes(b"x")
@@ -74,7 +72,6 @@ def make_dialog(host, theme, db, image_store, tmp_path: Path, monkeypatch):
         "rename": lambda: RenameDialog(courses, "", host),
         "extract": lambda: ExtractDialog(courses[0], str(folder), [Extractor("7z", "7z.exe")], parent=host),
         "upload_plan": lambda: UploadPlanDialog(targets, exe="rclone.exe", remote="r:x", parent=host),
-        "page_images": lambda: PageImagesDialog("https://example.com/a", parent=host),
         "upload_log": lambda: UploadLogDialog(UploadManager(host), host),
     }
     return lambda name: factories[name]()

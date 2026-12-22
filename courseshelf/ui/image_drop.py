@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt, Signal
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, QStandardPaths, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QDragEnterEvent,
@@ -29,8 +29,10 @@ from courseshelf.image_store import (
     ImageStore,
     UnsupportedImageError,
     get_placeholder_info,
+    image_extension,
     is_supported_image_file,
 )
+from courseshelf.naming import sanitize_folder_name
 from courseshelf.ui.cover import paint_placeholder
 from courseshelf.ui.fluent import Role, button, label
 from courseshelf.ui.messages import inform
@@ -155,7 +157,6 @@ class ImagePickerWidget(QWidget):
     """封裝圖片選取、拖放、剪貼簿貼上、網頁截圖與圖片離線 OCR 請求，並支援按下「儲存」時才正式寫入與清除舊檔。"""
 
     screenshot_requested = Signal()
-    page_images_requested = Signal()
     ocr_requested = Signal()
     user_image_loaded = Signal(bytes)
 
@@ -175,6 +176,7 @@ class ImagePickerWidget(QWidget):
         self._pending_bytes: bytes | None = None
         self._pending_hint_name: str = ""
         self._ocr_busy: bool = False
+        self._download_name = ""
 
         self.setAcceptDrops(True)
 
@@ -192,10 +194,8 @@ class ImagePickerWidget(QWidget):
         self.btn_choose = button(S.img_btn_choose, self, on_click=self.choose_file_dialog)
         self.btn_paste = button(S.img_btn_paste, self, on_click=self.paste_from_clipboard)
         self.btn_screenshot = button(S.img_btn_web_screenshot, self, on_click=self.screenshot_requested.emit)
-        self.btn_page_images = button(
-            S.img_btn_page_images, self, tip=S.img_btn_page_images_tip, on_click=self.page_images_requested.emit
-        )
         self.btn_ocr = button(S.img_btn_ocr, self, on_click=self.ocr_requested.emit)
+        self.btn_download = button(S.img_btn_download, self, tip=S.img_btn_download_tip, on_click=self.download_image)
         self.btn_remove = button(S.img_btn_remove, self, on_click=self.clear_image)
 
         # 兩排按鈕：英文標籤較長，擠在同一排會把編輯視窗撐出橫向捲軸
@@ -207,8 +207,8 @@ class ImagePickerWidget(QWidget):
         tool_row = QHBoxLayout()
         tool_row.setContentsMargins(0, 0, 0, 0)
         tool_row.setSpacing(6)
-        tool_row.addWidget(self.btn_page_images)
         tool_row.addWidget(self.btn_screenshot)
+        tool_row.addWidget(self.btn_download)
         tool_row.addWidget(self.btn_ocr)
         tool_row.addStretch(1)
         layout.addLayout(tool_row)
@@ -219,7 +219,6 @@ class ImagePickerWidget(QWidget):
 
         if not enable_web_screenshot:
             self.btn_screenshot.hide()
-            self.btn_page_images.hide()
         if not enable_image_ocr:
             self.btn_ocr.hide()
 
@@ -244,6 +243,7 @@ class ImagePickerWidget(QWidget):
             self.status_label.hide()
 
     def set_placeholder_context(self, instructor: str, title: str) -> None:
+        self._download_name = " - ".join(part.strip() for part in (instructor, title) if part.strip())
         self._canvas.set_placeholder_context(instructor, title)
 
     def has_image(self) -> bool:
@@ -309,6 +309,27 @@ class ImagePickerWidget(QWidget):
             inform(self, S.app_title, S.img_clipboard_empty_msg)
             return False
         return self.load_from_bytes(raw, hint_name="clipboard.png", user_initiated=True)
+
+    def download_image(self) -> None:
+        """把目前的封面存到使用者選的位置，檔名預設是「講師 - 標題」。"""
+        raw = self.get_current_image_bytes()
+        extension = image_extension(raw) if raw else ""
+        if not raw or not extension:
+            inform(self, S.error_dialog_title, S.img_download_missing)
+            return
+        name = sanitize_folder_name(self._download_name, fallback=S.placeholder_course_label) + extension
+        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
+        selected, _ = QFileDialog.getSaveFileName(
+            self, S.img_download_title, str(Path(folder) / name), f"{extension[1:].upper()} (*{extension})"
+        )
+        if not selected:
+            return
+        try:
+            Path(selected).write_bytes(raw)
+        except OSError as exc:
+            inform(self, S.error_dialog_title, S.img_download_failed.format(error=exc.strerror or exc))
+            return
+        self.set_status_message(S.img_download_done.format(path=selected))
 
     def clear_image(self) -> None:
         self._pending_bytes = None
@@ -398,4 +419,5 @@ class ImagePickerWidget(QWidget):
     def _update_buttons(self) -> None:
         has_img = self.has_image()
         self.btn_remove.setEnabled(has_img)
+        self.btn_download.setEnabled(has_img)
         self.btn_ocr.setEnabled(has_img and not self._ocr_busy)

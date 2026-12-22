@@ -241,45 +241,20 @@ class Strings:
     img_drop_hint: str = "將圖片拖曳至此處，或使用下方按鈕\n（支援 JPG、PNG、WebP、GIF）"
     img_btn_choose: str = "選擇圖片..."
     img_btn_paste: str = "從剪貼簿貼上"
-    img_btn_page_images: str = "挑選網頁圖片..."
-    img_btn_page_images_tip: str = "列出課程網頁裡的圖片，挑選要下載的，或選一張當封面"
     img_btn_web_screenshot: str = "擷取網頁截圖"
     img_btn_ocr: str = "辨識圖片文字"
     img_btn_ocr_busy: str = "辨識圖片中..."
     img_btn_remove: str = "移除圖片"
+    img_btn_download: str = "下載圖片..."
+    img_btn_download_tip: str = "把目前的封面圖片存到電腦"
+    img_download_title: str = "下載圖片"
+    img_download_done: str = "✓ 已下載到：{path}"
+    img_download_failed: str = "無法儲存圖片：{error}"
+    img_download_missing: str = "找不到可以下載的圖片，請重新擷取網頁截圖或選擇圖片。"
     img_dialog_title: str = "選擇課程封面圖片"
     img_dialog_filter: str = "圖片檔案 (*.jpg *.jpeg *.png *.webp *.gif)"
     img_unsupported_msg: str = "不支援的圖片格式，請選擇 JPG、PNG、WebP 或 GIF 圖片。"
     img_clipboard_empty_msg: str = "剪貼簿中目前沒有圖片。"
-
-    # 挑選並下載網頁圖片
-    page_images_title: str = "挑選網頁圖片"
-    page_images_need_url: str = "請先填寫課程網址，才能列出網頁裡的圖片。"
-    page_images_finding: str = "正在尋找網頁裡的圖片..."
-    page_images_loading: str = "正在載入圖片：{done} / {total}"
-    page_images_summary: str = "找到 {total} 張圖片，其中 {large} 張達到 1440 × 500。"
-    page_images_truncated: str = "圖片太多，只載入了前面的部分。"
-    page_images_none: str = "這個網頁找不到可以下載的圖片（可能需要登入，或網站不允許讀取）。"
-    page_images_no_large: str = (
-        "這個網頁沒有達到 1440 × 500 的圖片，最大的是 {width} × {height}。"
-        "放大不會變清楚，所以程式不會放大；勾選「包含較小的圖片」可以下載網站提供的原始大小。"
-    )
-    page_images_include_small: str = "包含較小的圖片"
-    page_images_include_small_tip: str = "預設只能選長邊 1440、短邊 500 像素以上的圖片"
-    page_images_size: str = "{width} × {height}"
-    page_images_small: str = "尺寸較小"
-    page_images_item_name: str = "{name}，{width} × {height}"
-    page_images_check_all: str = "全選"
-    page_images_check_none: str = "取消全選"
-    page_images_set_cover: str = "設為封面"
-    page_images_set_cover_tip: str = "只勾選一張時可以使用"
-    page_images_download: str = "下載圖片"
-    page_images_download_count: str = "下載 {count} 張圖片"
-    page_images_folder_title: str = "選擇圖片要存到哪個資料夾"
-    page_images_saving: str = "正在儲存圖片..."
-    page_images_saved: str = "已下載 {count} 張圖片到：{path}"
-    page_images_save_failed: str = "無法儲存圖片：{error}"
-    page_images_open_folder: str = "開啟資料夾"
 
     # 網址開啟安全檢查
     url_invalid_scheme_title: str = "無法開啟網址"
@@ -1041,40 +1016,20 @@ ENGLISH: dict[str, str] = {
     "img_drop_hint": "Drop an image here, or use the buttons below\n(JPG, PNG, WebP or GIF)",
     "img_btn_choose": "Choose image...",
     "img_btn_paste": "Paste from clipboard",
-    "img_btn_page_images": "Page images...",
-    "img_btn_page_images_tip": "List the images on the course page, then download the ones you want or use one as the cover",
     "img_btn_web_screenshot": "Take page screenshot",
     "img_btn_ocr": "Read text from image",
     "img_btn_ocr_busy": "Reading image...",
     "img_btn_remove": "Remove image",
+    "img_btn_download": "Download...",
+    "img_btn_download_tip": "Save the current cover image to your computer",
+    "img_download_title": "Download image",
+    "img_download_done": "✓ Downloaded to: {path}",
+    "img_download_failed": "Couldn't save the image: {error}",
+    "img_download_missing": "There's no image to download. Take the page screenshot again or choose an image.",
     "img_dialog_title": "Choose a cover image",
     "img_dialog_filter": "Images (*.jpg *.jpeg *.png *.webp *.gif)",
     "img_unsupported_msg": "That image format isn't supported. Choose a JPG, PNG, WebP or GIF image.",
     "img_clipboard_empty_msg": "There's no image on the clipboard.",
-    "page_images_title": "Pick page images",
-    "page_images_need_url": "Enter the course URL first to list the images on that page.",
-    "page_images_finding": "Looking for images on the page...",
-    "page_images_loading": "Loading images: {done} / {total}",
-    "page_images_summary": "Found {total} images, {large} of them 1440 × 500 or larger.",
-    "page_images_truncated": "There are too many images, so only the first ones were loaded.",
-    "page_images_none": "No downloadable images found on this page (it may need a login or block automated reading).",
-    "page_images_no_large": "This page has no images of 1440 × 500 or larger. The largest is {width} × {height}. Enlarging wouldn't make them sharper, so the app doesn't; check \"Include smaller images\" to download them at the site's original size.",
-    "page_images_include_small": "Include smaller images",
-    "page_images_include_small_tip": "By default only images at least 1440 pixels on the long side and 500 on the short side can be checked",
-    "page_images_size": "{width} × {height}",
-    "page_images_small": "Smaller",
-    "page_images_item_name": "{name}, {width} × {height}",
-    "page_images_check_all": "Check all",
-    "page_images_check_none": "Uncheck all",
-    "page_images_set_cover": "Use as cover",
-    "page_images_set_cover_tip": "Available when exactly one image is checked",
-    "page_images_download": "Download images",
-    "page_images_download_count": "Download ({count})",
-    "page_images_folder_title": "Choose a folder for the images",
-    "page_images_saving": "Saving images...",
-    "page_images_saved": "Downloaded {count} images to: {path}",
-    "page_images_save_failed": "Couldn't save the images: {error}",
-    "page_images_open_folder": "Open folder",
     "url_invalid_scheme_title": "Can't open this URL",
     "url_invalid_scheme_msg": "To keep your PC safe, \"Open course page\" only opens URLs that start with https://.",
     "validation_title_required_title": "Enter a course title",
