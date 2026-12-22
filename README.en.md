@@ -38,6 +38,8 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 - **Backup steps**: every course card shows five steps (download, extract, upload, archive, two copies), so you can see what isn't backed up yet.
 - **Themes and colors**: light, dark, high contrast or follow the system, plus five muted Morandi color families. Pick them in Settings → Appearance; they apply right away.
 - **Course banner screenshot**: capture the course page's banner with its title and artist (1920 pixels wide) as the cover, and download it to your computer.
+- **Description and syllabus snapshots**: when a course link is read, its description and syllabus are saved as plain text, so you can still read, copy and search them after the page is gone.
+- **Library health check**: find missing folders, possible duplicate courses and unused images in the background, then fix them one by one or clean up in one step.
 - **Glass effect**: switch the window to soft glass (wallpaper tint) or clear glass (shows what is behind it), with a transparency slider. Needs Windows 11 22H2 or later.
 - **English or Traditional Chinese UI**: switch the language in Settings → Appearance; it applies after a restart.
 
