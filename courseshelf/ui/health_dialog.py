@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime
-from pathlib import Path
 from typing import Callable
 
 import fluentqt as fluent
@@ -11,7 +10,6 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QFileDialog,
     QHBoxLayout,
     QSizePolicy,
     QSplitter,
@@ -42,12 +40,12 @@ from courseshelf.models import Course, format_iso_to_local, format_price, format
 from courseshelf.ui.background import BackgroundTask
 from courseshelf.ui.detail_drawer import download_status_label
 from courseshelf.ui.fluent import ButtonStyle, ClearScroll, Grid, ProgressLine, Role, button, label, tint_icons
+from courseshelf.ui.folder_tools import pick_course_folder
 from courseshelf.ui.form_widgets import FormCard, hbox
 from courseshelf.ui.messages import confirm, inform
 from courseshelf.ui.theme import current_colors
 from courseshelf.ui.work_dialog import WorkDialog
 from courseshelf.url_parser import detect_cloud_provider_label
-from courseshelf.volumes import describe_folder_volume
 
 MAX_COMPARED = 12  # 一組最多並排幾門，其餘只顯示數量
 MAX_LISTED_FILES = 500  # 檔案清單只列前面這些，數量與大小仍以全部計算；全列出來畫面會停頓
@@ -466,15 +464,8 @@ class HealthDialog(WorkDialog):
         chosen = self._selected_issues()
         if len(chosen) != 1 or (course := self._current(chosen[0].course)) is None:
             return
-        parent = Path(course.local_folder).parent
-        picked = QFileDialog.getExistingDirectory(self, S.health_pick_folder, str(parent) if parent.is_dir() else "")
-        if not picked:
+        if not pick_course_folder(self, self._db, course, S.health_pick_folder):
             return
-        folder = str(Path(picked))
-        serial, name, relative = describe_folder_volume(folder) or ("", "", "")
-        self._db.set_folder_location(
-            course.id, folder, volume_serial=serial, volume_label=name, relative_path=relative
-        )
         self._folders_fixed({course.id})
         self.folder_bound.emit(course.id)
 

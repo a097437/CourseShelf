@@ -9,8 +9,9 @@ import sys
 import fluentqt as fluent
 from PySide6.QtCore import QProcess, QSize, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication
-from PySide6.QtWidgets import QHBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QWidget
 
+from courseshelf.db import CourseDatabase
 from courseshelf.extractors import (
     ExtractOutcome,
     Extractor,
@@ -167,6 +168,21 @@ class ScanProgressWidget(QWidget):
 
 def drive_offline_message(path: str, label: str) -> str:
     return S.folder_drive_offline_msg.format(label=label or S.folder_unknown_drive, path=path)
+
+
+def pick_course_folder(parent: QWidget, db: CourseDatabase, course: Course, title: str) -> str:
+    """請使用者選課程的資料夾，記下位置與所在的硬碟；取消時回傳空字串。"""
+    folder = course.local_folder.strip()
+    near = Path(folder).parent if folder else None
+    picked = QFileDialog.getExistingDirectory(parent, title, str(near) if near and near.is_dir() else "")
+    if not picked:
+        return ""
+    folder = str(Path(picked))
+    serial, name, relative = describe_folder_volume(folder) or ("", "", "")
+    db.set_folder_location(
+        int(course.id), folder, volume_serial=serial, volume_label=name, relative_path=relative
+    )
+    return folder
 
 
 # ----------------------------------------------------------------------

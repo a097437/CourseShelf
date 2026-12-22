@@ -17,7 +17,8 @@ from courseshelf.ui import cloud_drive
 from courseshelf.ui.cloud_drive import DriveController
 from courseshelf.ui.error_dialog import run_safely
 from courseshelf.ui.fluent import menu
-from courseshelf.ui.messages import ask_text, confirm, inform
+from courseshelf.ui.folder_tools import pick_course_folder
+from courseshelf.ui.messages import ask_text, confirm
 from courseshelf.ui.rclone_upload import UploadJob
 from courseshelf.ui.sidebar import (
     CLOUD_NEW,
@@ -32,6 +33,7 @@ from courseshelf.ui.sidebar import (
     CLOUD_UPLOAD_CHECKED,
     indented,
 )
+from courseshelf.volumes import LocateStatus, locate_folder
 
 if TYPE_CHECKING:
     from courseshelf.ui.main_window import MainWindow as _Base
@@ -128,14 +130,14 @@ class CloudActions(_Base):
         if row is None or api is None or session is None:
             return 0
         wanted = [c for c in (self.db.get_course(i) for i in course_ids) if c is not None and not c.is_trashed]
-        targets: list[tuple[Course, str]] = []
-        for course in wanted:
-            if course.local_folder.strip() and not self.upload_manager.is_queued_or_running(int(course.id)):
-                path = self.resolve_course_folder(course, warn=False)
-                if path:
-                    targets.append((course, path))
+        idle = [c for c in wanted if not self.upload_manager.is_queued_or_running(int(c.id))]
+        if not idle:
+            if wanted:
+                self.statusBar().showMessage(S.upload_already_queued, 4000)
+            return 0
+        located = ((course, self.resolve_course_folder(course, warn=False)) for course in idle)
+        targets = [(course, path) for course, path in located if path] or self._pick_folders(row.folder.name, idle)
         if not targets:
-            inform(self, S.cloud_no_folder_title, S.cloud_no_folder_msg)
             return 0
         if ask_first and not self._confirm_cloud_upload(row.folder.name, [c for c, _p in targets], len(wanted)):
             return 0
@@ -147,6 +149,43 @@ class CloudActions(_Base):
             )
             for course, path in targets
         ])
+
+    def _pick_folders(self, name: str, courses: list[Course]) -> list[tuple[Course, str]]:
+        """這些課程都沒有可用的本機資料夾：請使用者當場選，記到課程裡再接著上傳。
+
+        只是外接硬碟沒接上的課程不讓使用者改選，免得蓋掉原本記下的位置。
+        """
+        lost = [c for c in courses if not self._is_drive_offline(c)]
+        if not lost:
+            self.resolve_course_folder(courses[0])  # 說明要接上哪一顆硬碟
+            return []
+        first = lost[0]
+        if len(lost) > 1:
+            text = S.cloud_folder_unset_many.format(count=len(lost))
+        elif first.local_folder.strip():
+            text = S.cloud_folder_lost.format(title=first.title, path=first.local_folder.strip())
+        else:
+            text = S.cloud_folder_unset.format(title=first.title)
+        text += "\n\n" + S.cloud_folder_pick_note.format(name=name)
+        if not confirm(self, S.cloud_no_folder_title, text, S.cloud_folder_pick, safe=True):
+            return []
+        picked: list[tuple[Course, str]] = []
+        for course in lost:
+            path = pick_course_folder(self, self.db, course, S.cloud_folder_pick_title.format(title=course.title))
+            if not path:
+                break  # 取消後不再繼續問，已經選好的照樣上傳
+            fresh = self.db.get_course(int(course.id))
+            if fresh is not None:
+                picked.append((fresh, path))
+        if picked:
+            self.refresh_courses()
+            self.start_folder_scan([course for course, _path in picked], quiet=True)
+        return picked
+
+    @staticmethod
+    def _is_drive_offline(course: Course) -> bool:
+        found = locate_folder(course.local_folder, course.local_volume_serial, course.local_relative_path)
+        return bool(course.local_folder.strip()) and found.status == LocateStatus.DRIVE_OFFLINE
 
     @staticmethod
     def _cloud_folders_of(course: Course) -> frozenset[str]:

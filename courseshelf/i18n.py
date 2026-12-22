@@ -725,7 +725,12 @@ class Strings:
     cloud_confirm_free: str = "雲端剩餘空間：{size}。"
     cloud_confirm_note: str = "只會複製，不會刪除電腦或雲端上的檔案；雲端上同名但內容不同的檔案會更新成電腦上的版本。"
     cloud_no_folder_title: str = "沒有可以上傳的資料夾"
-    cloud_no_folder_msg: str = "這些課程還沒有指定本機資料夾，或資料夾現在找不到。\n\n請先編輯課程，選好電腦上的課程資料夾。"
+    cloud_folder_unset: str = "「{title}」還沒有指定電腦上的課程資料夾。"
+    cloud_folder_lost: str = "找不到「{title}」的課程資料夾：\n{path}"
+    cloud_folder_unset_many: str = "這 {count} 門課程都沒有可用的課程資料夾，接下來會一門一門請你選。"
+    cloud_folder_pick_note: str = "選好後會記到課程裡，並接著上傳到「{name}」。\n\n如果檔案還在其他網盤，請先下載到電腦。"
+    cloud_folder_pick: str = "選擇資料夾…"
+    cloud_folder_pick_title: str = "選擇「{title}」的資料夾"
     cloud_resource_label: str = "Google 雲端硬碟"
     cloud_signed_in: str = "已登入 Google 雲端硬碟：{email}"
     cloud_signed_out: str = "已登出，雲端上的檔案都還在。"
@@ -1766,7 +1771,12 @@ ENGLISH: dict[str, str] = {
     "cloud_confirm_free": "Free space in Drive: {size}.",
     "cloud_confirm_note": "Files are copied; nothing is deleted from this computer or Drive. Files in Drive with the same name but different content are updated to match this computer.",
     "cloud_no_folder_title": "Nothing to upload",
-    "cloud_no_folder_msg": "These courses have no local folder, or it can't be found right now.\n\nEdit the course and choose its folder on this computer first.",
+    "cloud_folder_unset": "\"{title}\" doesn't have a folder on this computer yet.",
+    "cloud_folder_lost": "The folder for \"{title}\" can't be found:\n{path}",
+    "cloud_folder_unset_many": "None of these {count} courses has an available folder. You'll be asked to choose them one by one.",
+    "cloud_folder_pick_note": "Your choice is saved to the course, then uploaded to \"{name}\".\n\nIf the files are still on another cloud service, download them to this computer first.",
+    "cloud_folder_pick": "Choose folder…",
+    "cloud_folder_pick_title": "Choose the folder for \"{title}\"",
     "cloud_resource_label": "Google Drive",
     "cloud_signed_in": "Signed in to Google Drive: {email}",
     "cloud_signed_out": "Signed out. Your files in Drive are still there.",
@@ -2799,7 +2809,12 @@ SIMPLIFIED: dict[str, str] = {
     "cloud_confirm_free": "云盘剩余空间：{size}。",
     "cloud_confirm_note": "只会复制，不会删除电脑或云盘上的文件；云盘上同名但内容不同的文件会更新成电脑上的版本。",
     "cloud_no_folder_title": "没有可以上传的文件夹",
-    "cloud_no_folder_msg": "这些课程还没有指定本地文件夹，或文件夹现在找不到。\n\n请先编辑课程，选好电脑上的课程文件夹。",
+    "cloud_folder_unset": "“{title}”还没有指定电脑上的课程文件夹。",
+    "cloud_folder_lost": "找不到“{title}”的课程文件夹：\n{path}",
+    "cloud_folder_unset_many": "这 {count} 门课程都没有可用的课程文件夹，接下来会一门一门请你选。",
+    "cloud_folder_pick_note": "选好后会记到课程里，并接着上传到“{name}”。\n\n如果文件还在其他网盘，请先下载到电脑。",
+    "cloud_folder_pick": "选择文件夹…",
+    "cloud_folder_pick_title": "选择“{title}”的文件夹",
     "cloud_resource_label": "Google 云端硬盘",
     "cloud_signed_in": "已登录 Google 云端硬盘：{email}",
     "cloud_signed_out": "已退出登录，云盘上的文件都还在。",

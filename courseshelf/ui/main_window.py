@@ -2788,8 +2788,8 @@ class MainWindow(LibraryActions, CloudActions, Window):
                 elif key == FOLDER_ACTION_UPLOAD:
                     a.setEnabled(not self.upload_manager.is_queued_or_running(int(course.id)))
                 folder_actions[a] = key
-            if self.drive.available:
-                self.fill_cloud_menu(submenu(context, S.cloud_upload_to), self._acting_ids(course))
+        if self.drive.available:  # 還沒指定資料夾也能選，會當場請使用者選
+            self.fill_cloud_menu(submenu(context, S.cloud_upload_to), self._acting_ids(course))
 
         act_copy_passcode = None
         if course.cloud_passcode.strip():

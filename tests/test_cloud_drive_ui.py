@@ -10,9 +10,9 @@ import time
 
 import fluentqt
 import pytest
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
-from PySide6.QtWidgets import QMenu
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu
 
 from courseshelf import gdrive
 from courseshelf.db import QUICK_VIEW_TRASH
@@ -185,6 +185,110 @@ def test_drop_course_on_folder_uploads_and_links_it(qapp, google, make_window, t
 
     win.upload_to_cloud(art, [b])  # 再傳一次：不重複加連結
     assert win.upload_manager.wait_idle() and len(win.db.get_course(b).resources) == 1
+
+
+@pytest.fixture
+def picking(monkeypatch):
+    """記下跳出的詢問與選資料夾視窗；`answers` 是使用者依序選的資料夾，空字串代表取消。"""
+
+    class Picking:
+        asked: list[str] = []
+        titles: list[str] = []
+        answers: list[str] = []
+        agree = True
+
+    state = Picking()
+    state.asked, state.titles, state.answers = [], [], []
+
+    def choose(_parent, title, _start) -> str:
+        state.titles.append(title)
+        return state.answers.pop(0)
+
+    monkeypatch.setattr(cloud_actions, "confirm", lambda _w, _t, text, *_a, **_k: state.asked.append(text) or state.agree)
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", choose)
+    return state
+
+
+def _videos(folder: Path) -> Path:
+    folder.mkdir()
+    (folder / "01.mp4").write_bytes(b"video")
+    return folder
+
+
+def test_course_without_folder_can_pick_one_and_upload(google, make_window, tmp_path: Path, picking) -> None:
+    art = google.add_folder("插畫")
+    win = make_window()
+    course = int(win.db.add_course(CourseInput(title="光影")).id)
+    win.refresh_all()
+    folder = _videos(tmp_path / "光影檔案")
+
+    picking.agree = False  # 看到說明後取消：不會打開選資料夾的視窗
+    assert win.upload_to_cloud(art, [course]) == 0 and not picking.titles
+    assert picking.asked[0].startswith(S.cloud_folder_unset.format(title="光影")) and "「插畫」" in picking.asked[0]
+
+    picking.agree, picking.answers = True, [""]  # 選資料夾時取消
+    assert win.upload_to_cloud(art, [course]) == 0 and win.db.get_course(course).local_folder == ""
+
+    picking.answers = [folder.as_posix()]
+    assert win.upload_to_cloud(art, [course]) == 1
+    assert picking.titles[-1] == S.cloud_folder_pick_title.format(title="光影")
+    assert win.upload_manager.wait_idle() and google.tree(art) == {"光影檔案": {"01.mp4": b"video"}}
+    win.wait_for_folder_scan()
+    fresh = win.db.get_course(course)
+    assert Path(fresh.local_folder) == folder and fresh.folder_video_count == 1  # 記到課程裡，下次不必再選
+    assert fresh.download_status == "uploaded_cloud"
+
+
+def test_picking_folders_for_several_courses(google, make_window, tmp_path: Path, picking) -> None:
+    art = google.add_folder("插畫")
+    win = make_window()
+    gone = str(tmp_path / "已經刪掉")
+    a, b, c = (int(win.db.add_course(CourseInput(title=t, local_folder=f)).id) for t, f in (("甲", ""), ("乙", gone), ("丙", "")))
+    picking.answers = [str(_videos(tmp_path / "甲檔案")), ""]  # 第二門按取消，不再問第三門
+    assert win.upload_to_cloud(art, [a, b, c]) == 1 and len(picking.titles) == 2
+    assert picking.asked[0].startswith(S.cloud_folder_unset_many.format(count=3))
+    assert S.cloud_confirm_skipped.format(count=2) in picking.asked[1]
+    assert win.upload_manager.wait_idle() and set(google.tree(art)) == {"甲檔案"}
+    assert win.db.get_course(b).local_folder == gone
+
+    picking.answers = [""]
+    win.upload_to_cloud(art, [b])
+    assert picking.asked[-1].startswith(S.cloud_folder_lost.format(title="乙", path=gone))
+    win.wait_for_folder_scan()
+
+
+def test_offline_drive_and_running_upload_do_not_ask_for_a_folder(google, make_window, monkeypatch, picking) -> None:
+    """外接硬碟沒接上時只提醒接上，不可以讓使用者蓋掉原本的位置；正在上傳的課程也不必再選。"""
+    art = google.add_folder("插畫")
+    win = make_window()
+    course = int(win.db.add_course(CourseInput(title="外接", local_folder="Q:\\沒有\\外接")).id)
+    win.db.set_folder_location(course, "Q:\\沒有\\外接", volume_serial="FFFF0001", volume_label="課程碟", relative_path="外接")
+    told: list[str] = []
+    monkeypatch.setattr("courseshelf.ui.main_window.inform", lambda _w, title, text: told.append(title + text))
+    assert win.upload_to_cloud(art, [course]) == 0
+    assert told[0].startswith(S.folder_drive_offline_title) and "課程碟" in told[0]
+
+    monkeypatch.setattr(win.upload_manager, "is_queued_or_running", lambda _id: True)
+    assert win.upload_to_cloud(art, [course]) == 0 and win.statusBar().currentMessage() == S.upload_already_queued
+    assert not picking.asked and not picking.titles and len(told) == 1
+
+
+def test_context_menu_offers_upload_without_folder(qapp, google, make_window) -> None:
+    google.add_folder("插畫")
+    win = make_window()
+    win.db.add_course(CourseInput(title="光影"))
+    win.refresh_all()
+    qapp.processEvents()
+    seen: list[str] = []
+
+    def read_and_close() -> None:
+        popup = QApplication.activePopupWidget()
+        seen.extend(x.text() for x in popup.actions())
+        popup.close()
+
+    QTimer.singleShot(50, win, read_and_close)
+    win._on_course_context_menu(win.course_view.visualRect(win.course_model.index(0, 0)).center())
+    assert S.cloud_upload_to in seen and S.context_folder_menu not in seen
 
 
 def test_drop_is_refused_in_trash_and_on_read_only_folders(qapp, google, make_window) -> None:
