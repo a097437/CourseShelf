@@ -6,11 +6,13 @@
 
 All data stays locally on your PC—**it is a real installable desktop app, not a web service, requires no browser to browse your collection, and needs no cloud account**. Manage course URLs, purchase prices, Baidu Netdisk & Google Drive links, passcodes, archive passwords, local folders, and watch progress all in one place.
 
+![CourseShelf main window: navigation on the left, course covers in the middle, details on the right](docs/screenshots/cover-shelf-en.png)
+
 ---
 
 ## Features
 
-- **100% Native Windows Desktop UI**: Built with Python 3.11–3.13 and PySide6 (Qt 6 Widgets)—zero WebView or Electron overhead.
+- **100% Native Windows Desktop UI**: Built with Python 3.11–3.13, PySide6 (Qt 6 Widgets) and FluentQt components for a Windows 11 look—zero WebView or Electron overhead.
 - **Smart Dual-Mode URL Auto-Fetch & Webpage Screenshot**:
   - Paste a course URL to automatically fetch the page title, artist/instructor name, and official cover image (`og:image`, JSON-LD, `__NEXT_DATA__`, and Coloso URL slug inference) in the background.
   - Falls back automatically to taking a real `1280×720` webpage screenshot via Windows' built-in headless Microsoft Edge (or Chrome) if no cover image is available, or on demand via the **Capture Webpage Screenshot** button.
@@ -33,6 +35,8 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
   - **Local folder tools**: scan folder size, video count and file tree in the background (browse it even when the drive is unplugged); follow external drives when their letter changes; rename folders from a template; unpack with 7-Zip or Bandizip in one click, with the archive password filled in.
   - **Upload with Rclone**: copy a ready `rclone copy` command, or upload in the background with progress and a log; finished courses get their status and archive path updated.
   - **Batch duplicate check and wishlist**: paste a seller's list to see what you already own, likely duplicates (matching across Traditional/Simplified Chinese, full/half width and URL variants), wishlist items and what you don't own yet. Mark a wishlist course as purchased in one step.
+- **Backup steps**: every course card shows five steps (download, extract, upload, archive, two copies), so you can see what isn't backed up yet.
+- **Themes and colors**: light, dark, high contrast or follow the system, plus five muted Morandi color families. Pick them in Settings → Appearance; they apply right away.
 - **English or Traditional Chinese UI**: switch the language in Settings → Appearance; it applies after a restart.
 
 ### Keyboard Shortcuts
@@ -41,7 +45,7 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 | :--- | :--- |
 | `Ctrl+N` | Add a new course |
 | `Ctrl+V` | Quick-add from a copied course URL, Baidu/Google Drive share text, or clipboard image |
-| `Ctrl+F` | Focus the search bar |
+| `Ctrl+F` / `Ctrl+K` | Focus the search bar |
 | `Ctrl+E` | Edit the selected course |
 | `Ctrl+I` | Show or hide the detail panel |
 | `Ctrl+Shift+D` | Open the batch duplicate check |

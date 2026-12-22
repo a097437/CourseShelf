@@ -2,7 +2,7 @@
 ; 支援建立開始功能表與桌面捷徑，並於解除安裝時詢問使用者是否保留個人課程資料。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.5.1"
+  #define MyAppVersion "1.6.0"
 #endif
 
 #define MyAppName "課程收藏簿"
@@ -48,6 +48,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+; 升級時先清掉舊版的程式元件，避免不同版本的 Qt 檔案混在一起；使用者資料在 %APPDATA%，不受影響
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "..\dist\CourseShelf\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
