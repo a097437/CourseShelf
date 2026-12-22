@@ -21,10 +21,11 @@
 
 | 位置 | 內容 |
 | :--- | :--- |
-| `courseshelf/i18n.py` | **所有介面文字**。`Strings` 的預設值是繁體中文，`ENGLISH` 字典是英文；`set_language()` 在啟動時切換 |
+| `courseshelf/i18n.py` | **所有介面文字**。`Strings` 的預設值是繁體中文，`ENGLISH` 字典是英文，`SIMPLIFIED` 字典是簡體中文；`set_language()` 在啟動時切換 |
 | `courseshelf/db.py` | SQLite 存取與遷移（`MIGRATIONS` 清單） |
 | `courseshelf/models.py` | 資料類別與列舉（下載狀態、擁有狀態、字幕類型…） |
 | `courseshelf/backup.py` | `.zip` 備份匯出／匯入（格式 v4，需能讀 v1～v3） |
+| `courseshelf/hanzi.py` | 繁簡互通的比對：`fold` 用在程式內比對，`glob_pattern` 用在 SQLite 搜尋。只比字形，不處理用詞差異（軟體／软件） |
 | `courseshelf/dup_checker.py` | 買前批次查重，以及全庫兩兩比對名稱（`similar_pairs`） |
 | `courseshelf/health_check.py`、`ui/health_dialog.py` | 資料庫健檢：遺失的資料夾、重複課程、孤兒圖片。前者只做檢查與清理，不碰資料庫與介面 |
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
@@ -44,8 +45,9 @@
 ## 必須遵守的規則
 
 1. **禁止 WebView**：不可引入 QtWebEngine、QtWebView 或任何網頁元件，只用原生 Qt Widgets。
-2. **介面文字一律放進 `courseshelf/i18n.py`**，中文與英文都要有：
-   - 在 `Strings` 加欄位（中文預設值），並在 `ENGLISH` 加同名的英文。
+2. **介面文字一律放進 `courseshelf/i18n.py`**，繁體中文、簡體中文與英文都要有：
+   - 在 `Strings` 加欄位（中文預設值），並在 `ENGLISH` 加同名的英文、在 `SIMPLIFIED` 加同名的簡體中文（順序和 `Strings` 相同）。
+   - 簡體中文要用大陸說法（軟體→软件、資料夾→文件夹、雲端→云盘、復原→撤销），引號用“”，不可只換字形。`tests/test_simplified_chinese.py` 會檢查用詞與殘留的繁體字。
    - 中英文的 `{參數}` 必須一致。`tests/test_v14_ui.py::test_every_string_has_english` 會檢查。
    - 全形標點也算介面文字：用 `S.fmt_paren`、`S.fmt_label_value`、`S.fmt_status_separator` 等格式字串。
    - 英文介面不可殘留中文，由 `tests/test_v14_language.py` 檢查。
@@ -67,16 +69,20 @@
 - **等寬與大量文字用 `MonoText`**（`QPlainTextEdit`）：指令、日誌、目錄樹、查重清單。FluentQt 的 `TextEdit` 載入兩萬行要一秒以上，這是刻意的例外。
 - **Markdown 用 `MarkdownText`**（FluentQt 的 `MarkdownView`）：更新視窗的更新內容。巢狀清單會攤平成同一層；`findChild(fluent.ScrollView)` 找不到它裡面的捲動區，要用 `QAbstractScrollArea`。
 - **勾選清單用 `Grid`**（`DataGrid`）：FluentQt 的 `ListView` 不會畫勾選框。`TreeView` 自帶的表頭套不到樣式表，要換成一般 `QHeaderView`。
-- **`SettingCard` 的說明會換行**：高度預設固定成單行，要把卡片與群組的尺寸政策改成依寬度決定高度（見 `SettingsDialog`）。
+- **`SettingCard` 的說明會換行**：高度預設固定成單行，要把卡片的尺寸政策改成依寬度決定高度（見 `SettingsDialog._card`）。
+- **換主題時不會自己更新的顏色**：`Label` 的 `Default` 角色只在建立時取色，文字一律用 `fluent.label()` 建立（會指定 `Primary` 或 `Secondary`）；`SettingCard` 的圖示由 `tint_icons` 重新上色。
+- **新增設定項目**：放進 `SettingsDialog` 五個分類的其中一頁（一般、外觀、課程資料夾、雲端上傳、關於與更新），並更新 `tests/test_settings_pages.py`；預設大小下每頁都不需要捲動。
 - **不要對 FluentQt 內部子元件呼叫 `metaObject()`**：會隨機當掉，只用 `findChildren`。
 - **`PropertyPanel` 會受樣式表影響**：只要程式設了任何樣式表，它就會畫上視窗底色，蓋住後面的卡片。目前沒有用到。
 - **主視窗是 FluentQt 的 `Window`，不是 `QMainWindow`**：沒有選單列，全部功能收在指令列的「更多」選單。新增動作時要放進其中一個子選單，快捷鍵才會自動掛到視窗上（`tests/test_fluent_main_window.py` 會檢查）。`statusBar()` 回傳自製的 `StatusStrip`。
 - **窄視窗的詳細面板**：小於 1100 像素時移進 `DrawerView`。它的 `isOpen()` 要等動畫結束才會變，判斷開關要用 `is_drawer_visible()`。
 - **PySide6 綁定的缺口**：`ListView`、`DataGrid` 的 `setSelectionMode` 會出現 `NameError`，要寫成 `QAbstractItemView.setSelectionMode(清單, 模式)`；`FluentMenu.addMenu("文字")` 會得到一般 `QMenu`，子選單一律用 `fluent.submenu()`。
+- **課程清單上方固定兩排**：`CommandRow` 是標題與指令，`ViewRow` 是篩選與檢視方式。新增篩選用 `FilterCombo` 並加進 `filter_menu`，沒有選條件時不顯示，不要再把每個篩選都攤在畫面上。`FilterCombo` 是下拉按鈕，方法名稱沿用 `QComboBox`。
 - **不使用 FluentQt 的 `CommandBar`**：它會留下重複的隱藏按鈕與英文名稱，改用自製的 `CommandRow`。
 - **FluentQt 自帶英文文字**（視窗按鈕、清除搜尋、關閉提示等）：新增元件時要把提示與朗讀名稱換成 `S` 裡的文字，測試會檢查。
 - **計時器一律指定綁定物件**：寫成 `QTimer.singleShot(毫秒, self, 函式)`。PySide6 6.9 不會在物件刪除後自動取消排程，觸發時會出現 `RuntimeError`。
 - **不要對 Qt 內部建立的選單呼叫 `QAction.menu()`**（例如選單列的「更多」按鈕）。PySide6 6.9 在暫時物件被回收時，會連帶刪掉真正的選單。
+- **簡體中文的字型**：正黑體的逗號與句號在字的正中間，所以簡體介面改用微軟雅黑（`fluent.apply_language_font`）。FluentQt 載入主題時會把系統字型排進替代清單，一定要在建立 `ThemeManager` 之前呼叫。
 - **離屏模式的中文會變方框**：FluentQt 自帶的字型不含中文，桌面版靠 Windows 補字。測試與健檢截圖用的離屏模式沒有補字，判斷畫面時要用真正的 Windows 視窗。
 - **玻璃材質**：`ThemeColors.material` 是實際套用的材質，高對比或系統不支援時一定是實色。主視窗底層由 `MainWindow.paintEvent` 疊上 `glass_window`，內容區與詳細面板用 `Surface` 疊上 `glass_surface`；課程卡片與工作視窗維持實色。
   - 透明程度的上限（`_CLEAREST`）是實測出來的，保證最差的背景下文字仍有 4.5:1。要改就要重新量測，並更新 `tests/test_window_glass.py` 的實測值。
@@ -97,7 +103,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 389 個測試，必須全部通過才能提交。
+- 目前共 437 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -119,6 +125,16 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-22 · Claude Code → Codex（v1.8.0：簡體中文、繁簡搜尋與版面整理）
+
+- **已完成**：語言設定新增「简体中文」（代碼 `zh_CN`），827 段介面文字全部翻譯。Qt 內建文字、日曆與字型也跟著切換。
+- **繁簡互通搜尋**：關鍵字含有繁簡寫法不同的字時，`db.list_courses` 改用 GLOB 逐字比對，不走全文索引；1,500 門課、37 MB 目錄樹實測最慢約 0.35 秒。資料庫結構沒有更動。買前查重與健檢也改用同一份對照表（約 2,500 字，原本約 300 字）。
+- **設定視窗**：改成左側五個分類，沿用主視窗的 `NavList`。設定項目與儲存格式都沒有更動。
+- **課程清單上方**：三排整理成兩排，五個篩選收進「篩選」按鈕，選了才列出來。「全選本頁」只留在「更多 → 編輯」與批次操作列，快捷鍵 Ctrl+A。
+- **發布**：使用者已同意推送、合併並發布，結果以 [v1.8.0 發布頁](https://github.com/a097437/CourseShelf/releases/tag/v1.8.0) 為準。
+- **沒有改的地方**：安裝精靈仍是繁體中文與英文；更新視窗裡的更新內容來自 `CHANGELOG.md`，只有繁體中文；使用者自己輸入的課程資料不會轉換。
+- **下一步**：沒有進行中的工作。
 
 ### 2026-12-22 · Claude Code → Codex（v1.7.1：更新提示改成跳出視窗）
 

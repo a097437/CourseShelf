@@ -2,7 +2,7 @@
 ; 支援建立開始功能表與桌面捷徑，並於解除安裝時詢問使用者是否保留個人課程資料。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.7.1"
+  #define MyAppVersion "1.8.0"
 #endif
 
 #define MyAppName "課程收藏簿"
