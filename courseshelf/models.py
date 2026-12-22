@@ -233,6 +233,8 @@ def normalize_iso_date(value: str) -> str:
 
 
 MAX_RATING = 5
+# 卡片的理想寬度（像素）；實際寬度會再撐滿整排，清單的列高依同樣的比例變化
+CARD_SIZE_MIN, CARD_SIZE_DEFAULT, CARD_SIZE_MAX = 140, 204, 360
 
 
 def normalize_rating(value: object) -> int:
@@ -460,6 +462,18 @@ class FolderScanResult:
     archive_count: int
     tree_text: str
     scanned_at: str = ""
+
+
+@dataclass(frozen=True)
+class QuickStats:
+    """側欄的統計摘要；算法和資料庫統計視窗相同，不含回收桶。"""
+
+    total: int = 0
+    owned: int = 0
+    finished: int = 0
+    average_rating: float | None = None
+    file_bytes: int = 0
+    spending: tuple[tuple[str, float], ...] = ()  # （幣別, 金額），常用的在前
 
 
 @dataclass(frozen=True)

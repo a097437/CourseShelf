@@ -1064,6 +1064,16 @@ class Strings:
     stats_none: str = "還沒有資料"
     fmt_label_value: str = "{label}：{value}"
     stats_files: str = "{count} 個檔案，{size}"
+    title_rename_tip: str = "點一下就能改名稱"
+    action_rename_title: str = "重新命名標題"
+    stats_open: str = "查看完整統計"
+    stats_more_currencies: str = "另外 {count} 種幣別"
+    color_swatch_tip: str = "{name}（{code}），佔 {share}%；點一下找出相近顏色的課程"
+    card_size_name: str = "卡片大小"
+    card_size_tip: str = "拖動調整卡片大小（Ctrl＋滑鼠滾輪也可以）"
+    action_cards_larger: str = "放大卡片"
+    action_cards_smaller: str = "縮小卡片"
+    action_cards_reset: str = "恢復預設大小"
     err_folder_name_empty: str = "請輸入資料夾名稱。"
     err_folder_exists: str = "已經有名為「{name}」的資料夾。"
 
@@ -2037,6 +2047,16 @@ ENGLISH: dict[str, str] = {
     "stats_none": "No data yet",
     "fmt_label_value": "{label}: {value}",
     "stats_files": "{count} files, {size}",
+    "title_rename_tip": "Click to rename",
+    "action_rename_title": "Rename title",
+    "stats_open": "See all statistics",
+    "stats_more_currencies": "+{count} more",
+    "color_swatch_tip": "{name} ({code}), {share}%. Click to find courses with a similar color.",
+    "card_size_name": "Card size",
+    "card_size_tip": "Drag to resize cards (or Ctrl + mouse wheel)",
+    "action_cards_larger": "Larger cards",
+    "action_cards_smaller": "Smaller cards",
+    "action_cards_reset": "Default card size",
     "err_folder_name_empty": "Enter a folder name.",
     "err_folder_exists": "A folder named \"{name}\" already exists.",
 }
@@ -3005,6 +3025,16 @@ SIMPLIFIED: dict[str, str] = {
     "stats_none": "还没有数据",
     "fmt_label_value": "{label}：{value}",
     "stats_files": "{count} 个文件，{size}",
+    "title_rename_tip": "点击即可修改名称",
+    "action_rename_title": "重命名标题",
+    "stats_open": "查看完整统计",
+    "stats_more_currencies": "另外 {count} 种货币",
+    "color_swatch_tip": "{name}（{code}），占 {share}%；点击查找颜色相近的课程",
+    "card_size_name": "卡片大小",
+    "card_size_tip": "拖动调整卡片大小（也可以按 Ctrl 并滚动鼠标滚轮）",
+    "action_cards_larger": "放大卡片",
+    "action_cards_smaller": "缩小卡片",
+    "action_cards_reset": "恢复默认大小",
     "err_folder_name_empty": "请输入文件夹名称。",
     "err_folder_exists": "已经有名为“{name}”的文件夹。",
 }

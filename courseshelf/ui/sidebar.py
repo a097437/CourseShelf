@@ -1,4 +1,4 @@
-"""左側導覽欄：快速檢視、我的資料夾、歸檔位置、分類標籤四個可收合區段，最下方是設定。
+"""左側導覽欄：快速檢視、我的資料夾、歸檔位置、分類標籤四個可收合區段，下方固定顯示統計摘要與設定。
 
 視窗太窄時改用只有圖示的窄列（`set_compact`），資料夾、歸檔位置與標籤改從選單挑選。
 """
@@ -23,10 +23,11 @@ from courseshelf.db import (
     QUICK_VIEW_WISHLIST,
 )
 from courseshelf.i18n import S
-from courseshelf.models import Folder, QuickViewCounts, TagCount
+from courseshelf.models import Folder, QuickStats, QuickViewCounts, TagCount
 from courseshelf.ui.course_drag import MIME_COURSES, dragged_ids
 from courseshelf.ui.fluent import ButtonStyle, ClearScroll, Role, button, label, menu, tint_icons
 from courseshelf.ui.icons import make_icon
+from courseshelf.ui.stats_summary import StatsSummary
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors
 
 KEY_ROLE = Qt.ItemDataRole.UserRole
@@ -37,6 +38,7 @@ SECTION_QUICK = "quick"
 SECTION_FOLDERS = "folders"
 SECTION_MEDIA = "media"
 SECTION_TAGS = "tags"
+SECTION_STATS = "stats"
 
 ITEM_HEIGHT = 36
 ROW_HEIGHT = ITEM_HEIGHT + 4  # FluentQt 清單會在每列上下各加 2 像素
@@ -115,6 +117,13 @@ class NavList(fluent.ListView):
 
     def text(self, row: int) -> str:
         return self._model.item(row).text()
+
+    def set_text(self, row: int, text: str, tip: str) -> None:
+        item = self._model.item(row)
+        if not self._icons_only:
+            item.setText(text)
+        item.setData(text, Qt.ItemDataRole.AccessibleTextRole)
+        item.setToolTip(tip)
 
     def key(self, row: int) -> str:
         return str(self._model.item(row).data(KEY_ROLE) or "")
@@ -274,6 +283,7 @@ class SidebarPanel(QWidget):
     media_label_changed = Signal(str)
     tags_changed = Signal()
     settings_requested = Signal()
+    stats_requested = Signal()
     folder_changed = Signal(object)  # 資料夾編號，None = 不限
     folder_add_requested = Signal()
     folder_rename_requested = Signal(int)
@@ -300,7 +310,9 @@ class SidebarPanel(QWidget):
         self._build_full()
         self._build_rail()
         self._lists = (self.quick_list, self.folder_list, self.media_list, self.tag_list, self.rail_list)
-        self._sections = (self.section_quick, self.section_folders, self.section_media, self.section_tags)
+        self._sections = (
+            self.section_quick, self.section_folders, self.section_media, self.section_tags, self.section_stats
+        )
         self.quick_list.set_selected(0)
         self.quick_list.changed.connect(self._on_quick_changed)
         self.folder_list.changed.connect(self._on_folder_changed)
@@ -401,6 +413,18 @@ class SidebarPanel(QWidget):
         )
         row = QVBoxLayout()
         row.setContentsMargins(12, 0, 0, 0)
+        row.setSpacing(8)
+        # 統計摘要固定在下方，捲動導覽時也看得到
+        self.stats_summary = StatsSummary(self.full)
+        self.stats_summary.clicked.connect(self.stats_requested)
+        self.btn_stats = button(
+            "", self.full, icon="stats", style=ButtonStyle.Subtle, small=True, tip=S.stats_open,
+            on_click=self.stats_requested.emit,
+        )
+        self.section_stats = _Section(
+            SECTION_STATS, S.stats_title, self.stats_summary, self.full, trailing=self.btn_stats
+        )
+        row.addWidget(self.section_stats)
         row.addWidget(self.btn_settings, alignment=Qt.AlignmentFlag.AlignLeft)
         root.addLayout(row)
 
@@ -421,6 +445,9 @@ class SidebarPanel(QWidget):
             "", self.rail, icon="drive", style=subtle, tip=S.nav_section_media, on_click=self._popup_media
         )
         self.rail_tags = button("", self.rail, icon="tag", style=subtle, tip=S.nav_section_tags, on_click=self._popup_tags)
+        self.rail_stats = button(
+            "", self.rail, icon="stats", style=subtle, tip=S.stats_title, on_click=self.stats_requested.emit
+        )
         self.rail_settings = button(
             "", self.rail, icon="settings", style=subtle, tip=S.btn_settings, on_click=self.settings_requested.emit
         )
@@ -428,6 +455,7 @@ class SidebarPanel(QWidget):
         lay.addWidget(self.rail_media)
         lay.addWidget(self.rail_tags)
         lay.addStretch(1)
+        lay.addWidget(self.rail_stats)
         lay.addWidget(self.rail_settings)
 
     # ---- 主題與寬度 ----
@@ -567,6 +595,20 @@ class SidebarPanel(QWidget):
         finally:
             self._suppress = suppress
         self._sync_rail()
+
+    def quick_name(self, key: str) -> str:
+        return self.quick_list.text(self.quick_list.row_of(key))
+
+    def set_quick_names(self, names: dict[str, str]) -> None:
+        """使用者自己取的名稱；沒有取名的用預設文字。"""
+        for key, label_attr, tip_attr in QUICK_VIEW_ITEMS:
+            text = names.get(key) or getattr(S, label_attr)
+            for nav in (self.quick_list, self.rail_list):
+                tip = getattr(S, tip_attr) if tip_attr and nav is self.quick_list else text
+                nav.set_text(nav.row_of(key), text, tip)
+
+    def update_stats(self, stats: QuickStats) -> None:
+        self.stats_summary.set_stats(stats)
 
     def update_quick_counts(self, counts: QuickViewCounts) -> None:
         for nav in (self.quick_list, self.rail_list):

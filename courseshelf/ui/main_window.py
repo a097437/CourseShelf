@@ -63,6 +63,9 @@ from courseshelf.i18n import S, language_display_name
 from courseshelf.image_store import ImageStore
 from courseshelf.clipboard_export import build_clipboard_payload
 from courseshelf.models import (
+    CARD_SIZE_DEFAULT,
+    CARD_SIZE_MAX,
+    CARD_SIZE_MIN,
     CopyImageMode,
     CopyListMode,
     Course,
@@ -129,6 +132,7 @@ from courseshelf.ui.course_form_dialog import (
 )
 from courseshelf.ui.purchase_dialog import PurchaseDialog
 from courseshelf.ui.course_model import CourseListModel
+from courseshelf.ui.editable_title import EditableTitle
 from courseshelf.ui.dialogs_misc import BackupImportModeDialog, SettingsDialog, UpdateDialog
 from courseshelf.ui.error_dialog import run_safely
 from courseshelf.ui.messages import PRIMARY, ask_text, choose, confirm, inform
@@ -151,7 +155,7 @@ from courseshelf.ui.filter_picker import ColorFilter, RatingFilter
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.image_drop import extract_clipboard_image_bytes
 from courseshelf.ui.library_actions import LibraryActions
-from courseshelf.ui.sidebar import QUICK_VIEW_ITEMS, SidebarPanel
+from courseshelf.ui.sidebar import SidebarPanel
 from courseshelf.ui.theme import ThemeColors, ThemeManager, current_colors, set_caption_color, set_window_lit
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
 from courseshelf.updater import (
@@ -207,6 +211,7 @@ class _ResponsiveCourseListView(QListView):
     edit_requested = Signal(int)
     drag_started = Signal(object)  # Course
     courses_dropped = Signal(list, int)  # 課程編號, 要放到第幾個位置之前
+    zoom_requested = Signal(int)  # Ctrl＋滾輪；正數放大
 
     SCROLL_EDGE = 48  # 拖到離上下邊緣這麼近時自動捲動
 
@@ -279,6 +284,14 @@ class _ResponsiveCourseListView(QListView):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self.scheduleDelayedItemsLayout()
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            if event.angleDelta().y():
+                self.zoom_requested.emit(1 if event.angleDelta().y() > 0 else -1)
+            event.accept()
+            return
+        super().wheelEvent(event)
 
     def _course_at(self, index: QModelIndex):
         model = self.model()
@@ -629,6 +642,22 @@ class MainWindow(LibraryActions, Window):
 
         view_menu.addSeparator()
 
+        for text, keys, run in (
+            (S.action_cards_larger, ("Ctrl++", "Ctrl+="), lambda: self.step_card_size(1)),
+            (S.action_cards_smaller, ("Ctrl+-",), lambda: self.step_card_size(-1)),
+            (S.action_cards_reset, ("Ctrl+0",), lambda: self.set_card_size(CARD_SIZE_DEFAULT)),
+        ):
+            act = QAction(text, self)
+            act.setShortcuts([QKeySequence(k) for k in keys])
+            act.triggered.connect(lambda _c=False, run=run: run())
+            view_menu.addAction(act)
+        self.act_rename_title = QAction(S.action_rename_title, self)
+        self.act_rename_title.setShortcut(QKeySequence(Qt.Key.Key_F2))
+        self.act_rename_title.triggered.connect(lambda: self.lbl_view_title.start_edit())
+        view_menu.addAction(self.act_rename_title)
+
+        view_menu.addSeparator()
+
         self.act_toggle_drawer = QAction(S.action_toggle_drawer, self, checkable=True)
         self.act_toggle_drawer.setChecked(True)
         self.act_toggle_drawer.setShortcut(QKeySequence("Ctrl+I"))
@@ -727,6 +756,7 @@ class MainWindow(LibraryActions, Window):
         self.sidebar.media_label_changed.connect(self._on_nav_filter_changed)
         self.sidebar.tags_changed.connect(self._on_tag_selection_changed)
         self.sidebar.settings_requested.connect(self.action_open_settings)
+        self.sidebar.stats_requested.connect(lambda: self.action_show_stats())
         self.sidebar.folder_changed.connect(self._on_nav_filter_changed)
         self.sidebar.folder_add_requested.connect(lambda: self.action_add_folder())
         self.sidebar.folder_rename_requested.connect(lambda fid: self.action_rename_folder(fid))
@@ -745,6 +775,8 @@ class MainWindow(LibraryActions, Window):
         self.drawer = DetailDrawer(self.image_store, self.theme_manager.colors, self.splitter)
         self.drawer.load_snapshot = self.db.get_course_snapshot
         self.drawer.load_folders = self._course_folder_names
+        self.drawer.load_palette = self._palette_of
+        self.drawer.color_requested.connect(self.color_filter.set_custom_color)
         self.drawer.rating_changed.connect(lambda cid, value: self.rate_courses([cid], value))
         self.drawer.restore_requested.connect(lambda cid: self.restore_courses([cid]))
         self.drawer.edit_requested.connect(self._on_drawer_edit)
@@ -911,7 +943,9 @@ class MainWindow(LibraryActions, Window):
 
     def _build_command_row(self, parent: QWidget) -> CommandRow:
         """第一排：標題在左，對課程做事的按鈕在右。"""
-        self.lbl_view_title = label(S.nav_all, parent, Role.Title)
+        self.lbl_view_title = EditableTitle(S.nav_all, parent)
+        parent.setFocusPolicy(Qt.FocusPolicy.ClickFocus)  # 點空白處時，標題的輸入框才會結束
+        self.lbl_view_title.renamed.connect(self._on_title_renamed)
         self.status_count_label = label("", parent, secondary=True)
         for lbl in (self.lbl_view_title, self.status_count_label):
             lbl.setTextElideMode(Qt.TextElideMode.ElideRight)
@@ -991,6 +1025,17 @@ class MainWindow(LibraryActions, Window):
             on_click=self._on_sort_direction_clicked,
         )
         row.add_fixed(self.btn_sort_direction)
+
+        self.card_slider = fluent.Slider(Qt.Orientation.Horizontal, row)
+        self.card_slider.setRange(CARD_SIZE_MIN, CARD_SIZE_MAX)
+        self.card_slider.setSingleStep(10)
+        self.card_slider.setPageStep(40)
+        self.card_slider.setValue(self._settings.card_size)
+        self.card_slider.setFixedSize(112, self.sort_combo.sizeHint().height())
+        self.card_slider.setAccessibleName(S.card_size_name)
+        self.card_slider.setToolTip(S.card_size_tip)
+        self.card_slider.valueChanged.connect(self.set_card_size)
+        row.add_optional(self.card_slider)
 
         self.view_selector = fluent.SelectorBar(row)
         self.view_selector.setAccessibleName(S.view_mode_name)
@@ -1146,6 +1191,7 @@ class MainWindow(LibraryActions, Window):
         view.can_reorder = self._can_reorder
         view.drag_started.connect(self._start_course_drag)
         view.courses_dropped.connect(self.reorder_courses)
+        view.zoom_requested.connect(self.step_card_size)
         view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 
         view.clicked.connect(lambda _index: self._on_course_clicked())
@@ -1205,21 +1251,27 @@ class MainWindow(LibraryActions, Window):
         self.sidebar.update_folders(self.db.list_folders(), total, self.db.count_unfiled())
         self.sidebar.update_media_labels(self.db.list_media_label_counts(), total)
         self.sidebar.update_tags(self.db.list_tag_counts())
+        self.sidebar.update_stats(self.db.quick_stats())
+        self._sync_palettes()
         self._refresh_channel_filter()
 
     refresh_sidebar = refresh_tags
 
     def _sync_heading(self, quick_view: str, media_label: str) -> None:
         """標題跟著左側導覽走；快過期的提醒只在還沒切到該檢視時出現。"""
-        title = next(getattr(S, attr) for key, attr, _tip in QUICK_VIEW_ITEMS if key == quick_view)
+        title = editable = self.sidebar.quick_name(quick_view)
         if media_label:
+            editable = None  # 歸檔位置寫在每門課裡，不在這裡改
             title = media_label if quick_view == QUICK_VIEW_ALL else S.fmt_paren.format(text=title, note=media_label)
         folder_id = self.sidebar.current_folder()
         if folder_id is not None:
             name = self.sidebar.folder_name(folder_id)
+            editable = name if folder_id != FOLDER_NONE else None
             plain = quick_view == QUICK_VIEW_ALL and not media_label
             title = name if plain else S.fmt_paren.format(text=name, note=title)
         self.lbl_view_title.setText(title)
+        self.lbl_view_title.set_name(editable)
+        self.act_rename_title.setEnabled(editable is not None)
         expiring = self.sidebar.quick_count(QUICK_VIEW_EXPIRING)
         self.expiring_bar.setTitle(S.info_expiring_title.format(count=expiring))
         in_trash = quick_view == QUICK_VIEW_TRASH
@@ -2841,7 +2893,9 @@ class MainWindow(LibraryActions, Window):
             self.sort_combo.blockSignals(False)
         self._sync_sort_direction()
 
-        # 2. 檢視模式
+        # 2. 檢視模式、卡片大小與自己取的檢視名稱
+        self.course_delegate.set_card_size(self._settings.card_size)
+        self.sidebar.set_quick_names(self._settings.view_names)
         self.set_view_mode(self._settings.get_view_mode())
 
         # 3. 導覽與詳細面板的寬度（v1.3 只存左右兩欄）、面板與導覽區段的收合狀態

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from courseshelf.hanzi import fold
+from courseshelf.cover_colors import Palette, color_name as name_of_color
 from courseshelf.i18n import S
 from courseshelf.image_store import ImageStore, get_placeholder_info
 from courseshelf.models import (
@@ -49,6 +50,7 @@ from courseshelf.ui.fluent import (
     tint_icons,
 )
 from courseshelf.ui.messages import inform
+from courseshelf.ui.filter_picker import Swatch, color_text
 from courseshelf.ui.star_rating import StarRating
 from courseshelf.ui.steps import STEP_COUNT, StepTrack, step_state
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors, Tone
@@ -204,6 +206,7 @@ class DetailDrawer(Surface):
     folder_action_requested = Signal(str, int)  # FOLDER_ACTION_*, course_id
     purchase_requested = Signal(int)  # 願望清單「轉為已購買」
     rating_changed = Signal(int, int)  # course_id, 0～5
+    color_requested = Signal(str)  # 找出封面顏色相近的課程，#rrggbb
     restore_requested = Signal(int)  # 從回收桶還原
 
     COVER_DECODE_WIDTH = 760
@@ -213,8 +216,9 @@ class DetailDrawer(Surface):
         "btn_open_archive", "btn_scan_folder", "btn_rename_folder", "btn_extract", "btn_view_tree",
         "btn_upload", "btn_rclone_cmd", "btn_mark_purchased", "lbl_expiry", "lbl_title", "lbl_notes",
         "steps", "lbl_step", "lbl_status", "btn_outline", "btn_copy_outline", "outline_box", "lbl_outline_match",
-        "rating",
+        "rating", "colors_box",
     )
+    MAX_COLORS = 5
     MAX_OUTLINE_MATCHES = 3
 
     def __init__(self, image_store: ImageStore, colors: ThemeColors = LIGHT_COLORS, parent=None) -> None:
@@ -230,6 +234,7 @@ class DetailDrawer(Surface):
         # 由主視窗提供；快照是長文字，顯示到這門課時才從資料庫讀取
         self.load_snapshot: Callable[[int], CourseSnapshot] = lambda _course_id: CourseSnapshot()
         self.load_folders: Callable[[int], list[str]] = lambda _course_id: []
+        self.load_palette: Callable[[str], Palette] = lambda _filename: []
         self.search_text = ""  # 目前的搜尋字；大綱裡有符合的內容時直接列出來
         self._outline_open = False
 
@@ -492,6 +497,26 @@ class DetailDrawer(Surface):
                 self.btn_copy_archive_pwd = btn2
         self.body_layout.addWidget(box)
 
+    def refresh_colors(self) -> None:
+        """重畫封面顏色；背景分析完成後也會呼叫。"""
+        if self._course is None or self.colors_box is None:
+            return
+        flow = self.colors_box.layout()
+        while (item := flow.takeAt(0)) is not None:
+            item.widget().deleteLater()
+        palette = self.load_palette(self._course.image_filename)[: self.MAX_COLORS]
+        for rgb, share in palette:
+            code = "#%02x%02x%02x" % rgb
+            tip = S.color_swatch_tip.format(name=color_text(name_of_color(rgb)), code=code.upper(), share=share)
+            swatch = Swatch(self.colors_box, code, code, tip)
+            # 篩選後面板會重建，要等目前的滑鼠事件處理完
+            swatch.clicked.connect(
+                lambda _c=False, value=code: QTimer.singleShot(0, self, lambda: self.color_requested.emit(value))
+            )
+            flow.addWidget(swatch)
+            swatch.show()
+        self.colors_box.setVisible(bool(palette))
+
     # ---- 各區塊 ----
     def _build_header(self, course: Course) -> None:
         self.cover = _Cover(self.body)
@@ -515,6 +540,12 @@ class DetailDrawer(Surface):
             lambda value, cid=int(course.id): QTimer.singleShot(0, self, lambda: self.rating_changed.emit(cid, value))
         )
         self.body_layout.addWidget(self.rating, alignment=Qt.AlignmentFlag.AlignLeft)
+
+        self.colors_box = QWidget(self.body)
+        self.colors_box.setAccessibleName(S.color_name)
+        FlowLayout(self.colors_box, h_spacing=6, v_spacing=6)
+        self.body_layout.addWidget(self.colors_box)
+        self.refresh_colors()
 
         if course.tags:
             tags = QWidget(self.body)

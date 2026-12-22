@@ -8,15 +8,26 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING, Callable, Iterable
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMenu
 
 from courseshelf import __version__
 from courseshelf.backup import create_auto_safety_backup
+from courseshelf.cover_colors import Palette, parse_palette
 from courseshelf.db import QUICK_VIEW_ALL, QUICK_VIEW_TRASH
 from courseshelf.i18n import S
-from courseshelf.models import DESCENDING_SORTS, MAX_RATING, UNDIRECTED_SORTS, Course, SortOrder
+from courseshelf.logging_setup import get_logger
+from courseshelf.models import (
+    CARD_SIZE_MAX,
+    CARD_SIZE_MIN,
+    DESCENDING_SORTS,
+    MAX_RATING,
+    UNDIRECTED_SORTS,
+    Course,
+    CourseSnapshot,
+    SortOrder,
+)
 from courseshelf.ui.background import CoverColorTask
 from courseshelf.ui.course_drag import start_course_drag
 from courseshelf.ui.error_dialog import run_safely
@@ -31,6 +42,9 @@ else:
     _Base = object
 
 
+CARD_SIZE_STEP = 20
+
+
 class LibraryActions(_Base):
     COLOR_DELAY_MS = 1200
 
@@ -38,6 +52,7 @@ class LibraryActions(_Base):
         self._sort_descending: bool | None = self._settings.sort_descending
         self._shuffle_seed = random.getrandbits(32)
         self._color_task: CoverColorTask | None = None
+        self._palettes: dict[str, str] = {}
         self._color_timer = QTimer(self)
         self._color_timer.setSingleShot(True)
         self._color_timer.setInterval(self.COLOR_DELAY_MS)
@@ -95,6 +110,45 @@ class LibraryActions(_Base):
         btn.setAccessibleName(S.sort_shuffle_again if order == SortOrder.RANDOM else S.sort_direction_name)
         btn.setAccessibleDescription(tip)
         tint_icons(btn, self.theme_manager.colors)
+
+    # ------------------------------------------------------------------
+    # 標題與卡片大小
+    # ------------------------------------------------------------------
+    def _save_settings(self) -> None:
+        try:
+            self.settings_store.save(self._settings)
+        except OSError:
+            get_logger().warning("Failed to save settings", exc_info=True)
+
+    def _on_title_renamed(self, name: str) -> None:
+        """標題改的是目前檢視的名稱：資料夾直接改名，快速檢視另外記下來；清空就恢復預設。"""
+        folder_id = self.sidebar.current_folder()
+        if folder_id is not None:
+            if name:
+                self.action_rename_folder(folder_id, name=name)
+            return
+        view = self.sidebar.current_quick_view()
+        names = {k: v for k, v in self._settings.view_names.items() if k != view}
+        self._settings.view_names = {**names, view: name} if name else names
+        self.sidebar.set_quick_names(self._settings.view_names)
+        self._sync_heading(view, self.sidebar.current_media_label())
+        self._save_settings()
+
+    def set_card_size(self, size: int) -> None:
+        size = max(CARD_SIZE_MIN, min(CARD_SIZE_MAX, size))
+        self._settings.card_size = size
+        self.card_slider.blockSignals(True)
+        self.card_slider.setValue(size)
+        self.card_slider.blockSignals(False)
+        view = self.course_view
+        first = view.indexAt(QPoint(view.viewport().width() // 4, 12)) if view.verticalScrollBar().value() else None
+        self.course_delegate.set_card_size(size)
+        view.doItemsLayout()
+        if first is not None and first.isValid():  # 原本在最上面的課程留在最上面
+            view.scrollTo(first, view.ScrollHint.PositionAtTop)
+
+    def step_card_size(self, steps: int) -> None:
+        self.set_card_size(self._settings.card_size + steps * CARD_SIZE_STEP)
 
     # ---- 拖曳與手動排序 ----
     def is_in_trash(self) -> bool:
@@ -333,6 +387,7 @@ class LibraryActions(_Base):
         """關閉視窗時呼叫；之後資料庫也會關閉，背景結果不能再寫入。"""
         self._color_timer.stop()
         self.drawer.load_folders = lambda _course_id: []
+        self.drawer.load_snapshot = lambda _course_id: CourseSnapshot()
         if self._color_task is not None:
             self._color_task.cancel()
             self._color_task.done.disconnect(self._on_cover_colors)
@@ -340,8 +395,18 @@ class LibraryActions(_Base):
 
     def _on_cover_colors(self, palettes: dict[str, str]) -> None:
         self.db.save_cover_colors(palettes)
+        self._sync_palettes()
+        self.drawer.refresh_colors()
         if self.color_filter.is_filtering():
             self.refresh_courses()
+
+    def _sync_palettes(self) -> None:
+        self._palettes = self.db.cover_palettes()
+        self.course_delegate.set_palettes(self._palettes)
+        self.course_view.viewport().update()
+
+    def _palette_of(self, filename: str) -> Palette:
+        return parse_palette(self._palettes.get(filename, ""))
 
     def _on_color_task_finished(self) -> None:
         self._color_task = None

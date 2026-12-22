@@ -1,7 +1,7 @@
 """課程卡片網格與清單檢視的自訂繪製 Delegate。
 
 卡片（封面書架）：
-- 16:10 封面、最多兩行課名、「講師 · 平台」、價格與狀態膠囊，最下方是五段保存刻度。
+- 16:10 封面、最多兩行課名、「講師 · 平台」、五顆星與封面顏色、價格與狀態膠囊，最下方是五段保存刻度。
 - 狀態膠囊只顯示最需要注意的一項（連結到期 > 上傳中 > 檔案異常 > 願望清單 > 保存狀態）。
 - 字幕、素材、標籤與筆記放在滑鼠停留的提示與右側詳細面板。
 
@@ -22,9 +22,12 @@ from PySide6.QtCore import QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Q
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip
 
+from courseshelf.cover_colors import parse_palette
 from courseshelf.i18n import S
 from courseshelf.image_store import get_placeholder_info
 from courseshelf.models import (
+    CARD_SIZE_DEFAULT,
+    MAX_RATING,
     Course,
     DownloadStatus,
     ExpiryState,
@@ -44,7 +47,7 @@ from courseshelf.ui.course_model import (
     SITE_LABEL_ROLE,
 )
 from courseshelf.ui.fluent import paint_chip
-from courseshelf.ui.icons import draw_icon
+from courseshelf.ui.icons import draw_icon, outline_and_filled
 from courseshelf.ui.steps import paint_steps, step_state
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors, Tone
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
@@ -237,12 +240,16 @@ def card_tooltip(course: Course, info: tuple[str, list[str], bool] | None) -> st
 class CourseItemDelegate(QStyledItemDelegate):
     """在 QListView 中高效繪製「卡片檢視」與「清單檢視」。"""
 
-    CARD_OUTER_WIDTH = 204  # 理想寬度；四欄以內放不下時可以縮到 CARD_MIN_WIDTH
-    CARD_MIN_WIDTH = 168
+    CARD_SHRINK = 168 / 204  # 四欄以內放不下時，可以縮到理想寬度的這個比例
     CARD_MARGIN = 6
     CARD_PAD = 8
 
     LIST_ROW_HEIGHT = 118
+    LIST_ROW_MIN = 96  # 再矮就放不下徽章
+    STAR = 13
+    SWATCH = 11
+    MARK_GAP = 3
+    MAX_SWATCHES = 5
     LIST_MARGIN_X = 4
     LIST_MARGIN_Y = 5
 
@@ -263,6 +270,9 @@ class CourseItemDelegate(QStyledItemDelegate):
         self._check_mode = False
         self._hover_pos: QPoint | None = None
         self._uploads: dict[int, int] = {}
+        self._palettes: dict[str, str] = {}
+        self._swatches: dict[str, list[QColor]] = {}
+        self._card_size = CARD_SIZE_DEFAULT
         role = fluent.FontRole
         self._title_font = fluent.font_for_role(role.BodyStrong)
         self._caption_font = fluent.font_for_role(role.Caption)
@@ -272,6 +282,25 @@ class CourseItemDelegate(QStyledItemDelegate):
     def set_uploads(self, uploads: dict[int, int]) -> None:
         """正在上傳的課程與百分比。"""
         self._uploads = dict(uploads)
+
+    def set_palettes(self, palettes: dict[str, str]) -> None:
+        """每張封面的顏色；畫到那門課時才換算。"""
+        self._palettes = palettes
+        self._swatches = {}
+
+    def swatches_for(self, course: Course) -> list[QColor]:
+        name = course.image_filename
+        if name not in self._swatches:
+            palette = parse_palette(self._palettes.get(name, ""))[: self.MAX_SWATCHES]
+            self._swatches[name] = [QColor(*rgb) for rgb, _share in palette]
+        return self._swatches[name]
+
+    def set_card_size(self, size: int) -> None:
+        self._card_size = size
+
+    def list_row_height(self) -> int:
+        scaled = self.LIST_ROW_HEIGHT * self._card_size / CARD_SIZE_DEFAULT
+        return max(self.LIST_ROW_MIN, round(scaled))
 
     def upload_percent(self, course: Course) -> int | None:
         return self._uploads.get(int(course.id)) if course.id is not None else None
@@ -292,24 +321,24 @@ class CourseItemDelegate(QStyledItemDelegate):
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
         view = option.widget
         if self._view_mode == ViewMode.GRID:
-            width = self.CARD_OUTER_WIDTH
+            width, least = self._card_size, round(self._card_size * self.CARD_SHRINK)
             if view is not None:
                 # IconMode 在可視區內還會預留捲軸寬度，固定扣除以免捲軸出現時欄數跳動。
                 available = view.width() - 2 * view.verticalScrollBar().sizeHint().width()
-                columns = max(1, available // self.CARD_OUTER_WIDTH, min(4, available // self.CARD_MIN_WIDTH))
-                width = max(self.CARD_MIN_WIDTH, min(320, available // columns))
+                columns = max(1, available // width, min(4, available // least))
+                width = max(least, min(max(320, round(width * 1.3)), available // columns))
             inset = self.CARD_MARGIN + self.CARD_PAD
             return QSize(width, round((width - 2 * inset) * 10 / 16) + self._card_body_height() + 2 * inset)
         viewport_width = view.viewport().width() if view is not None else 760
-        return QSize(max(1, viewport_width - 8), self.LIST_ROW_HEIGHT)
+        return QSize(max(1, viewport_width - 8), self.list_row_height())
 
     # ------------------------------------------------------------------
     # 幾何
     # ------------------------------------------------------------------
 
     def _card_body_height(self) -> int:
-        """封面以下的高度：兩行課名、講師、價格與膠囊、保存刻度。"""
-        return 8 + 2 * self._title_fm.height() + 4 + self._caption_fm.height() + 6 + self._pill_height() + 9 + 4
+        """封面以下的高度：兩行課名、講師、星星與顏色、價格與膠囊、保存刻度。"""
+        return 8 + 2 * self._title_fm.height() + 4 + self._caption_fm.height() + 5 + self.STAR + 7 + self._pill_height() + 9 + 4
 
     def _pill_height(self) -> int:
         return self._caption_fm.height() + 6
@@ -651,11 +680,32 @@ class CourseItemDelegate(QStyledItemDelegate):
             parts.append(site_label)
         return " · ".join(parts)
 
-    def _meta_line(self, course: Course, site_label: str, fm: QFontMetrics, width: int) -> str:
-        """講師 · 平台 · 評分；放不下時縮短前面的文字，評分保持完整。"""
-        rating = " · " + S.rating_star.format(count=course.rating) if course.rating else ""
-        room = width - fm.horizontalAdvance(rating)
-        return fm.elidedText(self._meta_text(course, site_label), Qt.TextElideMode.ElideRight, room) + rating
+    @classmethod
+    def _marks_width(cls, count: int, side: int) -> int:
+        return max(0, count * (side + cls.MARK_GAP) - cls.MARK_GAP)
+
+    def _paint_stars(self, painter: QPainter, x: float, top: float, rating: int) -> None:
+        """五顆星：評分幾顆就填滿幾顆，其餘只有外框。"""
+        outline, filled = outline_and_filled("star")
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        for n in range(MAX_RATING):
+            painter.save()
+            painter.translate(x + n * (self.STAR + self.MARK_GAP), top)
+            painter.scale(self.STAR, self.STAR)
+            full = n < rating
+            painter.fillPath(filled if full else outline, QColor(self._colors.accent if full else self._colors.text_muted))
+            painter.restore()
+        painter.restore()
+
+    def _paint_swatches(self, painter: QPainter, x: float, top: float, colors: list[QColor]) -> None:
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(QPen(QColor(self._colors.border_control), 1))
+        for n, color in enumerate(colors):
+            painter.setBrush(color)
+            painter.drawEllipse(QRectF(x + n * (self.SWATCH + self.MARK_GAP), top, self.SWATCH, self.SWATCH))
+        painter.restore()
 
     # ------------------------------------------------------------------
     # 卡片檢視
@@ -694,18 +744,29 @@ class CourseItemDelegate(QStyledItemDelegate):
 
         painter.setFont(self._caption_font)
         painter.setPen(QColor(c.text_secondary))
-        meta = self._meta_line(course, site_label, cfm, width)
+        meta = cfm.elidedText(self._meta_text(course, site_label), Qt.TextElideMode.ElideRight, width)
         painter.drawText(QRect(left, y, width, cfm.height()), align_left, meta)
-        y += cfm.height() + 6
+        y += cfm.height() + 5
 
-        # 價格（左）＋ 狀態膠囊（右）；放不下時先縮短價格，狀態保持完整
+        # 星星（左）＋ 封面顏色（右）；卡片很窄時少畫幾個顏色
+        self._paint_stars(painter, left, y, course.rating)
+        room = width - self._marks_width(MAX_RATING, self.STAR) - 8
+        colors = self.swatches_for(course)[: max(0, (room + self.MARK_GAP) // (self.SWATCH + self.MARK_GAP))]
+        colors_w = self._marks_width(len(colors), self.SWATCH)
+        self._paint_swatches(painter, left + width - colors_w, y + (self.STAR - self.SWATCH) / 2, colors)
+        y += self.STAR + 7
+
+        # 價格（左）＋ 狀態膠囊（右）；放不下時先拿掉圖示，再縮短價格，狀態保持完整
         percent = self.upload_percent(course)
         text, tone, icon = card_pill_for(course, expiry, percent)
         pill_h = self._pill_height()
-        pill_w = min(width, cfm.horizontalAdvance(text) + (34 if icon else 18))
+        price = format_price(course.price_amount, course.price_currency)
+        text_w = cfm.horizontalAdvance(text)
+        if icon and cfm.horizontalAdvance(price) > width - text_w - 40:
+            icon = ""
+        pill_w = min(width, text_w + (34 if icon else 18))
         paint_chip(painter, QRectF(left + width - pill_w, y, pill_w, pill_h), text, c, tone, icon)
         price_w = width - pill_w - 6
-        price = format_price(course.price_amount, course.price_currency)
         if price and price_w > 20:
             painter.setPen(QColor(c.text_secondary if course.is_wishlist else c.text_primary))
             painter.drawText(
@@ -776,11 +837,17 @@ class CourseItemDelegate(QStyledItemDelegate):
         mfm = QFontMetrics(meta_font)
         painter.setFont(meta_font)
         painter.setPen(QColor(c.text_secondary if course.instructor.strip() else c.text_muted))
-        painter.drawText(
-            QRect(left, y, width, mfm.height() + 2),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            self._meta_line(course, site_label, mfm, width),
-        )
+        # 星星與封面顏色接在文字後面；放不下時縮短文字
+        colors = self.swatches_for(course)
+        stars_w = self._marks_width(MAX_RATING, self.STAR) + 12
+        colors_w = self._marks_width(len(colors), self.SWATCH) + 12 if colors else 0
+        room = max(0, width - stars_w - colors_w)
+        meta = mfm.elidedText(self._meta_text(course, site_label), Qt.TextElideMode.ElideRight, room)
+        line = QRect(left, y, room, mfm.height() + 2)
+        painter.drawText(line, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, meta)
+        x, middle = left + mfm.horizontalAdvance(meta) + 12, y + line.height() / 2
+        self._paint_stars(painter, x, middle - self.STAR / 2, course.rating)
+        self._paint_swatches(painter, x + stars_w, middle - self.SWATCH / 2, colors)
         y += mfm.height() + 6
 
         # 第三列：徽章；第四列：筆記或資料夾資訊（滑鼠移上時讓出右側快捷按鈕空間）

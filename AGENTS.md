@@ -32,6 +32,7 @@
 | `courseshelf/library_stats.py`、`ui/stats_dialog.py` | 資料庫統計：前者只計算數字，後者是視窗與橫條圖 `BarChart` |
 | `courseshelf/ui/library_actions.py` | `MainWindow` 的一部分（mixin）：排序、資料夾、評分、回收桶、統計與重新載入 |
 | `courseshelf/ui/filter_picker.py`、`ui/star_rating.py`、`ui/course_drag.py`、`ui/background.py` | 可複選的篩選與自訂顏色、評分星星、拖曳課程、背景工作的共用基底 |
+| `courseshelf/ui/editable_title.py`、`ui/stats_summary.py` | 點一下就能改名稱的標題、側欄的統計摘要 |
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
 | `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
 | `courseshelf/rclone.py` | Rclone 上傳 |
@@ -88,6 +89,9 @@
 - **課程清單上方固定兩排**：`CommandRow` 是標題與指令，`ViewRow` 是篩選與檢視方式。新增篩選用 `FilterCombo`（可複選的用 `MultiFilter`）並加進 `filter_menu`，沒有選條件時不顯示，不要再把每個篩選都攤在畫面上。`FilterCombo` 是下拉按鈕，方法名稱沿用 `QComboBox`。
 - **不使用 FluentQt 的 `CommandBar`**：它會留下重複的隱藏按鈕與英文名稱，改用自製的 `CommandRow`。
 - **FluentQt 自帶英文文字**（視窗按鈕、清除搜尋、關閉提示等）：新增元件時要把提示與朗讀名稱換成 `S` 裡的文字，測試會檢查。
+- **快速檢視的名稱用 `sidebar.quick_name()` 取得**：使用者可以自己改名（存在 `settings.json` 的 `view_names`），不要直接讀 `S.nav_*` 當標題。
+- **`ViewRow.add_optional`**：寬度不夠時先隱藏的元件（卡片大小拉桿）；同樣的功能要在「更多 → 檢視」選單裡也有。
+- **側欄統計用 `db.quick_stats()`**：每次重新整理都會執行，只用 SQL 加總；算法要和 `library_stats.collect_stats` 一致（測試會比對）。
 - **`RatingControl` 以半顆星為單位**，未評分是 -1；一律用 `StarRating`，它只給整顆星，也能用鍵盤操作。
 - **`InfoBar` 的說明圖示會畫成星號**（FluentQt 1.13.5），所以 `InfoStrip.set_informational` 把圖示隱藏。
 - **圖表**：每張圖只用一個強調色，數值直接標在橫條末端；只有一項時列出數字，不畫圖。
@@ -115,7 +119,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 480 個測試，必須全部通過才能提交。
+- 目前共 502 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -137,6 +141,14 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-22 · Claude Code → Codex（v1.9.5：標題改名、側欄統計、五顆星、封面顏色與卡片大小）
+
+- **已完成**：使用者提出的五項，內容見 `CHANGELOG.md` 的 v1.9.5。資料庫結構與備份格式沒有更動；自訂名稱與卡片大小存在 `settings.json`。
+- **解讀**：「紅色圈起來的希望能點一下就能改」做成點標題改名稱。如果使用者要的是點標題切換檢視，再調整。
+- **發布**：使用者已同意推送、合併並發布，版本號 v1.9.5 由使用者指定；結果以 [v1.9.5 發布頁](https://github.com/a097437/CourseShelf/releases/tag/v1.9.5) 為準。502 個測試通過，三組介面健檢都是 0；1,500 門課重新整理約 0.12 秒，調整大小約 0.02 秒。
+- **尚未驗證**：真實封面的顏色準確度、用滑鼠實際拖動拉桿、螢幕閱讀器。
+- **下一步**：沒有進行中的工作。
 
 ### 2026-12-22 · Claude Code → Codex（v1.9.0：排序、篩選、資料夾、回收桶與統計）
 
