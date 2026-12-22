@@ -12,6 +12,7 @@ import pytest
 
 from courseshelf.backup import BACKUP_FORMAT_VERSION, export_backup_zip, import_backup_zip
 from courseshelf.db import (
+    CURRENT_SCHEMA_VERSION,
     MIGRATIONS,
     QUICK_VIEW_CLOUD,
     QUICK_VIEW_EXPIRING,
@@ -76,7 +77,7 @@ def test_migrates_v2_database_losslessly_with_backup(tmp_path: Path) -> None:
 
     db = CourseDatabase(db_path, pre_migration_backup_dir=tmp_path / "backups")
     try:
-        assert db.get_schema_version() == 3
+        assert db.get_schema_version() == CURRENT_SCHEMA_VERSION
         a, b = sorted(db.list_courses(), key=lambda c: c.id)
         # 原資料完整保留
         assert (a.title, a.instructor, a.notes, a.tags) == ("舊課 A", "王老師", "筆記", ["厚塗"])
@@ -88,11 +89,11 @@ def test_migrates_v2_database_losslessly_with_backup(tmp_path: Path) -> None:
         assert a.ownership == Ownership.OWNED.value
         assert a.integrity_status == IntegrityStatus.UNKNOWN.value
         assert a.resources == [] and a.folder_size_bytes is None
-        assert [h["version"] for h in db.list_migration_history()] == [1, 2, 3]
+        assert [h["version"] for h in db.list_migration_history()] == list(range(1, CURRENT_SCHEMA_VERSION + 1))
 
         # 升級前備份是一份可開啟的 v2 原檔
         backup = db.pre_migration_backup_path
-        assert backup is not None and backup.name.startswith("pre-migration-schema2-to-3-")
+        assert backup is not None and backup.name.startswith(f"pre-migration-schema2-to-{CURRENT_SCHEMA_VERSION}-")
         con = sqlite3.connect(backup)
         try:
             assert con.execute("PRAGMA user_version").fetchone()[0] == 2
@@ -117,7 +118,7 @@ def test_migrates_v2_database_losslessly_with_backup(tmp_path: Path) -> None:
 def test_fresh_database_needs_no_pre_migration_backup(tmp_path: Path) -> None:
     db = CourseDatabase(tmp_path / "new.db", pre_migration_backup_dir=tmp_path / "backups")
     try:
-        assert db.get_schema_version() == 3
+        assert db.get_schema_version() == CURRENT_SCHEMA_VERSION
         assert db.pre_migration_backup_path is None
     finally:
         db.close()
@@ -162,7 +163,7 @@ def test_failed_migration_rolls_back_completely(tmp_path: Path) -> None:
     # 之後用正常的遷移仍可升級
     db = CourseDatabase(db_path)
     try:
-        assert db.get_schema_version() == 3
+        assert db.get_schema_version() == CURRENT_SCHEMA_VERSION
     finally:
         db.close()
 
@@ -414,7 +415,7 @@ def test_backup_v3_roundtrip(tmp_path: Path, db: CourseDatabase, image_store: Im
     zip_path = tmp_path / "v3.zip"
     export_backup_zip(db, image_store, zip_path)
     with zipfile.ZipFile(zip_path) as zf:
-        assert json.loads(zf.read("data.json"))["version"] == BACKUP_FORMAT_VERSION == 3
+        assert json.loads(zf.read("data.json"))["version"] == BACKUP_FORMAT_VERSION
 
     dst = CourseDatabase(tmp_path / "dst.db")
     try:
