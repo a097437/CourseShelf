@@ -116,6 +116,10 @@ class CourseListModel(QAbstractListModel):
             return self._info[row]
         return None
 
+    def flags(self, index: QModelIndex) -> Qt.ItemFlag:
+        flags = super().flags(index)
+        return flags | Qt.ItemFlag.ItemIsDragEnabled if index.isValid() else flags
+
     # ---- 勾選狀態管理 ----
     @property
     def checked_ids(self) -> set[int]:

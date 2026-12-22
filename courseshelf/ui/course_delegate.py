@@ -651,6 +651,12 @@ class CourseItemDelegate(QStyledItemDelegate):
             parts.append(site_label)
         return " · ".join(parts)
 
+    def _meta_line(self, course: Course, site_label: str, fm: QFontMetrics, width: int) -> str:
+        """講師 · 平台 · 評分；放不下時縮短前面的文字，評分保持完整。"""
+        rating = " · " + S.rating_star.format(count=course.rating) if course.rating else ""
+        room = width - fm.horizontalAdvance(rating)
+        return fm.elidedText(self._meta_text(course, site_label), Qt.TextElideMode.ElideRight, room) + rating
+
     # ------------------------------------------------------------------
     # 卡片檢視
     # ------------------------------------------------------------------
@@ -688,7 +694,7 @@ class CourseItemDelegate(QStyledItemDelegate):
 
         painter.setFont(self._caption_font)
         painter.setPen(QColor(c.text_secondary))
-        meta = cfm.elidedText(self._meta_text(course, site_label), Qt.TextElideMode.ElideRight, width)
+        meta = self._meta_line(course, site_label, cfm, width)
         painter.drawText(QRect(left, y, width, cfm.height()), align_left, meta)
         y += cfm.height() + 6
 
@@ -773,7 +779,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         painter.drawText(
             QRect(left, y, width, mfm.height() + 2),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            mfm.elidedText(self._meta_text(course, site_label), Qt.TextElideMode.ElideRight, width),
+            self._meta_line(course, site_label, mfm, width),
         )
         y += mfm.height() + 6
 

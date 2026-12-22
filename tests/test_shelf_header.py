@@ -41,7 +41,8 @@ def _filters(win) -> list:
 def test_only_active_filters_are_shown(qapp, win) -> None:
     assert win.btn_filter.isVisible() and not any(c.isVisible() for c in _filters(win))
     titles = [a.text() for a in win.filter_menu.actions() if a.isVisible()]
-    assert titles == [S.filter_download_name, S.filter_watch_name, S.filter_attr_name, S.filter_integrity_name]
+    assert titles == [S.filter_download_name, S.filter_watch_name, S.filter_attr_name, S.filter_integrity_name,
+                      S.rating_name, S.color_name, S.filter_added_name, S.filter_size_name]
 
     menu = win.download_filter_combo.options_menu
     assert menu.actions()[0].text() == S.filter_download_all and menu.actions()[0].isChecked()
@@ -76,6 +77,21 @@ def test_two_rows_stay_two_rows(qapp, win) -> None:
         assert win.btn_filter.width() >= win.btn_filter.sizeHint().width()
         assert win.status_count_label.width() > win.command_row.width() - 4
         assert win.btn_more.isVisible() and win.btn_add.isVisible()
+
+
+def test_active_filters_move_below_when_there_is_no_room(qapp, win) -> None:
+    """選好的條件要嘛在同一排，要嘛整排移到下面，不會一個一排往下疊。"""
+    win.rating_filter.set_values([4, 5])
+    win.color_filter.toggle("blue")
+    for width, below in ((1700, False), (1150, True), (1700, False)):
+        win.resize(width, 700)
+        _settle(qapp)
+        chips = (win.rating_filter, win.color_filter, win.btn_reset_quick_filters)
+        tops = [c.mapTo(win.view_row, c.rect().topLeft()).y() for c in chips]
+        assert max(tops) - min(tops) <= 2 and (tops[0] > win.btn_filter.height()) is below, width
+        assert all(c.width() >= c.sizeHint().width() for c in chips)
+        edge = win.rating_filter.mapTo(win, win.rating_filter.rect().topLeft()).x()
+        assert not below or edge == win.command_row.mapTo(win, win.command_row.rect().topLeft()).x()
 
 
 def test_sort_shows_value_and_shrinks_to_icon(qapp, win) -> None:

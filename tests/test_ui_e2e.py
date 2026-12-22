@@ -182,14 +182,17 @@ def test_main_window_full_workflow(qapp: QApplication, tmp_path: Path) -> None:
     # 8. 刪除課程時圖片檔案也一併刪除
     c2_img = c2.image_filename
     assert win.image_store.get_image_path(c2_img) is not None
-    win._perform_delete_course(c2)
+    win.move_to_trash([c2.id])
     assert win.db.count_courses() == 1
+    assert win.image_store.get_image_path(c2_img) is not None  # 還在回收桶，封面要留著
+    assert win.delete_forever([c2.id], ask_first=False) == 1
     assert win.image_store.get_image_path(c2_img) is None
 
     # 9. 備份匯出再匯入一致性
     export_zip = tmp_path / "ui_export.zip"
     assert export_backup_zip(win.db, win.image_store, export_zip) == 1
-    win._perform_delete_course(c1_updated)
+    win.move_to_trash([c1_updated.id])
+    win.delete_forever([c1_updated.id], ask_first=False)
     assert win.db.count_courses() == 0
     assert win.content_stack.currentWidget() is win.empty_page
 

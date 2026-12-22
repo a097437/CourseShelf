@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import fluentqt as fluent
-from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QMargins, Qt, QTimer, Signal
 from PySide6.QtGui import QActionGroup
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QWidget
 
 from courseshelf.ui.fluent import ButtonStyle, Role, label, menu, setup_button
 from courseshelf.ui.flow_layout import FlowLayout
@@ -132,26 +132,44 @@ class FlowBar(QFrame):
 
 
 class ViewRow(QWidget):
-    """左邊是篩選、右邊是檢視選項；篩選條件很多時往下折行，太窄時排序只留圖示。"""
+    """左邊是篩選、右邊是檢視選項；選好的條件放不下時整排移到下面，太窄時排序只留圖示。"""
+
+    INDENT = 11  # 「篩選」沒有外框，文字比左緣往內這麼多；有外框的按鈕單獨一排時要對齊內容左緣
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         policy = QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Minimum)
         policy.setHeightForWidth(True)
         self.setSizePolicy(policy)
-        self._lay = QHBoxLayout(self)
+        self._lay = QGridLayout(self)
         self._lay.setContentsMargins(0, 0, 0, 0)
-        self._lay.setSpacing(4)
+        self._lay.setHorizontalSpacing(4)
+        self._lay.setVerticalSpacing(8)
+        self._lay.setColumnStretch(1, 1)
         self._fixed: list[QWidget] = []
+        self._below = False
 
-    def set_filters(self, bar: FlowBar, first: QWidget) -> None:
-        self._first = first  # 「篩選」按鈕一定要放得下
+    def set_filters(self, first: QWidget, bar: FlowBar) -> None:
+        """first 是固定顯示的「篩選」按鈕，bar 是目前選好的條件。"""
+        self._first = first
         self._filters = bar
-        self._lay.insertWidget(0, bar, 1)
+        self._lay.addWidget(first, 0, 0, Qt.AlignmentFlag.AlignTop)
+        self._lay.addWidget(bar, 0, 1)
 
     def add_fixed(self, widget: QWidget) -> None:
-        self._lay.addWidget(widget, 0, Qt.AlignmentFlag.AlignTop)
+        self._lay.addWidget(widget, 0, 2 + len(self._fixed), Qt.AlignmentFlag.AlignTop)
         self._fixed.append(widget)
+
+    def _place_filters(self, below: bool) -> None:
+        if below == self._below:
+            return
+        self._below = below
+        self._lay.removeWidget(self._filters)
+        self._filters.flow.setContentsMargins(QMargins(self.INDENT if below else 0, 0, 0, 0))
+        if below:
+            self._lay.addWidget(self._filters, 1, 0, 1, 2 + len(self._fixed))
+        else:
+            self._lay.addWidget(self._filters, 0, 1)
 
     def event(self, event: QEvent) -> bool:
         if event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest, QEvent.Type.Show):
@@ -162,15 +180,21 @@ class ViewRow(QWidget):
         combos = [w for w in self._fixed if isinstance(w, FilterCombo)]
         # 有固定寬度的元件（檢視切換）以設定的寬度為準，它的 sizeHint 不可靠
         others = [
-            max(w.minimumWidth(), min(w.sizeHint().width(), w.maximumWidth())) for w in self._fixed if w not in combos
+            max(w.minimumWidth(), min(w.sizeHint().width(), w.maximumWidth())) for w in self._fixed
+            if w not in combos and not w.isHidden()
         ]
         needed = self._first.sizeHint().width() + sum(others) + sum(c.full_width() for c in combos)
-        needed += self._lay.spacing() * len(self._fixed)
+        gap = self._lay.horizontalSpacing()
+        needed += gap * len(self._fixed)
         for combo in combos:
             combo.set_compact(needed > self.width())
-        used = sum(others) + sum(c.sizeHint().width() for c in combos) + self._lay.spacing() * len(self._fixed)
         for chip in self._filters.findChildren(FilterCombo):
-            chip.set_limit(self.width() - used)
+            chip.set_limit(self.width() - self.INDENT)
+        flow = self._filters.flow
+        shown = [w for i in range(flow.count()) if not (w := flow.itemAt(i).widget()).isHidden()]
+        used = self._first.sizeHint().width() + sum(others) + sum(c.sizeHint().width() for c in combos)
+        used += gap * (len(self._fixed) + 1) + sum(w.sizeHint().width() + flow.spacing_x for w in shown)
+        self._place_filters(bool(shown) and used > self.width())
 
 
 class CommandRow(QWidget):

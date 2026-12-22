@@ -27,7 +27,12 @@ _OLD_TABLES = ("courses", "tags", "course_tags", "course_resources", "course_fol
 def _dump(path: Path, tables: tuple[str, ...]) -> dict[str, list[tuple]]:
     con = sqlite3.connect(path)
     try:
-        return {t: con.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall() for t in tables}
+        added = {"rating", "manual_order", "deleted_at"}  # 第 5 版新增的欄位，舊資料當然沒有
+        result = {}
+        for t in tables:
+            names = [r[1] for r in con.execute(f"PRAGMA table_info({t})") if r[1] not in added]
+            result[t] = con.execute(f"SELECT {', '.join(names)} FROM {t} ORDER BY 1, 2").fetchall()
+        return result
     finally:
         con.close()
 
@@ -35,8 +40,14 @@ def _dump(path: Path, tables: tuple[str, ...]) -> dict[str, list[tuple]]:
 # ---- 遷移 ----
 
 
-def test_v3_database_upgrades_without_losing_anything(tmp_path: Path) -> None:
+def test_v3_database_upgrades_without_losing_anything(tmp_path: Path, monkeypatch) -> None:
     path = tmp_path / "courses.db"
+    prepare = CourseDatabase._prepare_fields
+
+    def without_new_columns(*args):
+        return {k: v for k, v in prepare(*args).items() if k != "rating"}
+
+    monkeypatch.setattr(CourseDatabase, "_prepare_fields", staticmethod(without_new_columns))  # 舊版還沒有評分欄位
     old = CourseDatabase(path, migrations=MIGRATIONS[:3])
     course = old.add_course(
         CourseInput(
@@ -55,11 +66,12 @@ def test_v3_database_upgrades_without_losing_anything(tmp_path: Path) -> None:
     old.save_folder_scan(course.id, FolderScanResult(10, 2, 0, "課程\n└ 01.mp4", "2026-12-01T00:00:00+00:00"))
     assert old.get_schema_version() == 3
     old.close()
+    monkeypatch.undo()
     before = _dump(path, _OLD_TABLES)
 
     db = CourseDatabase(path, pre_migration_backup_dir=tmp_path / "backup")
     try:
-        assert db.get_schema_version() == CURRENT_SCHEMA_VERSION == 4
+        assert db.get_schema_version() == CURRENT_SCHEMA_VERSION
         assert db.pre_migration_backup_path is not None
         assert db.get_course_snapshot(course.id) == CourseSnapshot()
         assert db.list_ignored_duplicates() == set()
@@ -70,7 +82,7 @@ def test_v3_database_upgrades_without_losing_anything(tmp_path: Path) -> None:
     assert _dump(db.pre_migration_backup_path, _OLD_TABLES) == before
 
 
-@pytest.mark.parametrize("start", [1, 2, 3])
+@pytest.mark.parametrize("start", [1, 2, 3, 4])
 def test_every_old_version_reaches_the_latest(tmp_path: Path, start: int) -> None:
     path = tmp_path / "courses.db"
     old = CourseDatabase(path, migrations=MIGRATIONS[:start])
@@ -82,7 +94,7 @@ def test_every_old_version_reaches_the_latest(tmp_path: Path, start: int) -> Non
     old.close()
     db = CourseDatabase(path)
     try:
-        assert [h["version"] for h in db.list_migration_history()] == [1, 2, 3, 4]
+        assert [h["version"] for h in db.list_migration_history()] == list(range(1, CURRENT_SCHEMA_VERSION + 1))
         only = db.list_courses()[0]
         db.update_course(only.id, CourseInput(title="課", snapshot=SNAP))
         assert db.get_course_snapshot(only.id) == SNAP
@@ -162,7 +174,7 @@ def test_backup_v4_roundtrip(tmp_path: Path, db: CourseDatabase, image_store: Im
     export_backup_zip(db, image_store, path)
     with zipfile.ZipFile(path) as zf:
         data = json.loads(zf.read("data.json"))
-    assert data["version"] == BACKUP_FORMAT_VERSION == 4
+    assert data["version"] == BACKUP_FORMAT_VERSION
 
     dst, images = other
     dst.add_course(CourseInput(title="原有的課"))  # 讓匯入後的編號和原本不同

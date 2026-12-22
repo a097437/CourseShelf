@@ -226,7 +226,7 @@ def test_sidebar_quick_views_media_labels_and_tags(qapp: QApplication, tmp_path:
     win.search_edit.setText("")
     win.flush_search()
     sb.set_media_label("HDD-02")
-    win._perform_delete_course(win.db.get_course(ids["雙備份"]))
+    win.move_to_trash([ids["雙備份"]])
     assert sb.current_media_label() == ""
     assert len(_titles(win)) == 3
     win.close()
@@ -400,8 +400,13 @@ def test_batch_bar_actions(qapp: QApplication, tmp_path: Path) -> None:
     assert win.action_batch_delete(ask_first=False) == 2
     assert sorted(_titles(win)) == ["背景課", "願望課"]
     assert win.course_model.checked_ids == set()
-    backups = list(win.paths.backups_dir.glob("*before-batch-delete*"))
-    assert len(backups) == 1
+    # 移到回收桶可以還原，不用備份；永久刪除前才留一份
+    assert not list(win.paths.backups_dir.glob("*before-delete*"))
+    assert win.sidebar.quick_count("trash") == 2
+    win.sidebar.set_quick_view("trash")
+    win.batch_bar.btn_select_all.click()
+    assert win.action_batch_delete(ask_first=False) == 2
+    assert len(list(win.paths.backups_dir.glob("*before-delete*"))) == 1
     win.close()
 
 

@@ -43,6 +43,7 @@ from courseshelf.ui.fluent import (
 from courseshelf.ui.form_widgets import FormCard, OptionalDateField, ResourceTable, hbox, vbox
 from courseshelf.ui.image_drop import ImagePickerWidget, extract_clipboard_image_bytes
 from courseshelf.ui.messages import confirm, inform
+from courseshelf.ui.star_rating import StarRating
 from courseshelf.ui.tag_input import CommaTagLineEdit
 from courseshelf.ui.theme import Tone
 from courseshelf.ui.work_dialog import MARGIN, WorkDialog
@@ -447,6 +448,9 @@ class CourseFormDialog(WorkDialog):
         self.subtitle_combo = _options_combo(card, subtitle_type_options(), S.filter_attr_name)
         self.chk_has_assets = check(S.attr_has_assets_full, card)
         card.row(S.form_attr_row_label, hbox((self.subtitle_combo, 1), self.chk_has_assets))
+
+        self.rating = StarRating(card, self._editing_course.rating if self._editing_course else 0)
+        card.row(S.form_rating_label, hbox(self.rating))
         return card
 
     def _build_notes_card(self, host: QWidget) -> FormCard:
@@ -1032,16 +1036,15 @@ class CourseFormDialog(WorkDialog):
             archive_media_label=self.media_label_combo.currentText().strip(),
             resources=self.resource_table.resources(),
             snapshot=self._snapshot_to_save(),
+            rating=self.rating.rating(),
         )
         self.accept()
 
     def _on_delete_clicked(self) -> None:
         if self._editing_course is None:
             return
-        text = S.confirm_delete_msg.format(title=self._editing_course.title)
-        if confirm(self, S.confirm_delete_title, text, S.detail_btn_delete):
-            self._delete_requested = True
-            self.accept()
+        self._delete_requested = True
+        self.accept()
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         self.image_picker.dragEnterEvent(event)

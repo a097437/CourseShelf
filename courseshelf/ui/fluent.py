@@ -32,7 +32,7 @@ Role = fluent.FontRole
 TextRole = fluent.Label.TextColorRole
 ButtonStyle = fluent.Button.ButtonStyle
 
-_ICON_PROPERTY = "courseshelfIcon"
+ICON_PROPERTY = "courseshelfIcon"
 
 _FLUENT_FAMILIES = ("FluentQt UI Text", "FluentQt UI Heading", "FluentQt UI Display")
 _SIMPLIFIED_FAMILY = "Microsoft YaHei UI"
@@ -105,7 +105,7 @@ def setup_button(
     if small:
         btn.setFluentSize(fluent.Button.ButtonSize.Small)
     if icon:
-        btn.setProperty(_ICON_PROPERTY, icon)
+        btn.setProperty(ICON_PROPERTY, icon)
         btn.setIconSize(QSize(16, 16))
         only = not btn.text()
         btn.setFluentLayout(
@@ -408,7 +408,7 @@ def tint_icons(root: QWidget, colors: ThemeColors) -> None:
     if isinstance(root, QAbstractButton):
         buttons.append(root)
     for btn in buttons:
-        name = btn.property(_ICON_PROPERTY)
+        name = btn.property(ICON_PROPERTY)
         if name:
             accent = isinstance(btn, fluent.Button) and btn.fluentStyle() == ButtonStyle.Accent
             btn.setIcon(make_icon(name, colors.accent_fg if accent else colors.text_primary))
@@ -473,6 +473,13 @@ class InfoStrip(fluent.InfoBar):
         self.setSizePolicy(policy)
         self.setIsOpen(False)
         self.hide()
+
+    def set_informational(self) -> None:
+        """只是說明、不需要警覺的提示：改成中性外觀，也不能關閉。"""
+        self.setSeverity(fluent.InfoBar.InfoBarSeverity.Informational)
+        self.setAccessibleDescription(S.severity_info)
+        self.setIsIconVisible(False)  # FluentQt 1.13.5 的說明圖示對到錯的字元，會畫成星號
+        self.setIsClosable(False)
 
     def set_open(self, is_open: bool) -> None:
         self.setIsOpen(is_open)

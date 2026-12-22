@@ -1,25 +1,30 @@
-"""左側導覽欄：快速檢視、歸檔位置、分類標籤三個可收合區段，最下方是設定。
+"""左側導覽欄：快速檢視、我的資料夾、歸檔位置、分類標籤四個可收合區段，最下方是設定。
 
-視窗太窄時改用只有圖示的窄列（`set_compact`），歸檔位置與標籤改從選單挑選。
+視窗太窄時改用只有圖示的窄列（`set_compact`），資料夾、歸檔位置與標籤改從選單挑選。
 """
 
 from __future__ import annotations
 
+from typing import Callable
+
 import fluentqt as fluent
-from PySide6.QtCore import QItemSelectionModel, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QAbstractItemView, QVBoxLayout, QWidget
+from PySide6.QtCore import QItemSelectionModel, QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen, QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QVBoxLayout, QWidget
 
 from courseshelf.db import (
+    FOLDER_NONE,
     QUICK_VIEW_ALL,
     QUICK_VIEW_CLOUD,
     QUICK_VIEW_EXPIRING,
     QUICK_VIEW_NEEDS_REFILL,
     QUICK_VIEW_PENDING_WORK,
+    QUICK_VIEW_TRASH,
     QUICK_VIEW_WISHLIST,
 )
 from courseshelf.i18n import S
-from courseshelf.models import QuickViewCounts, TagCount
+from courseshelf.models import Folder, QuickViewCounts, TagCount
+from courseshelf.ui.course_drag import MIME_COURSES, dragged_ids
 from courseshelf.ui.fluent import ButtonStyle, ClearScroll, Role, button, label, menu, tint_icons
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors
@@ -29,6 +34,7 @@ COUNT_ROLE = Qt.ItemDataRole.UserRole + 1
 ICON_ROLE = Qt.ItemDataRole.UserRole + 2
 
 SECTION_QUICK = "quick"
+SECTION_FOLDERS = "folders"
 SECTION_MEDIA = "media"
 SECTION_TAGS = "tags"
 
@@ -41,6 +47,7 @@ QUICK_ICONS = {
     QUICK_VIEW_PENDING_WORK: "checklist",
     QUICK_VIEW_NEEDS_REFILL: "alert",
     QUICK_VIEW_CLOUD: "cloud",
+    QUICK_VIEW_TRASH: "trash",
 }
 
 QUICK_VIEW_ITEMS: tuple[tuple[str, str, str], ...] = (
@@ -51,6 +58,7 @@ QUICK_VIEW_ITEMS: tuple[tuple[str, str, str], ...] = (
     (QUICK_VIEW_PENDING_WORK, "nav_pending_work", "nav_pending_work_tip"),
     (QUICK_VIEW_NEEDS_REFILL, "nav_needs_refill", "nav_needs_refill_tip"),
     (QUICK_VIEW_CLOUD, "nav_cloud", "nav_cloud_tip"),
+    (QUICK_VIEW_TRASH, "nav_trash", "nav_trash_tip"),
 )
 
 
@@ -58,6 +66,7 @@ class NavList(fluent.ListView):
     """導覽清單：左邊圖示與名稱、右邊數量；高度跟著項目數走，由外層統一捲動。"""
 
     changed = Signal()
+    courses_dropped = Signal(str, list)  # 放到哪一項, 課程編號
 
     def __init__(self, parent: QWidget, *, name: str, multi: bool = False, icons_only: bool = False) -> None:
         super().__init__(parent)
@@ -78,6 +87,8 @@ class NavList(fluent.ListView):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setAccessibleName(name)
         self._underlay: QColor | None = None
+        self._can_drop: Callable[[str], bool] | None = None
+        self._drop_row = -1
         self.selectionModel().selectionChanged.connect(lambda *_: self.changed.emit())
 
     # ---- 內容 ----
@@ -144,6 +155,54 @@ class NavList(fluent.ListView):
             painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOver)
             painter.fillRect(event.rect(), self._underlay)
             painter.end()
+        if self._drop_row >= 0:
+            box = QRectF(self.visualRect(self._model.index(self._drop_row, 0))).adjusted(5, 3, -5, -3)
+            painter = QPainter(self.viewport())
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor(self._colors.accent), 2))
+            painter.drawRoundedRect(box, 5, 5)
+            painter.end()
+
+    # ---- 把課程拖進來 ----
+    def accept_courses(self, can_drop: Callable[[str], bool]) -> None:
+        self._can_drop = can_drop
+        self.setAcceptDrops(True)
+
+    def _set_drop_row(self, row: int) -> None:
+        if row != self._drop_row:
+            self._drop_row = row
+            self.viewport().update()
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        self.dragMoveEvent(event)
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        index = self.indexAt(event.position().toPoint())
+        ok = (
+            self._can_drop is not None and event.mimeData().hasFormat(MIME_COURSES)
+            and index.isValid() and self._can_drop(self.key(index.row()))
+        )
+        self._set_drop_row(index.row() if ok else -1)
+        if ok:
+            event.acceptProposedAction()
+        elif event.mimeData().hasFormat(MIME_COURSES):
+            # 進入事件一定要接受，之後移到可以放的項目才收得到移動事件
+            event.setDropAction(Qt.DropAction.IgnoreAction)
+            event.setAccepted(event.type() == event.Type.DragEnter)
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, _event) -> None:  # noqa: N802
+        self._set_drop_row(-1)
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        row = self._drop_row
+        self._set_drop_row(-1)
+        if row < 0:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self.courses_dropped.emit(self.key(row), dragged_ids(event.mimeData()))
 
     # ---- 選取 ----
     def is_selected(self, row: int) -> bool:
@@ -166,7 +225,7 @@ class _Section(QWidget):
 
     toggled = Signal(bool)
 
-    def __init__(self, key: str, title: str, body: QWidget, parent=None) -> None:
+    def __init__(self, key: str, title: str, body: QWidget, parent=None, trailing: QWidget | None = None) -> None:
         super().__init__(parent)
         self.key = key
         self.body = body
@@ -182,7 +241,13 @@ class _Section(QWidget):
         self.header.setTextColorRole(fluent.Button.TextColorRole.Secondary)
         self.header.clicked.connect(lambda: self.set_expanded(not self._expanded))
         self._sync_header()
-        lay.addWidget(self.header, alignment=Qt.AlignmentFlag.AlignLeft)
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.addWidget(self.header)
+        top.addStretch(1)
+        if trailing is not None:
+            top.addWidget(trailing)
+        lay.addLayout(top)
         lay.addWidget(body)
 
     def _sync_header(self) -> None:
@@ -209,6 +274,13 @@ class SidebarPanel(QWidget):
     media_label_changed = Signal(str)
     tags_changed = Signal()
     settings_requested = Signal()
+    folder_changed = Signal(object)  # 資料夾編號，None = 不限
+    folder_add_requested = Signal()
+    folder_rename_requested = Signal(int)
+    folder_delete_requested = Signal(int)
+    folder_move_requested = Signal(int, int)  # 編號, 往上 -1／往下 1
+    courses_filed = Signal(int, list)  # 資料夾編號, 課程編號
+    courses_trashed = Signal(list)
 
     MIN_WIDTH = 200
     MAX_WIDTH = 320
@@ -227,11 +299,19 @@ class SidebarPanel(QWidget):
         outer.addWidget(self.rail)
         self._build_full()
         self._build_rail()
-        self._lists = (self.quick_list, self.media_list, self.tag_list, self.rail_list)
-        self._sections = (self.section_quick, self.section_media, self.section_tags)
+        self._lists = (self.quick_list, self.folder_list, self.media_list, self.tag_list, self.rail_list)
+        self._sections = (self.section_quick, self.section_folders, self.section_media, self.section_tags)
         self.quick_list.set_selected(0)
         self.quick_list.changed.connect(self._on_quick_changed)
+        self.folder_list.changed.connect(self._on_folder_changed)
         self.media_list.changed.connect(self._on_media_changed)
+        for nav in (self.quick_list, self.rail_list):
+            nav.accept_courses(lambda key: key == QUICK_VIEW_TRASH and self.current_quick_view() != QUICK_VIEW_TRASH)
+            nav.courses_dropped.connect(lambda _key, ids: self.courses_trashed.emit(ids))
+        self.folder_list.accept_courses(
+            lambda key: key not in ("", str(FOLDER_NONE)) and self.current_quick_view() != QUICK_VIEW_TRASH
+        )
+        self.folder_list.courses_dropped.connect(lambda key, ids: self.courses_filed.emit(int(key), ids))
         self.tag_list.changed.connect(self._on_tags_changed)
         self.rail_list.changed.connect(self._on_rail_changed)
         self._sync_rail()
@@ -262,7 +342,27 @@ class SidebarPanel(QWidget):
         self.section_quick = _Section(SECTION_QUICK, S.nav_section_quick, self.quick_list, host)
         lay.addWidget(self.section_quick)
 
-        # 2. 歸檔位置（硬碟標籤）
+        # 2. 使用者自己建立的資料夾
+        folder_body = QWidget(host)
+        folder_lay = QVBoxLayout(folder_body)
+        folder_lay.setContentsMargins(0, 0, 0, 0)
+        self.folder_list = NavList(folder_body, name=S.nav_section_folders)
+        self.folder_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.folder_list.customContextMenuRequested.connect(self._popup_folder_actions)
+        folder_lay.addWidget(self.folder_list)
+        self.lbl_folders_empty = label(S.nav_folders_empty, folder_body, Role.Caption, secondary=True, wrap=True)
+        self.lbl_folders_empty.setContentsMargins(12, 2, 4, 4)
+        folder_lay.addWidget(self.lbl_folders_empty)
+        self.btn_add_folder = button(
+            "", host, icon="add", style=ButtonStyle.Subtle, small=True, tip=S.folder_new_title,
+            on_click=self.folder_add_requested.emit,
+        )
+        self.section_folders = _Section(
+            SECTION_FOLDERS, S.nav_section_folders, folder_body, host, trailing=self.btn_add_folder
+        )
+        lay.addWidget(self.section_folders)
+
+        # 3. 歸檔位置（硬碟標籤）
         media_body = QWidget(host)
         media_lay = QVBoxLayout(media_body)
         media_lay.setContentsMargins(0, 0, 0, 0)
@@ -274,7 +374,7 @@ class SidebarPanel(QWidget):
         self.section_media = _Section(SECTION_MEDIA, S.nav_section_media, media_body, host)
         lay.addWidget(self.section_media)
 
-        # 3. 分類標籤（可多選，單擊即可切換，不必按住 Ctrl）
+        # 4. 分類標籤（可多選，單擊即可切換，不必按住 Ctrl）
         tags_body = QWidget(host)
         tags_lay = QVBoxLayout(tags_body)
         tags_lay.setContentsMargins(0, 0, 0, 0)
@@ -314,13 +414,17 @@ class SidebarPanel(QWidget):
         self.rail_list.fit_to_rows()
         lay.addWidget(self.rail_list)
         subtle = ButtonStyle.Subtle
+        self.rail_folders = button(
+            "", self.rail, icon="folder", style=subtle, tip=S.nav_section_folders, on_click=self._popup_folders
+        )
         self.rail_media = button(
-            "", self.rail, icon="folder", style=subtle, tip=S.nav_section_media, on_click=self._popup_media
+            "", self.rail, icon="drive", style=subtle, tip=S.nav_section_media, on_click=self._popup_media
         )
         self.rail_tags = button("", self.rail, icon="tag", style=subtle, tip=S.nav_section_tags, on_click=self._popup_tags)
         self.rail_settings = button(
             "", self.rail, icon="settings", style=subtle, tip=S.btn_settings, on_click=self.settings_requested.emit
         )
+        lay.addWidget(self.rail_folders)
         lay.addWidget(self.rail_media)
         lay.addWidget(self.rail_tags)
         lay.addStretch(1)
@@ -358,6 +462,44 @@ class SidebarPanel(QWidget):
         m.aboutToHide.connect(m.deleteLater)
         m.popup(anchor.mapToGlobal(anchor.rect().topRight()))
 
+    def _popup_folders(self) -> None:
+        def fill(m) -> None:
+            for row in range(self.folder_list.count()):
+                act = m.addAction(self.folder_list.text(row).replace("&", "&&"))
+                act.setCheckable(True)
+                act.setChecked(self.folder_list.is_selected(row))
+                act.triggered.connect(lambda _c=False, key=self.folder_list.key(row): self._select(self.folder_list, key, True))
+            if self.folder_list.count():
+                m.addSeparator()
+            m.addAction(S.folder_new).triggered.connect(self.folder_add_requested.emit)
+
+        self._popup(self.rail_folders, fill)
+
+    def folder_actions(self, folder_id: int) -> list[tuple[str, Callable[[], None], bool]]:
+        """右鍵選單的內容：（文字, 動作, 能不能用）。"""
+        folders = [r for r in range(self.folder_list.count()) if self.folder_list.key(r) not in ("", str(FOLDER_NONE))]
+        at = folders.index(self.folder_list.row_of(str(folder_id)))
+        return [
+            (S.folder_rename, lambda: self.folder_rename_requested.emit(folder_id), True),
+            (S.folder_up, lambda: self.folder_move_requested.emit(folder_id, -1), at > 0),
+            (S.folder_down, lambda: self.folder_move_requested.emit(folder_id, 1), at < len(folders) - 1),
+            (S.folder_delete, lambda: self.folder_delete_requested.emit(folder_id), True),
+        ]
+
+    def _popup_folder_actions(self, pos: QPoint) -> None:
+        index = self.folder_list.indexAt(pos)
+        key = self.folder_list.key(index.row()) if index.isValid() else ""
+        m = menu(self)
+        if key and key != str(FOLDER_NONE):
+            for text, action, enabled in self.folder_actions(int(key)):
+                act = m.addAction(text)
+                act.setEnabled(enabled)
+                act.triggered.connect(lambda _c=False, run=action: run())
+            m.addSeparator()
+        m.addAction(S.folder_new).triggered.connect(self.folder_add_requested.emit)
+        m.aboutToHide.connect(m.deleteLater)
+        m.popup(self.folder_list.viewport().mapToGlobal(pos))
+
     def _popup_media(self) -> None:
         def fill(m) -> None:
             if not self.media_list.count():
@@ -392,7 +534,11 @@ class SidebarPanel(QWidget):
                 self.rail_list.set_selected(row)
             finally:
                 self._suppress = suppress
-        for btn, active in ((self.rail_media, self.current_media_label()), (self.rail_tags, self.selected_tags())):
+        for btn, active in (
+            (self.rail_folders, self.current_folder() is not None),
+            (self.rail_media, self.current_media_label()),
+            (self.rail_tags, self.selected_tags()),
+        ):
             btn.setFluentStyle(ButtonStyle.Standard if active else ButtonStyle.Subtle)
             tint_icons(btn, self._colors)
 
@@ -439,6 +585,49 @@ class SidebarPanel(QWidget):
         if not self._suppress:
             self.quick_view_changed.emit(self.current_quick_view())
 
+    # ---- 我的資料夾 ----
+    def current_folder(self) -> int | None:
+        """選取的資料夾編號；None = 不限，FOLDER_NONE = 還沒放進任何資料夾。"""
+        keys = self.folder_list.selected_keys()
+        return int(keys[0]) if keys and keys[0] else None
+
+    def set_folder(self, folder_id: int | None, *, emit: bool = True) -> None:
+        self._select(self.folder_list, "" if folder_id is None else str(folder_id), emit)
+
+    def folder_name(self, folder_id: int) -> str:
+        row = self.folder_list.row_of(str(folder_id))
+        return self.folder_list.text(row) if row >= 0 else ""
+
+    def update_folders(self, folders: list[Folder], total: int, unfiled: int) -> None:
+        current = self.current_folder()
+        self._suppress = True
+        try:
+            self.folder_list.clear()
+            if folders:
+                self.folder_list.add(S.nav_folders_all, "", "library", count=total)
+                for folder in folders:
+                    self.folder_list.add(folder.name, str(folder.id), "folder", count=folder.count)
+                self.folder_list.add(S.nav_folders_none, str(FOLDER_NONE), "unfiled", count=unfiled)
+                wanted = "" if current is None else str(current)
+                self.folder_list.set_selected(max(0, self.folder_list.row_of(wanted)))
+        finally:
+            self._suppress = False
+        self.folder_list.setVisible(bool(folders))
+        self.lbl_folders_empty.setVisible(not folders)
+        self.folder_list.fit_to_rows()
+        self._sync_rail()
+        # 原本選的資料夾已不存在 → 通知主視窗改回不限
+        if current is not None and self.current_folder() is None:
+            self.folder_changed.emit(None)
+
+    def _on_folder_changed(self) -> None:
+        if self._suppress:
+            return
+        if not self.folder_list.selected_keys() and self.folder_list.count():
+            self.set_folder(None, emit=False)
+        self._sync_rail()
+        self.folder_changed.emit(self.current_folder())
+
     # ---- 歸檔位置 ----
     def current_media_label(self) -> str:
         keys = self.media_list.selected_keys()
@@ -453,9 +642,9 @@ class SidebarPanel(QWidget):
         try:
             self.media_list.clear()
             if labels:
-                self.media_list.add(S.nav_media_all, "", "folder", count=total)
+                self.media_list.add(S.nav_media_all, "", "drive", count=total)
                 for tc in labels:
-                    self.media_list.add(tc.name, tc.name, "folder", count=tc.count)
+                    self.media_list.add(tc.name, tc.name, "drive", count=tc.count)
                 self.media_list.set_selected(max(0, self.media_list.row_of(current)))
         finally:
             self._suppress = False

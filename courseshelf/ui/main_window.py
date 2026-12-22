@@ -41,9 +41,19 @@ from PySide6.QtWidgets import (
 from courseshelf import __version__
 from courseshelf.backup import create_auto_safety_backup, export_backup_zip, import_backup_zip
 from courseshelf.db import (
+    ADDED_MONTH,
+    ADDED_TODAY,
+    ADDED_WEEK,
+    ADDED_YEAR,
+    FOLDER_NONE,
     QUICK_VIEW_ALL,
     QUICK_VIEW_EXPIRING,
+    QUICK_VIEW_TRASH,
     QUICK_VIEW_WISHLIST,
+    SIZE_LARGE,
+    SIZE_MEDIUM,
+    SIZE_SMALL,
+    SIZE_UNKNOWN,
     CourseDatabase,
     format_spending_summary,
     parse_tags_string,
@@ -60,6 +70,7 @@ from courseshelf.models import (
     DownloadStatus,
     Ownership,
     SortOrder,
+    UNDIRECTED_SORTS,
     UpdateCheckResult,
     ViewMode,
     WindowMaterial,
@@ -135,10 +146,13 @@ from courseshelf.ui.fluent import (
     tint_icons,
 )
 from courseshelf.ui.health_dialog import HealthDialog
+from courseshelf.ui.course_drag import MIME_COURSES, dragged_ids
+from courseshelf.ui.filter_picker import ColorFilter, RatingFilter
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.image_drop import extract_clipboard_image_bytes
+from courseshelf.ui.library_actions import LibraryActions
 from courseshelf.ui.sidebar import QUICK_VIEW_ITEMS, SidebarPanel
-from courseshelf.ui.theme import ThemeColors, ThemeManager, set_caption_color, set_window_lit
+from courseshelf.ui.theme import ThemeColors, ThemeManager, current_colors, set_caption_color, set_window_lit
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
 from courseshelf.updater import (
     GITHUB_RELEASES_PAGE_URL,
@@ -191,6 +205,76 @@ class _ResponsiveCourseListView(QListView):
     checkbox_toggled = Signal(int)
     action_triggered = Signal(str, int)
     edit_requested = Signal(int)
+    drag_started = Signal(object)  # Course
+    courses_dropped = Signal(list, int)  # 課程編號, 要放到第幾個位置之前
+
+    SCROLL_EDGE = 48  # 拖到離上下邊緣這麼近時自動捲動
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.can_reorder: Callable[[], bool] = lambda: False
+        self._drop_row = -1
+
+    # ---- 拖曳 ----
+    def startDrag(self, _actions) -> None:  # noqa: N802
+        course = self._course_at(self.currentIndex())
+        if course is not None and course.id is not None:
+            self.drag_started.emit(course)
+
+    def drop_row_at(self, pos: QPoint) -> int:
+        """滑鼠位置對應到第幾個位置之前；沒有對到課程時是最後面。"""
+        index = self.indexAt(pos)
+        if not index.isValid():
+            return self.model().rowCount()
+        rect = self.visualRect(index)
+        if self.viewMode() == QListView.ViewMode.IconMode:
+            return index.row() + (pos.x() > rect.center().x())
+        return index.row() + (pos.y() > rect.center().y())
+
+    def _set_drop_row(self, row: int) -> None:
+        if row != self._drop_row:
+            self._drop_row = row
+            self.viewport().update()
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(MIME_COURSES) and self.can_reorder():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        pos = event.position().toPoint()
+        bar, step = self.verticalScrollBar(), 24
+        if pos.y() < self.SCROLL_EDGE:
+            bar.setValue(bar.value() - step)
+        elif pos.y() > self.viewport().height() - self.SCROLL_EDGE:
+            bar.setValue(bar.value() + step)
+        self._set_drop_row(self.drop_row_at(pos))
+        event.acceptProposedAction()
+
+    def dragLeaveEvent(self, _event) -> None:  # noqa: N802
+        self._set_drop_row(-1)
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        row = self.drop_row_at(event.position().toPoint())
+        self._set_drop_row(-1)
+        event.acceptProposedAction()
+        self.courses_dropped.emit(dragged_ids(event.mimeData()), row)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        if self._drop_row < 0 or not self.model().rowCount():
+            return
+        # 插入位置的指示線：卡片畫在左緣，清單畫在上緣；最後面則畫在前一項的另一側
+        last = self._drop_row >= self.model().rowCount()
+        rect = self.visualRect(self.model().index(self._drop_row - last, 0))
+        painter = QPainter(self.viewport())
+        color = QColor(current_colors().accent)
+        if self.viewMode() == QListView.ViewMode.IconMode:
+            painter.fillRect(rect.right() - 2 if last else rect.left(), rect.top() + 8, 3, rect.height() - 16, color)
+        else:
+            painter.fillRect(rect.left() + 8, rect.bottom() - 2 if last else rect.top(), rect.width() - 16, 3, color)
+        painter.end()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -328,7 +412,7 @@ class _TitleBarContent(QWidget):
         self._search.setGeometry(x, (h - height) // 2, width, height)
 
 
-class MainWindow(Window):
+class MainWindow(LibraryActions, Window):
     """課程收藏簿主視窗。
 
     左側導覽直接放在視窗底層，中間是封面書架，右側是課程詳細面板。
@@ -386,6 +470,7 @@ class MainWindow(Window):
         self._settings: AppSettings = self.settings_store.load()
 
         self._handle_version_transition_safety_backup()
+        self._init_library()
 
         self.setWindowTitle(S.app_title)
         self._fit_screen(self.screen().availableGeometry(), 1440, 900)
@@ -523,6 +608,11 @@ class MainWindow(Window):
         self.act_quick_paste.triggered.connect(self.action_quick_paste)
         edit_menu.addAction(self.act_quick_paste)
 
+        edit_menu.addSeparator()
+        self.act_add_folder = QAction(S.folder_new, self)
+        self.act_add_folder.triggered.connect(lambda: self.action_add_folder())
+        edit_menu.addAction(self.act_add_folder)
+
         # 檢視選單
         view_menu = submenu(self.more_menu, S.menu_view)
 
@@ -552,6 +642,11 @@ class MainWindow(Window):
         self.act_focus_search.triggered.connect(self.focus_search_box)
         view_menu.addAction(self.act_focus_search)
 
+        self.act_reload = QAction(S.action_reload, self)
+        self.act_reload.setShortcuts([QKeySequence(Qt.Key.Key_F5), QKeySequence("Ctrl+R")])
+        self.act_reload.triggered.connect(self.action_reload)
+        view_menu.addAction(self.act_reload)
+
         self.act_check_all_visible = QAction(S.btn_check_all_visible, self)
         self.act_check_all_visible.setShortcut(QKeySequence.StandardKey.SelectAll)
         self.act_check_all_visible.triggered.connect(self.action_check_all_visible)
@@ -567,6 +662,9 @@ class MainWindow(Window):
         self.act_health_check = QAction(S.action_health_check, self)
         self.act_health_check.triggered.connect(lambda: self.action_health_check())
         tools_menu.addAction(self.act_health_check)
+        self.act_stats = QAction(S.action_stats, self)
+        self.act_stats.triggered.connect(lambda: self.action_show_stats())
+        tools_menu.addAction(self.act_stats)
         tools_menu.addSeparator()
         self.act_scan_all_folders = QAction(S.action_scan_all_folders, self)
         self.act_scan_all_folders.triggered.connect(self.action_scan_all_folders)
@@ -629,6 +727,13 @@ class MainWindow(Window):
         self.sidebar.media_label_changed.connect(self._on_nav_filter_changed)
         self.sidebar.tags_changed.connect(self._on_tag_selection_changed)
         self.sidebar.settings_requested.connect(self.action_open_settings)
+        self.sidebar.folder_changed.connect(self._on_nav_filter_changed)
+        self.sidebar.folder_add_requested.connect(lambda: self.action_add_folder())
+        self.sidebar.folder_rename_requested.connect(lambda fid: self.action_rename_folder(fid))
+        self.sidebar.folder_delete_requested.connect(self.action_delete_folder)
+        self.sidebar.folder_move_requested.connect(self.action_move_folder)
+        self.sidebar.courses_filed.connect(self.put_in_folder)
+        self.sidebar.courses_trashed.connect(self.move_to_trash)
         self.tag_list = self.sidebar.tag_list
         self.btn_clear_tags = self.sidebar.btn_clear_tags
         self.btn_settings = self.sidebar.btn_settings
@@ -639,6 +744,9 @@ class MainWindow(Window):
 
         self.drawer = DetailDrawer(self.image_store, self.theme_manager.colors, self.splitter)
         self.drawer.load_snapshot = self.db.get_course_snapshot
+        self.drawer.load_folders = self._course_folder_names
+        self.drawer.rating_changed.connect(lambda cid, value: self.rate_courses([cid], value))
+        self.drawer.restore_requested.connect(lambda cid: self.restore_courses([cid]))
         self.drawer.edit_requested.connect(self._on_drawer_edit)
         self.drawer.folder_action_requested.connect(self._on_folder_action)
         self.drawer.delete_requested.connect(self._on_drawer_delete)
@@ -743,6 +851,10 @@ class MainWindow(Window):
         self.batch_bar.add_tags_requested.connect(lambda: self.action_batch_add_tags())
         self.batch_bar.ownership_requested.connect(self.action_batch_set_ownership)
         self.batch_bar.delete_requested.connect(lambda: self.action_batch_delete())
+        self.batch_bar.rating_requested.connect(lambda value: self.rate_courses(self._checked_id_list(), value))
+        self.batch_bar.restore_requested.connect(lambda: self.restore_courses(self._checked_id_list()))
+        self.batch_bar.delete_forever_requested.connect(lambda: self.delete_forever(self._checked_id_list()))
+        self.batch_bar.folders_menu.aboutToShow.connect(self._refill_batch_folder_menu)
         self.batch_bar.folder_scan_requested.connect(self.action_scan_checked_folders)
         self.batch_bar.folder_rename_requested.connect(lambda: self.action_rename_folders())
         self.batch_bar.folder_upload_requested.connect(lambda: self.action_upload_courses())
@@ -761,6 +873,17 @@ class MainWindow(Window):
         self.expiring_bar.setActionWidget(self.btn_view_expiring)
         self.expiring_bar.closed.connect(self._on_expiring_bar_closed)
         notices.addWidget(self.expiring_bar)
+
+        # 只在回收桶出現的說明與「清空」按鈕
+        self.trash_bar = InfoStrip(shelf, S.btn_dismiss)
+        self.trash_bar.set_informational()
+        self.trash_bar.setTitle(S.trash_bar_title)
+        self.trash_bar.setMessage(S.trash_bar_message)
+        self.btn_empty_trash = button(
+            S.trash_empty_btn, self.trash_bar, small=True, on_click=lambda: self.action_empty_trash()
+        )
+        self.trash_bar.setActionWidget(self.btn_empty_trash)
+        notices.addWidget(self.trash_bar)
         outer.addLayout(top)
 
         # 首次空狀態 ／ 篩選無結果 ／ 課程卡片與清單
@@ -771,7 +894,8 @@ class MainWindow(Window):
         self.empty_page = self._create_empty_welcome_page()
         self.no_match_page = self._create_no_match_page()
         self.course_view = self._create_course_list_view()
-        for page in (self.empty_page, self.no_match_page, self.course_view):
+        self.trash_page = self._message_page(S.trash_page_title, S.trash_page_body, [])
+        for page in (self.empty_page, self.no_match_page, self.trash_page, self.course_view):
             self.content_stack.addWidget(page)
         middle = QHBoxLayout()
         # 卡片自己留了外距，這裡扣掉，左緣才會對齊上方的文字與按鈕
@@ -844,19 +968,29 @@ class MainWindow(Window):
         row = ViewRow(parent)
         self.view_row = row
         bar = self._build_filter_bar(row)
-        row.set_filters(bar, self.btn_filter)
+        row.set_filters(self.btn_filter, bar)
 
         self.sort_combo = FilterCombo(row, S.sort_name, icon="sort", always=True)
         for text, order in (
             (S.sort_recent, SortOrder.RECENT),
-            (S.sort_instructor_az, SortOrder.INSTRUCTOR_AZ),
+            (S.sort_updated, SortOrder.UPDATED),
             (S.sort_title, SortOrder.TITLE),
-            (S.sort_price_desc, SortOrder.PRICE_DESC),
-            (S.sort_price_asc, SortOrder.PRICE_ASC),
+            (S.sort_instructor, SortOrder.INSTRUCTOR_AZ),
+            (S.sort_rating, SortOrder.RATING),
+            (S.sort_price, SortOrder.PRICE_DESC),
+            (S.sort_purchased, SortOrder.PURCHASED),
+            (S.sort_size, SortOrder.SIZE),
+            (S.sort_manual, SortOrder.MANUAL),
+            (S.sort_random, SortOrder.RANDOM),
         ):
             self.sort_combo.addItem(text, order.value)
         self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
         row.add_fixed(self.sort_combo)
+        self.btn_sort_direction = button(
+            "", row, icon="descending", style=ButtonStyle.Subtle, tip=S.sort_is_descending,
+            on_click=self._on_sort_direction_clicked,
+        )
+        row.add_fixed(self.btn_sort_direction)
 
         self.view_selector = fluent.SelectorBar(row)
         self.view_selector.setAccessibleName(S.view_mode_name)
@@ -888,12 +1022,11 @@ class MainWindow(Window):
         return row
 
     def _build_filter_bar(self, parent: QWidget) -> FlowBar:
-        """平常只有「篩選」按鈕；選了條件才在旁邊列出來，點它可以改，也可以一次清除。"""
+        """平常只有「篩選」按鈕；選了條件才列出來，點它可以改，也可以一次清除。"""
         bar = FlowBar(parent)
         self.filter_bar = bar
         self.filter_menu = menu(self)
-        self.btn_filter = menu_button(S.btn_filter, bar, self.filter_menu, icon="filter", style=ButtonStyle.Subtle)
-        bar.flow.addWidget(self.btn_filter)
+        self.btn_filter = menu_button(S.btn_filter, parent, self.filter_menu, icon="filter", style=ButtonStyle.Subtle)
 
         def combo(name: str, all_text: str, all_value, options) -> FilterCombo:
             box = FilterCombo(bar, name)
@@ -915,6 +1048,26 @@ class MainWindow(Window):
         )
         self.integrity_filter_combo = combo(
             S.filter_integrity_name, S.filter_integrity_all, "all", integrity_status_options()
+        )
+        self.rating_filter = RatingFilter(bar, S.rating_name)
+        self.color_filter = ColorFilter(bar, S.color_name)
+        for box in (self.rating_filter, self.color_filter):
+            box.currentIndexChanged.connect(self._on_quick_filter_changed)
+            bar.flow.addWidget(box)
+            self.filter_menu.addMenu(box.options_menu)
+        self.added_filter_combo = combo(
+            S.filter_added_name, S.filter_added_all, "all",
+            (
+                (ADDED_TODAY, S.filter_added_today), (ADDED_WEEK, S.filter_added_week),
+                (ADDED_MONTH, S.filter_added_month), (ADDED_YEAR, S.filter_added_year),
+            ),
+        )
+        self.size_filter_combo = combo(
+            S.filter_size_name, S.filter_size_all, "all",
+            (
+                (SIZE_SMALL, S.filter_size_small), (SIZE_MEDIUM, S.filter_size_medium),
+                (SIZE_LARGE, S.filter_size_large), (SIZE_UNKNOWN, S.filter_size_unknown),
+            ),
         )
         self.channel_filter_combo = combo(S.filter_channel_name, S.filter_channel_all, None, ())
         self.channel_filter_combo.options_menu.menuAction().setVisible(False)
@@ -987,6 +1140,12 @@ class MainWindow(Window):
         view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         view.setMouseTracking(True)
+        view.setDragEnabled(True)
+        view.setAcceptDrops(True)
+        view.setDropIndicatorShown(False)
+        view.can_reorder = self._can_reorder
+        view.drag_started.connect(self._start_course_drag)
+        view.courses_dropped.connect(self.reorder_courses)
         view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 
         view.clicked.connect(lambda _index: self._on_course_clicked())
@@ -1042,7 +1201,9 @@ class MainWindow(Window):
     def refresh_tags(self) -> None:
         """更新左側導覽：快速檢視數量、歸檔位置與分類標籤。"""
         self.sidebar.update_quick_counts(self.db.count_quick_views(today=self._today()))
-        self.sidebar.update_media_labels(self.db.list_media_label_counts(), self.db.count_courses())
+        total = self.db.count_courses()
+        self.sidebar.update_folders(self.db.list_folders(), total, self.db.count_unfiled())
+        self.sidebar.update_media_labels(self.db.list_media_label_counts(), total)
         self.sidebar.update_tags(self.db.list_tag_counts())
         self._refresh_channel_filter()
 
@@ -1053,10 +1214,20 @@ class MainWindow(Window):
         title = next(getattr(S, attr) for key, attr, _tip in QUICK_VIEW_ITEMS if key == quick_view)
         if media_label:
             title = media_label if quick_view == QUICK_VIEW_ALL else S.fmt_paren.format(text=title, note=media_label)
+        folder_id = self.sidebar.current_folder()
+        if folder_id is not None:
+            name = self.sidebar.folder_name(folder_id)
+            plain = quick_view == QUICK_VIEW_ALL and not media_label
+            title = name if plain else S.fmt_paren.format(text=name, note=title)
         self.lbl_view_title.setText(title)
         expiring = self.sidebar.quick_count(QUICK_VIEW_EXPIRING)
         self.expiring_bar.setTitle(S.info_expiring_title.format(count=expiring))
-        self.expiring_bar.set_open(expiring > 0 and quick_view != QUICK_VIEW_EXPIRING and not self._expiring_dismissed)
+        in_trash = quick_view == QUICK_VIEW_TRASH
+        self.expiring_bar.set_open(
+            expiring > 0 and quick_view != QUICK_VIEW_EXPIRING and not in_trash and not self._expiring_dismissed
+        )
+        self.trash_bar.set_open(in_trash and self.sidebar.quick_count(QUICK_VIEW_TRASH) > 0)
+        self.batch_bar.set_trash_mode(in_trash)
 
     def _on_expiring_bar_closed(self) -> None:
         self._expiring_dismissed = True
@@ -1098,7 +1269,14 @@ class MainWindow(Window):
             if current is not None:
                 preserve_course_id = current.id
 
+        in_trash = self.is_in_trash()
         total_count = self.db.count_courses()
+        if in_trash:
+            total_count = self.db.count_courses(include_trashed=True) - total_count
+        ratings, cover_colors = self.rating_filter.values(), self.color_filter.values()
+        added = str(self.added_filter_combo.currentData() or "all")
+        size = str(self.size_filter_combo.currentData() or "all")
+        folder_id = self.sidebar.current_folder()
         selected_tags = self.get_selected_tags()
         dl_filter = str(self.download_filter_combo.currentData() or "all")
         watch_filter = str(self.watch_filter_combo.currentData() or "all")
@@ -1117,6 +1295,10 @@ class MainWindow(Window):
             or attr_filter != "all"
             or integrity_filter != "all"
             or channel_filter is not None
+            or bool(ratings or cover_colors)
+            or added != "all"
+            or size != "all"
+            or folder_id is not None
             or quick_view != QUICK_VIEW_ALL
             or bool(media_label)
         )
@@ -1130,7 +1312,7 @@ class MainWindow(Window):
             search=search_text,
             search_outlines=search_outlines,
             selected_tags=selected_tags,
-            sort_order=self.get_current_sort_order(),
+            **self.sort_args(),
             download_status=None if dl_filter == "all" else dl_filter,
             watch_status=None if watch_filter == "all" else watch_filter,
             subtitle_filter=subtitle_filter,
@@ -1139,13 +1321,20 @@ class MainWindow(Window):
             media_label=media_label or None,
             integrity_status=None if integrity_filter == "all" else integrity_filter,
             purchase_channel=channel_filter,
-            pin_expiring=True,
+            ratings=ratings,
+            cover_colors=cover_colors,
+            added=None if added == "all" else added,
+            size=None if size == "all" else size,
+            folder_id=folder_id,
+            # 自己排的順序與隨機順序不插隊
+            pin_expiring=not in_trash and self.get_current_sort_order() not in UNDIRECTED_SORTS,
             today=today,
         )
 
         self.course_model.set_courses(courses, today=today)
         if self.course_model.checked_ids:
-            all_ids = {c.id for c in self.db.list_courses()}
+            # 進出回收桶時，另一邊的勾選一併取消，才不會刪到或還原到畫面外的課程
+            all_ids = {c.id for c in self.db.list_courses(quick_view=QUICK_VIEW_TRASH if in_trash else None)}
             self.course_model.prune_valid_ids(all_ids)
         self._on_checked_changed(len(self.course_model.checked_ids))
         summary = summarize_courses(courses)
@@ -1162,7 +1351,7 @@ class MainWindow(Window):
         self._sync_heading(quick_view, media_label)
 
         if total_count == 0:
-            self.content_stack.setCurrentWidget(self.empty_page)
+            self.content_stack.setCurrentWidget(self.trash_page if in_trash else self.empty_page)
         elif len(courses) == 0:
             self.content_stack.setCurrentWidget(self.no_match_page)
         else:
@@ -1173,6 +1362,7 @@ class MainWindow(Window):
                     idx = self.course_model.index(row, 0)
                     self.course_view.setCurrentIndex(idx)
         self._sync_drawer()
+        self._color_timer.start()
 
     def flush_search(self) -> None:
         """立即套用目前搜尋字串（測試或按 Enter 時使用）。"""
@@ -1195,6 +1385,10 @@ class MainWindow(Window):
             self.attr_filter_combo,
             self.integrity_filter_combo,
             self.channel_filter_combo,
+            self.added_filter_combo,
+            self.size_filter_combo,
+            self.rating_filter,
+            self.color_filter,
         ):
             combo.blockSignals(True)
             combo.setCurrentIndex(0)
@@ -1202,6 +1396,7 @@ class MainWindow(Window):
             combo.refresh_width()
         self.sidebar.set_quick_view(QUICK_VIEW_ALL, emit=False)
         self.sidebar.set_media_label("", emit=False)
+        self.sidebar.set_folder(None, emit=False)
         self.clear_tag_selection()
 
     # ------------------------------------------------------------------
@@ -1340,7 +1535,7 @@ class MainWindow(Window):
         if course is None:
             self.refresh_all()
             return
-        self._confirm_delete_course(course)
+        self._delete_or_trash(course)
 
     def _edit_course_by_id(self, course_id: int) -> None:
         course = self.db.get_course(course_id)
@@ -1443,6 +1638,10 @@ class MainWindow(Window):
 
         def _do_insert() -> Course:
             created = self.db.add_course(dlg.result_input)  # type: ignore[arg-type]
+            folder_id = self.sidebar.current_folder()
+            if folder_id not in (None, FOLDER_NONE):
+                self.db.add_to_folder(folder_id, [created.id])  # 正在看的資料夾就是要放的地方
+            self.leave_trash()
             self.refresh_all(preserve_course_id=created.id)
             if created.local_folder.strip():
                 self.start_folder_scan([created], quiet=True)
@@ -1461,6 +1660,9 @@ class MainWindow(Window):
         if fresh is None:
             self.refresh_all()
             return None
+        if fresh.is_trashed:
+            self.statusBar().showMessage(S.status_trash_readonly, 4000)
+            return None
 
         dlg = CourseFormDialog(
             self.db,
@@ -1472,7 +1674,7 @@ class MainWindow(Window):
             return None
 
         if dlg.delete_requested:
-            self._perform_delete_course(fresh)
+            self.move_to_trash([int(fresh.id)])
             return None
 
         if dlg.result_input is None:
@@ -1498,22 +1700,14 @@ class MainWindow(Window):
         course = self.get_selected_course()
         if course is None:
             return
-        self._confirm_delete_course(course)
+        self._delete_or_trash(course)
 
-    def _confirm_delete_course(self, course: Course) -> None:
-        text = S.confirm_delete_msg.format(title=course.title)
-        if confirm(self, S.confirm_delete_title, text, S.detail_btn_delete):
-            self._perform_delete_course(course)
-
-    def _perform_delete_course(self, course: Course) -> None:
-        def _do_delete() -> None:
-            deleted = self.db.delete_course(course.id)
-            if deleted is not None:
-                self._discard_cover(deleted.image_filename)
-            self.refresh_all()
-            self.statusBar().showMessage(S.status_deleted.format(title=course.title), 4000)
-
-        run_safely(self, self.paths.log_path, _do_delete)
+    def _delete_or_trash(self, course: Course) -> None:
+        """在回收桶裡是永久刪除（會先詢問），其他地方是移到回收桶。"""
+        if course.is_trashed:
+            self.delete_forever([int(course.id)])
+        else:
+            self.move_to_trash([int(course.id)])
 
     def _discard_cover(self, image_filename: str) -> None:
         """刪除課程後清掉封面；還有其他課程使用同一張時保留。"""
@@ -1563,7 +1757,9 @@ class MainWindow(Window):
         result = [c for c in self.course_model.courses if c.id in checked]
         seen = {c.id for c in result}
         if len(seen) < len(checked):
-            for c in self.db.list_courses(sort_order=self.get_current_sort_order()):
+            for c in self.db.list_courses(
+                **self.sort_args(), quick_view=QUICK_VIEW_TRASH if self.is_in_trash() else None
+            ):
                 if c.id in checked and c.id not in seen:
                     result.append(c)
                     seen.add(c.id)
@@ -2017,7 +2213,7 @@ class MainWindow(Window):
                 self.image_store,
                 self,
                 edit_course=self.edit_course,
-                delete_course=self._perform_delete_course,
+                delete_course=lambda course: self.move_to_trash([int(course.id)]),
             )
             dlg.courses_changed.connect(self.refresh_all)
             dlg.folder_bound.connect(self._on_health_folder_bound)
@@ -2161,40 +2357,18 @@ class MainWindow(Window):
 
     def action_batch_delete(self, *, ask_first: bool = True) -> int:
         ids = self._checked_id_list()
-        if not ids:
+        if self.is_in_trash():
+            return self.delete_forever(ids, ask_first=ask_first)
+        text = S.batch_delete_msg.format(count=len(ids))
+        if ids and ask_first and not confirm(self, S.batch_delete_title, text, S.batch_delete, safe=True):
             return 0
-        if ask_first:
-            text = S.batch_delete_msg.format(count=len(ids))
-            if not confirm(self, S.batch_delete_title, text, S.batch_delete):
-                return 0
-
-        def _do() -> int:
-            create_auto_safety_backup(
-                self.db,
-                self.image_store,
-                self.paths.backups_dir,
-                reason="before-batch-delete",
-                version_tag=__version__,
-            )
-            deleted_count = 0
-            for course_id in ids:
-                deleted = self.db.delete_course(course_id)
-                if deleted is None:
-                    continue
-                deleted_count += 1
-                self._discard_cover(deleted.image_filename)
-            self.course_model.clear_checked()
-            self.refresh_all()
-            self.statusBar().showMessage(S.status_batch_deleted.format(count=deleted_count), 4000)
-            return deleted_count
-
-        return run_safely(self, self.paths.log_path, _do) or 0
+        return self.move_to_trash(ids)
 
     def action_open_copy_select_dialog(self, *, exec_dialog: bool = True):
         """開啟挑課勾選視窗；候選為全部課程（依目前排序），預先帶入主畫面已勾選。"""
         from courseshelf.ui.copy_select_dialog import CopySelectDialog
 
-        all_courses = self.db.list_courses(sort_order=self.get_current_sort_order())
+        all_courses = self.db.list_courses(**self.sort_args())
         if not all_courses:
             self.statusBar().showMessage(S.status_copy_empty, 3500)
             return None
@@ -2416,10 +2590,6 @@ class MainWindow(Window):
         self._settings.search_outlines = checked
         self.flush_search()
 
-    def _on_sort_changed(self) -> None:
-        self._settings.sort_order = self.get_current_sort_order().value
-        self.refresh_courses()
-
     def _on_quick_filter_changed(self) -> None:
         self.refresh_courses()
 
@@ -2487,13 +2657,18 @@ class MainWindow(Window):
 
     def _on_course_context_menu(self, pos: QPoint) -> None:
         index = self.course_view.indexAt(pos)
-        if not index.isValid():
-            return
         course = self.course_model.course_at(index)
-        if course is None:
+        context = menu(self)
+        context.aboutToHide.connect(lambda: QTimer.singleShot(0, context, context.deleteLater))
+        where = self.course_view.viewport().mapToGlobal(pos)
+        if course is None or course.is_trashed:
+            if course is not None:
+                self._show_trash_menu(context, course)
+            else:
+                context.addActions([self.act_add, self.act_reload])
+            context.exec(where)
             return
 
-        context = menu(self)
         is_checked = self.course_model.is_checked(course.id)
         act_toggle_check = context.addAction(
             S.context_uncheck_course if is_checked else S.context_check_course
@@ -2560,12 +2735,24 @@ class MainWindow(Window):
             a.setChecked(course.download_status == val)
             dl_actions[a] = val
 
+        self._add_rating_menu(context, course)
+        ids = self._acting_ids(course)
+        self.fill_folder_menu(submenu(context, S.folder_put_in), ids)
+        folder_id = self.sidebar.current_folder()
+        if folder_id not in (None, FOLDER_NONE):
+            name = self.sidebar.folder_name(folder_id).replace("&", "&&")
+            context.addAction(S.folder_take_out.format(name=name)).triggered.connect(
+                lambda: self.take_out_of_folder(folder_id, ids)
+            )
+        if self._can_reorder():
+            self._add_reorder_menu(context, course)
+
         context.addSeparator()
         act_purchase = context.addAction(S.action_mark_purchased) if course.is_wishlist else None
         act_edit = context.addAction(S.context_edit)
         act_del = context.addAction(S.context_delete)
 
-        chosen = context.exec(self.course_view.viewport().mapToGlobal(pos))
+        chosen = context.exec(where)
         if chosen is None:
             return
         if chosen == act_toggle_check:
@@ -2652,6 +2839,7 @@ class MainWindow(Window):
             self.sort_combo.blockSignals(True)
             self.sort_combo.setCurrentIndex(sort_idx)
             self.sort_combo.blockSignals(False)
+        self._sync_sort_direction()
 
         # 2. 檢視模式
         self.set_view_mode(self._settings.get_view_mode())
@@ -2710,7 +2898,7 @@ class MainWindow(Window):
         self._settings.color_family = self.theme_manager.family.value
         self._settings.window_material = self.theme_manager.material.value
         self._settings.glass_transparency = self.theme_manager.transparency
-        self._settings.sort_order = self.get_current_sort_order().value
+        self._save_sort()
         self._settings.window_maximized = self.isMaximized()
         if not self.isMaximized():
             geom_bytes = bytes(self.saveGeometry())
@@ -2741,6 +2929,7 @@ class MainWindow(Window):
             except (RuntimeError, TypeError):
                 pass
             self._update_thread.wait(1200)
+        self._stop_library()
         self._save_current_state()
         self.thumb_loader.shutdown()
         self.db.close()

@@ -49,6 +49,7 @@ from courseshelf.ui.fluent import (
     tint_icons,
 )
 from courseshelf.ui.messages import inform
+from courseshelf.ui.star_rating import StarRating
 from courseshelf.ui.steps import STEP_COUNT, StepTrack, step_state
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors, Tone
 from courseshelf.url_parser import detect_cloud_provider_label, extract_site_label, is_safe_https_url
@@ -202,6 +203,8 @@ class DetailDrawer(Surface):
     status_message = Signal(str)
     folder_action_requested = Signal(str, int)  # FOLDER_ACTION_*, course_id
     purchase_requested = Signal(int)  # 願望清單「轉為已購買」
+    rating_changed = Signal(int, int)  # course_id, 0～5
+    restore_requested = Signal(int)  # 從回收桶還原
 
     COVER_DECODE_WIDTH = 760
     # 換課程時重建的內容元件；換之前先清掉，避免外部拿到即將刪除的元件
@@ -210,6 +213,7 @@ class DetailDrawer(Surface):
         "btn_open_archive", "btn_scan_folder", "btn_rename_folder", "btn_extract", "btn_view_tree",
         "btn_upload", "btn_rclone_cmd", "btn_mark_purchased", "lbl_expiry", "lbl_title", "lbl_notes",
         "steps", "lbl_step", "lbl_status", "btn_outline", "btn_copy_outline", "outline_box", "lbl_outline_match",
+        "rating",
     )
     MAX_OUTLINE_MATCHES = 3
 
@@ -225,6 +229,7 @@ class DetailDrawer(Surface):
         self.today: date | None = None  # 測試時可固定日期
         # 由主視窗提供；快照是長文字，顯示到這門課時才從資料庫讀取
         self.load_snapshot: Callable[[int], CourseSnapshot] = lambda _course_id: CourseSnapshot()
+        self.load_folders: Callable[[int], list[str]] = lambda _course_id: []
         self.search_text = ""  # 目前的搜尋字；大綱裡有符合的內容時直接列出來
         self._outline_open = False
 
@@ -261,6 +266,11 @@ class DetailDrawer(Surface):
             S.drawer_btn_edit, self.footer, icon="edit", style=ButtonStyle.Accent, tip="Ctrl+E", on_click=self._on_edit
         )
         foot.addWidget(self.btn_edit)
+        self.btn_restore = button(
+            S.trash_restore, self.footer, icon="restore", style=ButtonStyle.Accent, on_click=self._on_restore
+        )
+        self.btn_restore.hide()
+        foot.addWidget(self.btn_restore)
         self.btn_open_folder = button(
             S.drawer_btn_open_folder, self.footer, icon="folder",
             on_click=lambda: self._emit_folder_action(FOLDER_ACTION_OPEN),
@@ -369,6 +379,9 @@ class DetailDrawer(Surface):
             self._show_body()
             return
         self.btn_open_folder.setVisible(bool(course.local_folder.strip()))
+        self.btn_edit.setVisible(not course.is_trashed)
+        self.btn_restore.setVisible(course.is_trashed)
+        self.act_delete.setText(S.trash_delete_forever if course.is_trashed else S.drawer_delete_course)
         self._build_header(course)
         self._build_steps(course)
         self._build_facts(course)
@@ -495,6 +508,14 @@ class DetailDrawer(Surface):
             meta_parts.append(site)
         self.body_layout.addWidget(label(" · ".join(meta_parts), self.body, secondary=True, wrap=True))
 
+        self.rating = StarRating(self.body, course.rating)
+        self.rating.setEnabled(not course.is_trashed)
+        # 評分後面板會重建，要等目前的滑鼠或鍵盤事件處理完
+        self.rating.rated.connect(
+            lambda value, cid=int(course.id): QTimer.singleShot(0, self, lambda: self.rating_changed.emit(cid, value))
+        )
+        self.body_layout.addWidget(self.rating, alignment=Qt.AlignmentFlag.AlignLeft)
+
         if course.tags:
             tags = QWidget(self.body)
             flow = FlowLayout(tags, h_spacing=6, v_spacing=6)
@@ -508,7 +529,7 @@ class DetailDrawer(Surface):
             self.body_layout.addWidget(lbl)
             self.lbl_expiry = lbl
 
-        if course.is_wishlist:
+        if course.is_wishlist and not course.is_trashed:
             btn = button(
                 S.drawer_btn_mark_purchased, self.body, icon="check",
                 on_click=lambda: self.purchase_requested.emit(int(course.id)),
@@ -560,6 +581,7 @@ class DetailDrawer(Surface):
             (S.drawer_subtitle, subtitle_type_label(course.subtitle_type)),
             (S.drawer_assets, S.attr_has_assets if course.has_assets else ""),
             (S.drawer_integrity, "" if integrity == IntegrityStatus.UNKNOWN.value else integrity_status_label(integrity)),
+            (S.drawer_folders, S.fmt_list_separator.join(self.load_folders(int(course.id)))),
             (S.drawer_media_label, course.archive_media_label.strip()),
             (S.drawer_volume, volume),
             (S.drawer_added_label, format_iso_to_local(course.created_at)[:10]),
@@ -716,6 +738,10 @@ class DetailDrawer(Surface):
     def _on_edit(self) -> None:
         if self._course is not None and self._course.id is not None:
             self.edit_requested.emit(int(self._course.id))
+
+    def _on_restore(self) -> None:
+        if self._course is not None and self._course.id is not None:
+            self.restore_requested.emit(int(self._course.id))
 
     def _on_delete(self) -> None:
         if self._course is not None and self._course.id is not None:

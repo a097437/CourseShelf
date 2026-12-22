@@ -4,11 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-import threading
 from typing import Callable
 
 import fluentqt as fluent
-from PySide6.QtCore import QObject, QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -39,8 +38,8 @@ from courseshelf.health_check import (
 )
 from courseshelf.i18n import S
 from courseshelf.image_store import ImageStore
-from courseshelf.logging_setup import get_logger
 from courseshelf.models import Course, format_iso_to_local, format_price, format_size_bytes
+from courseshelf.ui.background import BackgroundTask
 from courseshelf.ui.detail_drawer import download_status_label
 from courseshelf.ui.fluent import ButtonStyle, ClearScroll, Grid, ProgressLine, Role, button, label, tint_icons
 from courseshelf.ui.form_widgets import FormCard, hbox
@@ -55,40 +54,8 @@ MAX_LISTED_FILES = 500  # 檔案清單只列前面這些，數量與大小仍以
 CARD_WIDTH = 300
 
 
-class _Worker(QObject):
-    """背景工作。網路磁碟沒有回應時，讀取可能卡住數十秒、無法取消；
-
-    用 daemon 執行緒，程式仍能正常結束（QThread 還沒跑完就結束程式，Qt 會直接中止）。
-    """
-
-    finished = Signal()
-
-    def __init__(self) -> None:
-        super().__init__(None)
-        self._cancel = False
-        self._thread = threading.Thread(target=self._run, name=type(self).__name__, daemon=True)
-
-    def start(self) -> None:
-        self._thread.start()
-
-    def cancel(self) -> None:
-        self._cancel = True
-
-    def wait(self, timeout_ms: int) -> bool:
-        self._thread.join(timeout_ms / 1000)
-        return not self._thread.is_alive()
-
-    def _run(self) -> None:
-        try:
-            self.work()
-        except HealthCancelled:
-            pass
-        except Exception:
-            get_logger().exception("%s failed", type(self).__name__)
-        self.finished.emit()
-
-    def work(self) -> None:
-        raise NotImplementedError
+class _Worker(BackgroundTask):
+    cancelled_error = HealthCancelled
 
 
 class HealthWorker(_Worker):
@@ -97,9 +64,15 @@ class HealthWorker(_Worker):
     progress = Signal(object, int, int)  # HealthStage, 已完成, 總數
     done = Signal(object)  # HealthReport
 
-    def __init__(self, courses: list[Course], ignored: set[tuple[int, int]], image_store: ImageStore) -> None:
+    def __init__(
+        self,
+        courses: list[Course],
+        ignored: set[tuple[int, int]],
+        image_store: ImageStore,
+        referenced: frozenset[str] | None = None,
+    ) -> None:
         super().__init__()
-        self._args = (courses, ignored, image_store)
+        self._args = (courses, ignored, image_store, referenced)
         self._last: tuple[HealthStage | None, int] = (None, 0)
 
     def _on_progress(self, stage: HealthStage, done: int, total: int) -> None:
@@ -294,13 +267,19 @@ class HealthDialog(WorkDialog):
         self.btn_clean.setEnabled(False)
         worker.start()
 
+    def _used_images(self) -> frozenset[str]:
+        """回收桶裡的課程之後可能還原，它們的封面也算使用中。"""
+        return image_references(self._db.list_courses(include_trashed=True))
+
     def start_check(self) -> None:
         """重新檢查；正在檢查時先停下目前這次，結束後用最新的資料再跑一次。"""
         if self._worker is not None:
             self._restart = True
             self._worker.cancel()
             return
-        worker = HealthWorker(self._db.list_courses(), self._db.list_ignored_duplicates(), self._image_store)
+        worker = HealthWorker(
+            self._db.list_courses(), self._db.list_ignored_duplicates(), self._image_store, self._used_images()
+        )
         worker.progress.connect(self._on_progress)
         worker.done.connect(self._on_checked)
         self._start(worker, S.health_running)
@@ -593,11 +572,9 @@ class HealthDialog(WorkDialog):
         return card
 
     def delete_course(self, course: Course) -> None:
-        text = S.health_delete_msg.format(title=course.title)
-        if not confirm(self, S.confirm_delete_title, text, S.health_btn_delete):
-            return
         self._delete_course(course)
-        if self._db.get_course(course.id) is not None:
+        left = self._db.get_course(course.id)
+        if left is not None and not left.is_trashed:
             return  # 刪除失敗，主視窗已經顯示原因
         if self.report is not None:
             self.report = self.report.without_course(course.id)
@@ -629,7 +606,7 @@ class HealthDialog(WorkDialog):
         if self._worker is not None:  # 詢問期間開始了新的檢查
             return
         # 重新讀取參照：檢查之後才用到的圖片不可刪
-        worker = CleanWorker(self._image_store, files, image_references(self._db.list_courses()))
+        worker = CleanWorker(self._image_store, files, self._used_images())
         worker.done.connect(self._on_cleaned)
         self._start(worker, S.health_cleaning)
         self.progress.setRange(0, 0)

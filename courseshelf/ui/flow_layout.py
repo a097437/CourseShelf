@@ -10,7 +10,7 @@ class FlowLayout(QLayout):
     def __init__(self, parent: QWidget | None = None, *, h_spacing: int = 5, v_spacing: int = 5) -> None:
         super().__init__(parent)
         self._items: list[QLayoutItem] = []
-        self._h = h_spacing
+        self._h = self.spacing_x = h_spacing
         self._v = v_spacing
         self._right_from: int | None = None
         self.setContentsMargins(QMargins(0, 0, 0, 0))

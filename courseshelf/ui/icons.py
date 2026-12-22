@@ -22,6 +22,7 @@ _SCALES = (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
 # 程式裡的用途 → Fluent UI System Icons 的名稱（不含尺寸與樣式）
 ICONS: dict[str, str] = {
     "add": "add",
+    "ascending": "arrow_up",
     "alert": "error_circle",
     "backup": "archive",
     "check": "checkmark",
@@ -31,6 +32,8 @@ ICONS: dict[str, str] = {
     "cloud": "cloud",
     "color": "color",
     "copy": "copy",
+    "descending": "arrow_down",
+    "drive": "hard_drive",
     "edit": "edit",
     "extract": "folder_zip",
     "filter": "filter",
@@ -43,12 +46,15 @@ ICONS: dict[str, str] = {
     "options": "options",
     "panel": "panel_right",
     "scan": "folder_search",
+    "shuffle": "arrow_shuffle",
+    "restore": "arrow_undo",
     "settings": "settings",
     "sort": "arrow_sort",
     "tag": "tag",
     "terminal": "window_console",
     "trash": "delete",
     "tree": "text_bullet_list_tree",
+    "unfiled": "folder_prohibited",
     "upload": "cloud_arrow_up",
 }
 # 主題色系選單用的實心色塊，不是 Fluent 圖示
