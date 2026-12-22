@@ -10,7 +10,7 @@ from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
 
 from courseshelf.i18n import current_language, set_language
-from courseshelf.models import CourseInput, ThemeMode, ViewMode
+from courseshelf.models import CARD_SIZE_DEFAULT, CourseInput, ThemeMode, ViewMode
 from courseshelf.settings_store import SettingsStore
 from courseshelf.ui.command_bar import CommandRow, FlowBar, ViewRow
 from courseshelf.ui.course_form_dialog import CourseFormDialog
@@ -92,9 +92,13 @@ def test_grid_fills_resized_view(qapp, temp_paths, db, image_store, desktop_font
     win.set_view_mode(ViewMode.GRID)
     view = win.course_view
     win.show_course_in_drawer(win.course_model.courses[0].id)
-    for width, columns in [(1184, 3), (920, 3), (1100, 2), (1440, 4), (800, 4), (1184, 3)]:
+    for width in (1184, 920, 1100, 1440, 800, 1184):
         win.resize(width, 760)
         _settle(qapp)
+        tops = [view.visualRect(view.model().index(i, 0)).y() for i in range(18)]
+        columns = tops.count(tops[0])
+        room = view.width() - 2 * view.verticalScrollBar().sizeHint().width()
+        assert columns == room // CARD_SIZE_DEFAULT  # 放得下幾張就排幾張
         rects = [view.visualRect(view.model().index(i, 0)) for i in range(columns + 1)]
         assert all(r.y() == rects[0].y() for r in rects[:-1])
         assert rects[-1].top() > rects[0].bottom()

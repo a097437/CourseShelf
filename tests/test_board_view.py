@@ -244,7 +244,7 @@ def test_card_size_on_the_board(qapp, win) -> None:
     assert cover.width() > normal.width() - 30 and abs(cover.width() * 9 / 16 - cover.height()) <= 1  # 封面佔滿整張卡片
     win.card_slider.setValue(BOARD_SCALE_MIN)
     _settle(qapp)
-    assert card().height() < normal.height() and not win.board_delegate.is_large
+    assert card().height() < normal.height()
     win.card_slider.setValue(BOARD_SCALE_MAX)
     _settle(qapp)
     assert card().width() > normal.width() and win.board.scroll.horizontalScrollBar().maximum() > 0
@@ -256,6 +256,34 @@ def test_card_size_on_the_board(qapp, win) -> None:
     win.reset_card_size()
     _settle(qapp)
     assert card().size() == normal.size()
+
+
+def test_card_height_follows_the_upload_state(qapp, win) -> None:
+    """開始上傳會多一行膠囊，結束後變回來；記住的高度不可以留在舊的。"""
+    view = win.board.lanes[2].list
+    index = view.model().index(0, 0)
+    before = view.visualRect(index).height()
+    win.board.set_uploads({int(view.model().course_at(index).id): 10})
+    _settle(qapp)
+    assert view.visualRect(index).height() > before
+    win.board.set_uploads({})
+    _settle(qapp)
+    assert view.visualRect(index).height() == before
+
+
+@pytest.mark.parametrize("width", [800, 1500])
+def test_cards_follow_the_slider_smoothly(qapp, win, width) -> None:
+    """拉桿每動一段，封面都要跟著變大，而且不可以突然跳很多。"""
+    win.resize(width, 860)
+    _settle(qapp)
+    view = win.board.lanes[2].list
+    covers = []
+    for scale in range(BOARD_SCALE_MIN, BOARD_SCALE_MAX + 1, 5):
+        win.card_slider.setValue(scale)
+        _settle(qapp)
+        covers.append(win.board_delegate.thumb_rect(view.visualRect(view.model().index(0, 0))).height())
+    steps = [b - a for a, b in zip(covers, covers[1:])]
+    assert min(steps) > 0 and max(steps) <= 16, covers
 
 
 @pytest.mark.parametrize("scale", [BOARD_SCALE_MIN, 100, BOARD_SCALE_MAX])
@@ -281,7 +309,7 @@ def test_text_stays_inside_the_card(win, monkeypatch, scale, title) -> None:
     for width in (170, 240):
         drawn.clear()
         pills.clear()
-        height = delegate._content_height(width, course) + 2 * (delegate.CARD_MARGIN + delegate.CARD_PAD)
+        height = delegate._content_height(width, delegate._title_fm.horizontalAdvance(title)) + 2 * (delegate.CARD_MARGIN + delegate.CARD_PAD)
         outer = QRect(0, 0, width, height + 7 + delegate._pill_height())
         delegate._paint_grid_card(Painter(), outer, course, "", (False, False, False), None, None)
         boxes = drawn + pills
@@ -402,7 +430,7 @@ def test_opens_with_the_sidebar_and_card_size_used_last(qapp, make_window, add, 
     win = make_window()
     assert win.sidebar.is_compact()
     win.act_view_board.trigger()
-    assert win.card_slider.value() == BOARD_SCALE_MIN and not win.board_delegate.is_large
+    assert win.card_slider.value() == BOARD_SCALE_MIN
 
 
 @pytest.mark.parametrize("family", list(ColorFamily))

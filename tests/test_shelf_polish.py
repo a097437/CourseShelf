@@ -223,6 +223,25 @@ def test_slider_resizes_cards_and_rows(win, db):
         assert heights[0] < heights[1] < heights[2]
 
 
+@pytest.mark.parametrize("mode", [ViewMode.GRID, ViewMode.LIST])
+@pytest.mark.parametrize("width", [800, 1184, 1700])
+def test_cards_follow_the_slider_smoothly(win, db, mode, width):
+    """拉桿每動一段，卡片都要跟著變大，而且不可以突然跳很多。"""
+    for n in range(12):
+        db.add_course(CourseInput(title=f"課{n}"))
+    win.resize(width, 800)
+    win.set_view_mode(mode)
+    win.refresh_all()
+    covers = []
+    for size in range(CARD_SIZE_MIN, CARD_SIZE_MAX + 1, 5):
+        win.card_slider.setValue(size)
+        QApplication.processEvents()
+        rect = win.course_view.visualRect(win.course_model.index(0, 0))
+        covers.append(win.course_delegate.thumb_rect(rect).height())
+    steps = [b - a for a, b in zip(covers, covers[1:])]
+    assert min(steps) > 0 and max(steps) <= 5, covers
+
+
 def test_ctrl_wheel_and_menu_change_the_size(win):
     def _wheel(delta: int, modifiers) -> None:
         view = win.course_view.viewport()

@@ -27,6 +27,7 @@ from courseshelf.i18n import S
 from courseshelf.image_store import get_placeholder_info
 from courseshelf.models import (
     CARD_SIZE_DEFAULT,
+    CARD_SIZE_MIN,
     MAX_RATING,
     Course,
     DownloadStatus,
@@ -257,7 +258,6 @@ def card_tooltip(course: Course, info: tuple[str, list[str], bool] | None) -> st
 class CourseItemDelegate(QStyledItemDelegate):
     """在 QListView 中高效繪製「卡片檢視」與「清單檢視」。"""
 
-    CARD_SHRINK = 168 / 204  # 四欄以內放不下時，可以縮到理想寬度的這個比例
     CARD_MARGIN = 6
     CARD_PAD = 8
 
@@ -273,7 +273,6 @@ class CourseItemDelegate(QStyledItemDelegate):
     CHECKBOX_SIZE = 22
     ACTION_SIZE = 24
     ACTION_GAP = 2
-    ACTIONS_ON_COVER = True
 
     def __init__(
         self,
@@ -325,8 +324,11 @@ class CourseItemDelegate(QStyledItemDelegate):
         self._card_size = size
 
     def list_row_height(self) -> int:
-        scaled = self.LIST_ROW_HEIGHT * self._card_size / CARD_SIZE_DEFAULT
-        return max(self.LIST_ROW_MIN, round(scaled))
+        """拉桿的每一段都會改變列高，最小時剛好放得下徽章。"""
+        if self._card_size >= CARD_SIZE_DEFAULT:
+            return round(self.LIST_ROW_HEIGHT * self._card_size / CARD_SIZE_DEFAULT)
+        part = (self._card_size - CARD_SIZE_MIN) / (CARD_SIZE_DEFAULT - CARD_SIZE_MIN)
+        return round(self.LIST_ROW_MIN + (self.LIST_ROW_HEIGHT - self.LIST_ROW_MIN) * part)
 
     def upload_percent(self, course: Course) -> int | None:
         return self._uploads.get(int(course.id)) if course.id is not None else None
@@ -347,14 +349,15 @@ class CourseItemDelegate(QStyledItemDelegate):
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
         view = option.widget
         if self._view_mode == ViewMode.GRID:
-            width, least = self._card_size, round(self._card_size * self.CARD_SHRINK)
+            # 卡片就是拉桿設定的寬度，不撐滿整排，拖動時才會漸漸變大變小；剩下的空間平均留在卡片之間
+            card = cell = self._card_size
             if view is not None:
                 # IconMode 在可視區內還會預留捲軸寬度，固定扣除以免捲軸出現時欄數跳動。
                 available = view.width() - 2 * view.verticalScrollBar().sizeHint().width()
-                columns = max(1, available // width, min(4, available // least))
-                width = max(least, min(max(320, round(width * 1.3)), available // columns))
+                card = min(card, available)
+                cell = available // (available // card)
             inset = self.CARD_MARGIN + self.CARD_PAD
-            return QSize(width, round((width - 2 * inset) * 10 / 16) + self._card_body_height() + 2 * inset)
+            return QSize(cell, round((card - 2 * inset) * 10 / 16) + self._card_body_height() + 2 * inset)
         viewport_width = view.viewport().width() if view is not None else 760
         return QSize(max(1, viewport_width - 8), self.list_row_height())
 
@@ -369,9 +372,13 @@ class CourseItemDelegate(QStyledItemDelegate):
     def _pill_height(self) -> int:
         return self._caption_fm.height() + 6
 
+    def _card_width(self, outer: QRect) -> int:
+        """卡片（含外距）的寬度；格子比卡片寬時，右邊留白。"""
+        return min(self._card_size, outer.width())
+
     def _card_rect(self, outer: QRect) -> QRectF:
         m = self.CARD_MARGIN
-        return QRectF(outer.adjusted(m, m, -m, -m))
+        return QRectF(QRect(outer.left(), outer.top(), self._card_width(outer), outer.height()).adjusted(m, m, -m, -m))
 
     def _row_rect(self, outer: QRect) -> QRectF:
         return QRectF(outer.adjusted(self.LIST_MARGIN_X, self.LIST_MARGIN_Y, -self.LIST_MARGIN_X, -self.LIST_MARGIN_Y))
@@ -530,7 +537,7 @@ class CourseItemDelegate(QStyledItemDelegate):
 
     def _paint_hover_actions(self, painter: QPainter, outer_rect: QRect, course: Course) -> None:
         c = self._colors
-        on_image = self.ACTIONS_ON_COVER and self._view_mode == ViewMode.GRID
+        on_image = self._view_mode == ViewMode.GRID
         painter.save()
         for action, rect in self.hover_action_rects(outer_rect, course):
             hot = self._hover_pos is not None and rect.adjusted(-2, -2, 2, 2).contains(self._hover_pos)
