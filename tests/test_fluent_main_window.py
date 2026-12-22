@@ -4,7 +4,7 @@ from datetime import date
 import re
 
 import pytest
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtGui import QAccessible
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QAbstractButton, QWidget
@@ -171,13 +171,80 @@ def test_every_menu_action_is_reachable_and_shortcuts_work(qapp, make_window):
 
 def test_commands_visible_when_wide_and_collapse_in_order(qapp, make_window):
     win = make_window(1440)
-    commands = [win.btn_batch_check, win.btn_copy_list, win.btn_backup]
+    commands = [win.btn_batch_check, win.btn_copy_list]
     assert all(b.isVisible() for b in commands)
-    win.command_row.setFixedWidth(420)
+    win.command_row.setFixedWidth(360)
     _settle(qapp)
     shown = [b.isVisible() for b in commands]
     assert shown == sorted(shown, reverse=True) and not all(shown)
-    assert win.btn_more.isVisible()
+
+
+@pytest.mark.parametrize("language", ["zh-TW", "zh-CN", "en"])
+@pytest.mark.parametrize("width", [760, 900, 1000, 1440])
+def test_title_bar_buttons_fit_and_collapse_in_order(qapp, make_window, language, width):
+    original = current_language()
+    set_language(language)
+    try:
+        win = make_window(width)
+        host = win.btn_more.parentWidget()
+        assert win.titleBar().isAncestorOf(win.btn_more)
+        shown = [b for b in win.title_buttons if b.isVisible()]
+        assert shown == win.title_buttons[-len(shown):] and win.btn_more in shown  # 由左往右收，「更多」一定留著
+        assert width < 900 or len(shown) == len(win.title_buttons)
+        boxes = [host._title.geometry(), win.search_edit.geometry(), *(b.geometry() for b in shown)]
+        assert all(a.right() < b.left() for a, b in zip(boxes, boxes[1:]))
+        assert boxes[-1].right() < host.width() and win.search_edit.width() >= host.SEARCH_MIN
+        for b in win.title_buttons:
+            assert b.toolTip() and b.accessibleName() == b.toolTip()
+    finally:
+        set_language(original)
+
+
+def test_title_bar_buttons_run_their_actions(qapp, make_window, monkeypatch):
+    win = make_window()
+    ran = []
+    win.act_reload.triggered.connect(lambda: ran.append("reload"))
+    monkeypatch.setattr(win, "action_health_check", lambda: ran.append("health"))
+    win.btn_reload.click()
+    win.btn_health.click()
+    assert ran == ["reload", "health"]
+    for btn in (win.btn_folder_tools, win.btn_backup, win.btn_help, win.btn_more):
+        btn.click()
+        popup = qapp.activePopupWidget()
+        assert popup is not None and popup.actions()
+        assert popup.x() <= btn.mapToGlobal(btn.rect().topRight()).x()
+        popup.close()
+
+
+@pytest.mark.parametrize("mode", [ThemeMode.LIGHT, ThemeMode.DARK, ThemeMode.HIGH_CONTRAST])
+def test_title_bar_blends_into_the_window(qapp, make_window, mode):
+    win = make_window()
+    win.theme_manager.set_theme_mode(mode)
+    _settle(qapp)
+    image = win.grab().toImage()
+    ratio = image.width() / win.width()
+
+    def at(widget, x, y):
+        p = widget.mapTo(win, QPoint(x, y)) * ratio
+        return image.pixelColor(p).name()
+
+    title = at(win.titleBar(), 300, 5)
+    assert title == at(win.shelf, 8, 8) == at(win.shelf, 8, win.shelf.height() - 8) == at(win.sidebar, 2, 2)
+    # 視窗按鈕畫成圓形：角落露出底色，圓心附近是按鈕的顏色
+    close = win.caption_buttons.buttons[-1]
+    assert at(close, 2, 2) == title
+    row = close.height() // 2 - 13
+    assert at(close, close.width() // 2 - 4, row) != title or mode == ThemeMode.HIGH_CONTRAST
+
+
+def test_maximize_icon_follows_the_window_state(qapp, make_window):
+    win = make_window()
+    button = win.caption_buttons.buttons[1]
+    before = button.grab().toImage()
+    win.showMaximized()
+    _settle(qapp)
+    assert button.grab().toImage() != before
+    win.showNormal()
 
 
 @pytest.mark.parametrize("language", ["zh-TW", "en"])

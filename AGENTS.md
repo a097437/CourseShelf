@@ -34,6 +34,7 @@
 | `courseshelf/ui/filter_picker.py`、`ui/star_rating.py`、`ui/course_drag.py`、`ui/background.py` | 可複選的篩選與自訂顏色、評分星星、拖曳課程、背景工作的共用基底 |
 | `courseshelf/ui/course_list.py`、`ui/board_view.py`、`ui/board_actions.py` | 卡片、清單與看板共用的清單元件；流程看板的五欄；`MainWindow` 的一部分（mixin）：看板的切換、選取同步、移動與復原 |
 | `courseshelf/ui/editable_title.py`、`ui/stats_summary.py` | 點一下就能改名稱的標題、側欄的統計摘要 |
+| `courseshelf/ui/title_bar.py` | 主視窗頂部：置中的搜尋框、右上角的圓形按鈕，以及把視窗按鈕畫成圓形的 `RoundCaptionButtons` |
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
 | `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
 | `courseshelf/rclone.py` | Rclone 上傳 |
@@ -92,7 +93,10 @@
   - `CourseFormDialog.reject` 會先問要不要放棄修改；測試裡要直接關閉改過的視窗，用 `done(0)`，否則會停在詢問視窗。
 - **不要對 FluentQt 內部子元件呼叫 `metaObject()`**：會隨機當掉，只用 `findChildren`。
 - **`PropertyPanel` 會受樣式表影響**：只要程式設了任何樣式表，它就會畫上視窗底色，蓋住後面的卡片。目前沒有用到。
-- **主視窗是 FluentQt 的 `Window`，不是 `QMainWindow`**：沒有選單列，全部功能收在指令列的「更多」選單。新增動作時要放進其中一個子選單，快捷鍵才會自動掛到視窗上（`tests/test_fluent_main_window.py` 會檢查）。`statusBar()` 回傳自製的 `StatusStrip`。
+- **主視窗是 FluentQt 的 `Window`，不是 `QMainWindow`**：沒有選單列，全部功能收在頂部的「更多」選單。新增動作時要放進其中一個子選單，快捷鍵才會自動掛到視窗上（`tests/test_fluent_main_window.py` 會檢查）。`statusBar()` 回傳自製的 `StatusStrip`。
+- **頂部沒有自己的底色**：頂部、導覽與課程區共用視窗底色，只有詳細面板是 `Surface`，不要在課程區再加底色或外框。
+- **頂部的圓形按鈕**：對整個資料庫做事的功能放頂部（`MainWindow.title_buttons`，由左往右收起，最後一個一定是「更多」），對課程清單做事的放 `CommandRow`。拆出來的功能在「更多」裡也要保留。
+- **視窗按鈕只換畫面**：FluentQt 會把縮小、放大、關閉的位置與大小改回原樣，所以用事件篩選器重畫，不要改它們的尺寸。放大按鈕的滑鼠狀態要讀 `interactionState()`。
 - **窄視窗的詳細面板**：小於 1100 像素時移進 `DrawerView`。它的 `isOpen()` 要等動畫結束才會變，判斷開關要用 `is_drawer_visible()`。
 - **PySide6 綁定的缺口**：`ListView`、`DataGrid` 的 `setSelectionMode` 會出現 `NameError`，要寫成 `QAbstractItemView.setSelectionMode(清單, 模式)`；`FluentMenu.addMenu("文字")` 會得到一般 `QMenu`，子選單一律用 `fluent.submenu()`。
 - **課程清單上方固定兩排**：`CommandRow` 是標題與指令，`ViewRow` 是篩選與檢視方式。新增篩選用 `FilterCombo`（可複選的用 `MultiFilter`）並加進 `filter_menu`，沒有選條件時不顯示，不要再把每個篩選都攤在畫面上。`FilterCombo` 是下拉按鈕，方法名稱沿用 `QComboBox`。
@@ -121,7 +125,7 @@
 - **不要對 Qt 內部建立的選單呼叫 `QAction.menu()`**（例如選單列的「更多」按鈕）。PySide6 6.9 在暫時物件被回收時，會連帶刪掉真正的選單。
 - **簡體中文的字型**：正黑體的逗號與句號在字的正中間，所以簡體介面改用微軟雅黑（`fluent.apply_language_font`）。FluentQt 載入主題時會把系統字型排進替代清單，一定要在建立 `ThemeManager` 之前呼叫。
 - **離屏模式的中文會變方框**：FluentQt 自帶的字型不含中文，桌面版靠 Windows 補字。測試與健檢截圖用的離屏模式沒有補字，判斷畫面時要用真正的 Windows 視窗。
-- **玻璃材質**：`ThemeColors.material` 是實際套用的材質，高對比或系統不支援時一定是實色。主視窗底層由 `MainWindow.paintEvent` 疊上 `glass_window`，內容區與詳細面板用 `Surface` 疊上 `glass_surface`；課程卡片與工作視窗維持實色。
+- **玻璃材質**：`ThemeColors.material` 是實際套用的材質，高對比或系統不支援時一定是實色。主視窗底層由 `MainWindow.paintEvent` 疊上 `glass_window`，詳細面板用 `Surface` 再疊上 `glass_surface`；課程卡片與工作視窗維持實色。
   - 透明程度的上限（`_CLEAREST`）是實測出來的，保證最差的背景下文字仍有 4.5:1。要改就要重新量測，並更新 `tests/test_window_glass.py` 的實測值。
   - FluentQt 的 `ListView` 在半透明視窗上會把自己的範圍清成全透明，`NavList.paintEvent` 會把底色補回去。新增清單放在主視窗時也要這樣處理。
   - Windows 會把沒在使用的視窗玻璃換成實色，所以開著自己的對話框時用 `set_window_lit` 維持玻璃。
@@ -143,7 +147,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 677 個測試，必須全部通過才能提交。
+- 目前共 700 個測試，必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -171,7 +175,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 
 - **已完成**：左側新增「Google 雲端硬碟」，在瀏覽器登入後列出雲端資料夾，把課程拖過去就在背景上傳。也能從右鍵、批次列、「更多 → 工具」與詳細面板上傳；設定的「雲端上傳」頁可以登入與登出。資料庫結構與備份格式沒有更動。
 - **使用者的決定**：看不懂 rclone，選擇在程式裡線上登入。rclone 保留為進階選項。百度網盤這次不做：官方介面只能傳到固定的資料夾，還要實名審核。
-- **目前狀態**：分支 `feat/google-drive`，版本仍為 v1.9.5，尚未推送。677 個測試通過，打包後的程式能啟動並顯示登入按鈕。使用者已在 Google Cloud 建立專案與登入代碼，並用真實帳號登入、拖曳上傳成功（含 40 MB 的檔案）。
+- **目前狀態**：分支 `feat/google-drive`，版本仍為 v1.9.5，尚未推送。700 個測試通過，打包後的程式能啟動並顯示登入按鈕。使用者已在 Google Cloud 建立專案與登入代碼，並用真實帳號登入、拖曳上傳成功（含 40 MB 的檔案）。
 - **拖曳修正**：使用者實測時發現卡片拖不動，從 v1.9.0 就有，已發布的版本也受影響；已在這個分支修好。
 - **編輯課程視窗**：應使用者要求改成分類顯示，並依 `ui-ux-pro-max` 的表單檢查項目，把必填提醒放到欄位旁、關閉前先問要不要放棄修改。
 - **流程看板**：應使用者要求，把方案 B 做成左側「快速檢視」的一項（`QUICK_VIEW_BOARD`，`ui/board_view.py` 與 `ui/board_actions.py`）。使用者看過後要求移到快速檢視、放大卡片、加回概念稿的彩色進度條，並讓側欄可以收合（Ctrl+B）。沒有做概念稿的傳輸佇列，傳輸進度沿用原本的進度列。

@@ -141,7 +141,6 @@ from courseshelf.ui.fluent import (
     ButtonStyle,
     InfoStrip,
     Role,
-    Surface,
     button,
     check,
     label,
@@ -160,6 +159,7 @@ from courseshelf.ui.library_actions import LibraryActions
 from courseshelf.ui.sidebar import SidebarPanel
 from courseshelf.ui.theme import ThemeColors, ThemeManager, set_caption_color, set_window_lit
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
+from courseshelf.ui.title_bar import RoundButton, RoundCaptionButtons, TitleBarContent
 from courseshelf.updater import (
     GITHUB_RELEASES_PAGE_URL,
     check_latest_release,
@@ -208,45 +208,10 @@ class _UpdateCheckThread(QThread):
         self.check_finished.emit(res, self._manual)
 
 
-class _TitleBarContent(QWidget):
-    """標題列內容：左邊是程式圖示與名稱，搜尋框對齊整個視窗的正中央。"""
-
-    SEARCH_WIDTH = 400
-
-    def __init__(self, icon: QIcon, title: str, search: QWidget) -> None:
-        super().__init__()
-        self._icon = QLabel(self)
-        self._icon.setPixmap(icon.pixmap(18, 18))
-        self._title = label(title, self, Role.Caption)
-        self._search = search
-        search.setParent(self)
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self._place()
-
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        self._place()
-
-    def _place(self) -> None:
-        h = self.height()
-        self._icon.setGeometry(20, (h - 18) // 2, 18, 18)
-        title = self._title.sizeHint()
-        self._title.setGeometry(48, (h - title.height()) // 2, title.width(), title.height())
-        left = 48 + title.width() + 16
-        width = max(120, min(self.SEARCH_WIDTH, self.width() - left - 12))
-        height = self._search.sizeHint().height()
-        # 以整個視窗的中線為準；右邊的視窗按鈕會讓標題列內容偏左，放不下時往左讓
-        middle = self.window().width() // 2 - self.mapTo(self.window(), QPoint(0, 0)).x()
-        x = max(left, min(middle - width // 2, self.width() - width - 12))
-        self._search.setGeometry(x, (h - height) // 2, width, height)
-
-
 class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
     """課程收藏簿主視窗。
 
-    左側導覽直接放在視窗底層，中間是封面書架，右側是課程詳細面板。
+    頂部、左側導覽與中間的封面書架共用視窗底色，右側是課程詳細面板。
     寬度小於 `DOCK_MIN_WIDTH` 時詳細面板改為滑出的抽屜，小於 `COMPACT_BELOW` 或使用者收合時，導覽是圖示窄列。
     """
 
@@ -692,19 +657,45 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self.search_edit.installEventFilter(self)
         self.search_edit.textChanged.connect(self._on_search_text_changed)
         self.search_edit.returnPressed.connect(self.flush_search)
+        folder_menu, backup_menu, help_menu = menu(self), menu(self), menu(self)
+        folder_menu.addActions([self.act_scan_all_folders, self.act_scan_checked_folders, self.act_relocate_folders])
+        folder_menu.addSeparator()
+        folder_menu.addActions([self.act_rename_folders, self.act_extract_archives])
+        backup_menu.addActions([self.act_export, self.act_import])
+        help_menu.addActions([self.act_check_update, self.act_about])
+        # 對整個資料庫做事的功能放在頂部；全部選項仍在「更多」裡，按鈕收起來時也找得到
+        self.btn_folder_tools = self._title_menu_button("scan", S.title_folder_tools, folder_menu)
+        self.btn_health = RoundButton("health", S.title_health, self.act_health_check.trigger)
+        self.btn_reload = RoundButton("reload", S.title_reload, self.act_reload.trigger)
+        self.btn_backup = self._title_menu_button("backup", S.title_backup, backup_menu)
+        self.btn_help = self._title_menu_button("help", S.title_help, help_menu)
+        self.btn_more = self._title_menu_button("more", S.btn_more, self.more_menu)
+        self.title_buttons = [
+            self.btn_folder_tools, self.btn_health, self.btn_reload, self.btn_backup, self.btn_help, self.btn_more
+        ]
         bar = self.titleBar()
         bar.setTitleBarHeight(self.TITLE_BAR_HEIGHT)
-        bar.setContentWidget(_TitleBarContent(self.windowIcon(), S.app_title, self.search_edit))
+        bar.setContentWidget(TitleBarContent(self.windowIcon(), S.app_title, self.search_edit, self.title_buttons))
+        self.caption_buttons = RoundCaptionButtons(self)
         names = (S.btn_window_minimize, S.btn_window_maximize, S.btn_window_close, S.btn_window_restore)
         self.setCaptionButtonToolTips(*names)
         self.setCaptionButtonAccessibleNames(*names)
 
+    @staticmethod
+    def _title_menu_button(icon: str, tip: str, options: QMenu) -> RoundButton:
+        """按下後在正下方打開選單，右緣對齊按鈕，才不會超出視窗。"""
+        btn = RoundButton(
+            icon, tip,
+            lambda: options.popup(btn.mapToGlobal(QPoint(btn.width() - options.sizeHint().width(), btn.height() + 4))),
+        )
+        return btn
+
     def _build_shelf(self) -> QWidget:
-        """中間的內容表面：標題、指令、篩選、提示列、課程卡片與底部訊息。"""
-        shelf = Surface(self.splitter)
+        """中間的內容：標題、指令、篩選、提示列、課程卡片與底部訊息；沒有自己的底色，和頂部、導覽連成一片。"""
+        shelf = QWidget(self.splitter)
         shelf.setMinimumWidth(420)
         outer = QVBoxLayout(shelf)
-        outer.setContentsMargins(1, 16, 1, 1)
+        outer.setContentsMargins(0, 4, 0, 0)
         outer.setSpacing(0)
 
         top = QVBoxLayout()
@@ -825,14 +816,6 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
             S.action_copy_list_btn, bar, copy_menu, icon="copy", style=subtle, tip=S.tooltip_copy_list
         )
         bar.add_command(self.btn_copy_list)
-
-        backup_menu = menu(self)
-        backup_menu.addActions([self.act_export, self.act_import])
-        self.btn_backup = menu_button(S.btn_backup_menu, bar, backup_menu, icon="backup", style=subtle)
-        bar.add_command(self.btn_backup)
-
-        self.btn_more = button("", bar, icon="more", style=subtle, tip=S.btn_more, on_click=self._popup_more_menu)
-        bar.add_fixed(self.btn_more)
 
         add_menu = menu(self)
         add_menu.addActions([self.act_add, self.act_quick_paste])
@@ -978,9 +961,6 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self.btn_reset_quick_filters.setVisible(False)
         bar.flow.addWidget(self.btn_reset_quick_filters)
         return bar
-
-    def _popup_more_menu(self) -> None:
-        self.more_menu.popup(self.btn_more.mapToGlobal(self.btn_more.rect().bottomLeft()))
 
     def _message_page(self, title: str, body: str, buttons: list[QWidget], icon: QWidget | None = None) -> QWidget:
         """置中的說明頁：圖示、標題、說明與按鈕。"""
@@ -2588,7 +2568,6 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         if self.backdropEffect() != effect:
             self.setBackdropEffect(effect)
         self.sidebar.set_glass(colors)
-        self.shelf.set_glass(colors)
         self.drawer.set_glass(colors)
         self.update()
         self._sync_glass_chrome()

@@ -111,7 +111,11 @@ class Strings:
     filter_attr_all: str = "全部字幕／素材"
     filter_attr_any_zh: str = "有中文字幕"
     filter_attr_has_assets: str = "附筆刷／工程檔"
-    btn_backup_menu: str = "備份"
+    title_folder_tools: str = "本機資料夾工具"
+    title_health: str = "資料庫健檢與清理"
+    title_reload: str = "重新載入（F5）"
+    title_backup: str = "備份與還原"
+    title_help: str = "說明與更新"
     btn_settings: str = "設定"
     tooltip_copy_list: str = "選擇一鍵複製「網址與標題」或「百度網盤與標題」清單"
     tooltip_add_course: str = "新增一門課程（Ctrl+N），或直接按 Ctrl+V 貼上網址／圖片快速新增"
@@ -1499,7 +1503,11 @@ ENGLISH: dict[str, str] = {
     # ---- v1.4 ----
     "action_copy_list_btn": "Copy list",
     "action_copy_selected_btn": "Copy selected ({count})",
-    "btn_backup_menu": "Backup",
+    "title_folder_tools": "Local folder tools",
+    "title_health": "Library health check",
+    "title_reload": "Reload (F5)",
+    "title_backup": "Back up and restore",
+    "title_help": "Help and updates",
     "seg_view_grid": "Cards",
     "seg_view_list": "List",
     "btn_toggle_drawer": "Details",
@@ -2332,7 +2340,11 @@ SIMPLIFIED: dict[str, str] = {
     "filter_attr_all": "全部字幕／素材",
     "filter_attr_any_zh": "有中文字幕",
     "filter_attr_has_assets": "附笔刷／工程文件",
-    "btn_backup_menu": "备份",
+    "title_folder_tools": "本地文件夹工具",
+    "title_health": "数据库健康检查与清理",
+    "title_reload": "重新加载（F5）",
+    "title_backup": "备份与还原",
+    "title_help": "帮助与更新",
     "btn_settings": "设置",
     "tooltip_copy_list": "选择一键复制“网址与标题”或“百度网盘与标题”清单",
     "tooltip_add_course": "添加一门课程（Ctrl+N），或直接按 Ctrl+V 粘贴网址／图片快速添加",

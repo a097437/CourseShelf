@@ -506,7 +506,7 @@ class LaneWidget(QFrame):
         elif c.is_glass:  # 玻璃已經有一層底色，再疊會看不清楚文字
             painter.setBrush(Qt.BrushStyle.NoBrush)
         else:
-            painter.setBrush(QColor(c.bg_window))
+            painter.setBrush(QColor(c.bg_surface))
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 8, 8)
         painter.end()
 

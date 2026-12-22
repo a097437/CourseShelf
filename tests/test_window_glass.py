@@ -80,12 +80,14 @@ def test_text_stays_readable_at_maximum_transparency(qapp, mode, family) -> None
     for behind in ACRYLIC_OVER[mode]:
         window = _over(c.glass_window, behind)
         row = _over(c.subtle_hover, window)
-        surface = _over(c.glass_surface, window)
+        surface = _over(c.glass_surface, window)  # 右側詳細面板；中間的課程清單直接放在視窗底色上
         pairs = {
             "導覽": (c.text_primary, row),
             "導覽數量": (c.text_secondary, row),
-            "內容次要文字": (c.text_secondary, surface),
-            "內容強調文字": (c.text_accent, surface),
+            "內容次要文字": (c.text_secondary, window),
+            "頂部按鈕": (c.text_primary, _over(c.control_hover, window)),
+            "面板次要文字": (c.text_secondary, surface),
+            "面板強調文字": (c.text_accent, surface),
             "標籤": (c.pill_fg, _over(c.pill_bg, surface)),
             "強調膠囊": (c.text_accent, c.accent_subtle),
         }
