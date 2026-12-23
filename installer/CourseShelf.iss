@@ -2,7 +2,7 @@
 ; 支援建立開始功能表與桌面捷徑，並於解除安裝時詢問使用者是否保留個人課程資料。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.9.5"
+  #define MyAppVersion "2.0.0"
 #endif
 
 ; 名稱跟著安裝語言走，內容在 [CustomMessages]
