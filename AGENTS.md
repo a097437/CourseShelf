@@ -137,7 +137,7 @@
 - **`QListView.setMovement` 會關掉拖曳**：設成 `Static` 時，`dragEnabled` 與檢視區的 `acceptDrops` 都會變成 False，要在它後面重新打開（見 `_apply_list_view_mode`）。拖曳要用滑鼠事件測，只呼叫 `startDrag` 或 `dropEvent` 測不出來。
 - **計時器一律指定綁定物件**：寫成 `QTimer.singleShot(毫秒, self, 函式)`。PySide6 6.9 不會在物件刪除後自動取消排程，觸發時會出現 `RuntimeError`。
 - **不要對 Qt 內部建立的選單呼叫 `QAction.menu()`**（例如選單列的「更多」按鈕）。PySide6 6.9 在暫時物件被回收時，會連帶刪掉真正的選單。
-- **簡體中文的字型**：正黑體的逗號與句號在字的正中間，所以簡體介面改用微軟雅黑（`fluent.apply_language_font`）。FluentQt 載入主題時會把系統字型排進替代清單，一定要在建立 `ThemeManager` 之前呼叫。
+- **簡體中文的字型**：正黑體的逗號與句號在字的正中間，所以簡體介面改用微軟雅黑（`fluent.apply_language_font`），網站的 `site/style.css` 也要把雅黑排在 `system-ui` 前面。FluentQt 載入主題時會把系統字型排進替代清單，一定要在建立 `ThemeManager` 之前呼叫。
 - **離屏模式的中文會變方框**：FluentQt 自帶的字型不含中文，桌面版靠 Windows 補字。測試與健檢截圖用的離屏模式沒有補字，判斷畫面時要用真正的 Windows 視窗。
 - **玻璃材質**：`ThemeColors.material` 是實際套用的材質，高對比或系統不支援時一定是實色。主視窗底層由 `MainWindow.paintEvent` 疊上 `glass_window`，詳細面板用 `Surface` 再疊上 `glass_surface`；課程卡片與工作視窗維持實色。
   - 透明程度的上限（`_CLEAREST`）是實測出來的，保證最差的背景下文字仍有 4.5:1。要改就要重新量測，並更新 `tests/test_window_glass.py` 的實測值。
@@ -220,6 +220,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 - **Google 登入已開放**：登入代碼已放進 GitHub 的加密設定，「品牌」頁也填好網址與網域（Google 接受 `github.io`）。應用程式的狀態是「實際運作中」，不需要送審。
   - 品牌還沒驗證，其他人登入時可能看不到程式名稱，但不影響登入。想驗證時，要先在 Google Search Console 證明網站是自己的。
 - **新截圖**：說明頁 4 張、網站 12 張都換成 v2.0.0 的畫面，簡體與英文頁的示範課程也改用該頁的語言。重拍的做法見「打包與發布」。
+- **網站與簡介的小修正**：簡體網頁改用微軟雅黑，標點不再跑到字的正中間；GitHub 專案簡介的「跨平台」改成「Windows」。
 - **尚未驗證**：真的從 v1.9.5 更新一次、重新登入 Windows 後的自動啟動，以及用測試名單以外的 Google 帳號登入。
 - **下一步**：沒有進行中的工作。
 

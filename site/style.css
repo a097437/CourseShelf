@@ -38,7 +38,8 @@ body {
   overflow-wrap: break-word;
 }
 
-:lang(zh-Hans) { font-family: "Segoe UI", system-ui, "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif; }
+/* 雅黑要排在 system-ui 前面：繁體 Windows 的 system-ui 是正黑體，逗號與句號會跑到字的正中間 */
+:lang(zh-Hans) { font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, "PingFang SC", "Noto Sans SC", sans-serif; }
 :lang(en) { line-height: 1.6; }
 
 .wrap { width: min(100% - 2.5rem, 68rem); margin-inline: auto; }
