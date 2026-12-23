@@ -50,7 +50,7 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 - **Course banner screenshot**: capture the course page's banner with its title and artist (1920 pixels wide) as the cover, and download it to your computer.
 - **Description and syllabus snapshots**: when a course link is read, its description and syllabus are saved as plain text, so you can still read, copy and search them after the page is gone.
 - **Library health check**: find missing folders, possible duplicate courses and unused images in the background, then fix them one by one or clean up in one step.
-- **Glass effect**: switch the window to soft glass (wallpaper tint) or clear glass (shows what is behind it), with a transparency slider. Needs Windows 11 22H2 or later.
+- **Glass effect**: switch the window to soft glass (wallpaper tint) or clear glass (shows what is behind it), with a transparency slider and a switch for Windows transparency effects. Needs Windows 11 22H2 or later.
 - **English, Traditional Chinese or Simplified Chinese UI**: switch the language in Settings → General; it applies after a restart.
 - **Start with Windows**: turn it on in Settings → General to open CourseShelf automatically after you sign in to Windows (off by default).
 - **Quick tour and user guide**: a short tour points out the main areas the first time you open CourseShelf. Press `F1` to search the guide, and use “Show me” to see where a feature is.
