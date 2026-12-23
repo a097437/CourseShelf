@@ -38,6 +38,8 @@
 | `courseshelf/search_sites.py` | 「找課程」的搜尋網站、中文關鍵字對照韓文與日文、翻譯網址的換算；只處理文字，不連網 |
 | `courseshelf/ui/browser_view.py`、`ui/browser_actions.py` | 前者是「找課程」的搜尋頁、網址列與網頁，後者是 `MainWindow` 的一部分（mixin）：切換畫面、加入收藏 |
 | `courseshelf/ui/webview2.py`、`ui/com.py` | 前者用 `ctypes` 呼叫 Windows 內建的瀏覽器（WebView2），後者是呼叫 COM 的共用做法，玻璃底板也用 |
+| `courseshelf/help_topics.py`、`ui/help_dialog.py` | 前者是使用說明的主題與搜尋（只處理文字），後者是使用說明視窗 |
+| `courseshelf/ui/tour.py`、`ui/guide_actions.py` | 前者是圈出位置的框與說明小卡，後者是 `MainWindow` 的一部分（mixin）：打開說明、新手導覽與「帶我去」的位置 |
 | `courseshelf/ui/window_corners.py`、`ui/glass_plate.py` | 主視窗的大圓角：前者擦掉四角、畫細邊框、讓圓弧邊緣仍可拖曳改變大小；後者是玻璃材質用的圓角底板 |
 | `courseshelf/ui/motion.py`、`ui/ghost.py` | **所有過場動畫**：前者是時間、淡入淡出、平順捲動與各種元件共用的做法；後者是關閉或縮小視窗後留在螢幕上、漸漸消失的那張圖 |
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
@@ -188,6 +190,17 @@
 - **沒有瀏覽器核心的電腦**會改用使用者平常的瀏覽器開啟。
 - 改動 `webview2.py` 或 `com.py` 後，要設 `QT_QPA_PLATFORM=windows` 跑 `tests/test_webview2.py` 與 `tests/test_window_corners.py`；離屏模式不會用到真正的瀏覽器。
 
+## 使用說明與新手導覽
+
+- **內容在 `i18n.py` 的 `help_*`**：`# ` 開頭是小標題；`{btn_add}` 這類會換成那個按鈕目前的名稱，按鈕改名時說明會跟著變。三種語言的小標題數量要相同（測試會檢查）。
+- **新增或修改功能時，說明也要一起改**：在 `help_topics.py` 找到對應的主題。畫面上有位置可以指的，填上 `GuideActions.spot` 認得的名稱，就會有「帶我去」；設定頁寫成 `open:頁面`。
+- **新的工作視窗要設 `help_topic`**，左下角才會有「？」與 F1。不需要說明的視窗要列在 `test_every_work_window_has_help_or_a_reason_not_to`。
+- **快捷鍵一覽直接讀選單**，不要另外寫一份；不在選單裡的操作才加進 `shortcut_groups`。
+- **位置每次重新找**（`Stop.find`），版面改變時才跟得上。收進「更多」的按鈕由 `_spot_or_more` 處理；看板與回收桶沒有的按鈕，會先回到全部課程。
+- **小卡固定指著自己的框，兩張輪流淡入淡出**：FluentQt 的 `CoachMark` 換目標時會滑過去，途中視窗裡只要有元件出現或消失就會跳到終點。框不用時大小是零、不藏起來，也是同樣的原因。
+- **導覽結束時要把焦點還回去**，否則會跑到搜尋框，接著按 Ctrl+V 就會貼到那裡。
+- **第一次使用**：`settings.json` 的 `guide_seen` 是 False 時，沒有課程的人會自動開始導覽，有課程的人只看到一次提示。測試裡的主視窗不會自己開始，要呼叫 `_offer_guide()`。
+
 ## 過場動畫與順暢度
 
 - **做法**：`ui/motion.py` 拍下改變前後的畫面，蓋上一層 `Veil` 漸漸換過去，底下的元件已經是最後的樣子。不要逐格改變寬高或重新排版。
@@ -198,7 +211,7 @@
   - 換內容：`swap`；位置會移動：`flow`；左右兩塊的分界移動：`sliding`；程式捲動：`glide`。
   - 自己寫的清單繼承 `SoftRows`，表格與樹狀繼承 `SoftTable`。FluentQt 自己建立的零件用 `soften_inside`，捲軸用 `soften_bars`（`WorkDialog` 已內建）。
 - **要螢幕上的畫面，一律用 `_on_screen` 或 `_picture_of`**：視窗還沒畫過時，直接向 `backingStore()` 要圖會當掉。帶有特效的 `DrawerView` 用 `render` 拍會是空白，要用 `grab`。
-- **FluentQt 自己建立的下拉清單，用 `findChildren(fluent.Popup)` 找不到**，要用 `motion._flyouts`；視窗裡一多了元件，它還會把自己移回最上層。
+- **FluentQt 自己建立的下拉清單，用 `findChildren(fluent.Popup)` 找不到**，要用 `motion._flyouts`（導覽小卡也算在內）；視窗裡一多了元件，它還會把自己移回最上層。
 - **視窗的不透明度停在 0.999**：設成 1.0 時 Windows 會換一種畫法，那一刻會閃一下。
 - **排版時會呼叫的函式（例如 `_fit`）只能設定真的變了的值**，否則會一直重新排版，把一個處理器核心用滿。
 - **拖動視窗邊緣**：內容沒變的區塊貼著原本的畫面（`corners.keep_still`、`motion.Still`），看板每一步只改一兩欄，放開才平分（`_LaneRow`）。
@@ -219,7 +232,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 1009 個測試（離屏模式會另外略過 7 個需要真正視窗的），必須全部通過才能提交。
+- 目前共 1067 個測試（離屏模式會另外略過 7 個需要真正視窗的），必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -244,6 +257,15 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-24 · Claude Code → Codex（使用說明與新手導覽）
+
+- **已完成**：應使用者要求擴充引導與說明，做法見「使用說明與新手導覽」。資料庫結構與備份格式沒有更動，`settings.json` 多了 `guide_seen`。
+- **順便修好**：還沒有課程時，Ctrl+V 會貼到搜尋框；視窗很矮時，收合的側邊欄圖示會疊在一起。
+- **目前狀態**：分支 `feat/guide`，接在 v2.1.0 的發布提交後面，更新紀錄也寫進 v2.1.0。使用者說先等等，所以 PR #18 還沒合併，v2.1.0 也還沒發布；推送、合併與發布前要再問一次。
+- **實測**：31 個「帶我去」在四種視窗大小與中英文都指得到位置，小卡沒有蓋住要說明的地方；玻璃材質、深色與高對比也看過。
+- **尚未驗證**：螢幕閱讀器實際念出小卡的內容。
+- **下一步**：給使用者看畫面，同意後把這個分支併進 PR #18 再發布。
 
 ### 2026-12-24 · Claude Code → Codex（在程式裡找課程，發布 v2.1.0）
 

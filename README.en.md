@@ -53,11 +53,13 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 - **Glass effect**: switch the window to soft glass (wallpaper tint) or clear glass (shows what is behind it), with a transparency slider. Needs Windows 11 22H2 or later.
 - **English, Traditional Chinese or Simplified Chinese UI**: switch the language in Settings → General; it applies after a restart.
 - **Start with Windows**: turn it on in Settings → General to open CourseShelf automatically after you sign in to Windows (off by default).
+- **Quick tour and user guide**: a short tour points out the main areas the first time you open CourseShelf. Press `F1` to search the guide, and use “Show me” to see where a feature is.
 
 ### Keyboard Shortcuts
 
 | Shortcut | Action |
 | :--- | :--- |
+| `F1` | Open the user guide |
 | `Ctrl+N` | Add a new course |
 | `Ctrl+V` | Quick-add from a copied course URL, Baidu/Google Drive share text, or clipboard image |
 | `Ctrl+F` / `Ctrl+K` | Focus the search bar |
