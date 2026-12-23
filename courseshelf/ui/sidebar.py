@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Callable
 
 import fluentqt as fluent
@@ -341,8 +342,10 @@ class SidebarPanel(QWidget):
     MIN_WIDTH = 200
     MAX_WIDTH = 320
     COMPACT_WIDTH = 52
-    DRAG_EDGE = 40  # 拖到離上下邊緣這麼近時自動捲動
-    DRAG_STEP = 7
+    DRAG_EDGE = 16  # 拖到離上下邊緣這麼近時自動捲動；不到半列，停在最後一列上時才不會捲走
+    DRAG_BEYOND = 40  # 稍微超出邊緣也算
+    DRAG_PAUSE = 250  # 毫秒；停這麼久才開始捲，只是經過時不會動
+    DRAG_STEP = 5
 
     def __init__(self, colors: ThemeColors = LIGHT_COLORS, parent=None) -> None:
         super().__init__(parent)
@@ -353,6 +356,8 @@ class SidebarPanel(QWidget):
         self._shown: dict[str, tuple] = {}
         self._cloud_writable: set[str] = set()
         self.checked_count: Callable[[], int] = lambda: 0  # 主視窗勾選了幾門課
+        self._drag_way = 0  # 拖曳時往哪個方向捲：-1 往上、1 往下
+        self._drag_since = 0.0
         self._drag_timer = QTimer(self)
         self._drag_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._drag_timer.setInterval(16)
@@ -397,21 +402,25 @@ class SidebarPanel(QWidget):
     # ---- 拖曳時捲動 ----
     def set_dragging(self, dragging: bool) -> None:
         """拖著課程靠近側欄的上下邊緣時自動捲動，下面的資料夾才放得到。"""
+        self._drag_way = 0
         if dragging:
             self._drag_timer.start()
         else:
             self._drag_timer.stop()
 
     def scroll_for_drag(self, pos: QPoint) -> None:
-        """pos：滑鼠在側欄捲動區裡的位置。"""
-        area = self.scroll.viewport().rect()
-        if not area.contains(pos):
-            return
-        bar = self.scroll.verticalScrollBar()
-        if pos.y() < self.DRAG_EDGE:
-            bar.setValue(bar.value() - self.DRAG_STEP)
-        elif pos.y() > area.height() - self.DRAG_EDGE:
-            bar.setValue(bar.value() + self.DRAG_STEP)
+        """pos：滑鼠在側欄捲動區裡的位置。一靠近就捲的話，要放的資料夾會從滑鼠底下跑掉。"""
+        area, way = self.scroll.viewport().rect(), 0
+        if 0 <= pos.x() < area.width():
+            if -self.DRAG_BEYOND <= pos.y() < self.DRAG_EDGE:
+                way = -1
+            elif area.height() - self.DRAG_EDGE <= pos.y() < area.height() + self.DRAG_BEYOND:
+                way = 1
+        if way != self._drag_way:
+            self._drag_way, self._drag_since = way, time.perf_counter()
+        if way and time.perf_counter() - self._drag_since >= self.DRAG_PAUSE / 1000:
+            bar = self.scroll.verticalScrollBar()
+            bar.setValue(bar.value() + way * self.DRAG_STEP)
 
     def _build_full(self) -> None:
         root = QVBoxLayout(self.full)
