@@ -70,7 +70,7 @@ def test_every_topic_is_complete_and_names_real_buttons(language) -> None:
         assert topic.title and topic.sections
         for section in topic.sections:
             assert section.title and section.body, section
-            assert not re.search(r"[{}&]|\.\.\.|…", section.title + section.body), section
+            assert not re.search(r"[{}]|&\w|\.\.\.|…|  ", section.title + section.body), section
     assert len({topic.key for topic in topics()}) == len(topics())
 
 
@@ -92,6 +92,7 @@ def test_button_names_have_no_menu_marks() -> None:
     assert plain("&Export backup...") == "Export backup"
     assert plain("＋ 新增第一門課程") == "新增第一門課程"
     assert plain("連結到期：") == "連結到期"
+    assert plain("Purchase & status") == "Purchase & status"
 
 
 def test_search_ignores_chinese_variants_and_puts_titles_first() -> None:
@@ -175,8 +176,23 @@ def test_show_me_always_points_at_something_visible(qapp, make_window, width, co
         if spot is None:
             assert key == "size" and width < 1100, key  # 空間不夠時，拉桿會先收起來
             continue
+        spot.scroll_into_view()
         area = spot.rect_in(window)
         assert area.width() > 10 and area.height() > 10, key
+
+
+def test_short_window_scrolls_to_the_place(qapp, make_window) -> None:
+    """視窗很矮時，左側的圖示不可疊在一起；要指的位置在畫面外就先捲過去。"""
+    window = make_window(800, 600)
+    bar = window.sidebar
+    assert bar.is_compact()
+    shown = [w for w in (bar.rail_expand, bar.rail_scroll, bar.rail_stats, bar.rail_settings) if w.isVisible()]
+    assert all(a.geometry().bottom() < b.geometry().top() for a, b in zip(shown, shown[1:]))
+    middle = [w for w in (bar.rail_list, bar.rail_folders, bar.rail_media, bar.rail_tags) if w.isVisible()]
+    assert all(a.geometry().bottom() < b.geometry().top() for a, b in zip(middle, middle[1:]))
+    spot = window.spot("folders")
+    spot.scroll_into_view()
+    assert spot.rect_in(window).height() >= bar.rail_folders.height() - 1
 
 
 def test_every_open_button_goes_to_a_real_settings_page() -> None:

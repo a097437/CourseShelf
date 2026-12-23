@@ -40,7 +40,7 @@ class _ButtonNames(dict):
 
 def plain(text: str) -> str:
     """選單與按鈕上的字，去掉快捷字母、刪節號、冒號與加號。"""
-    text = re.sub(r"\s*\(&\w\)", "", text).replace("&", "")
+    text = re.sub(r"\s*\(&\w\)|&(?=\w)", "", text)  # 「檔案(&F)」與「&File」；「A & B」要留著
     return text.strip(" .…:：＋+")
 
 

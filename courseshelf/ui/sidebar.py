@@ -562,34 +562,43 @@ class SidebarPanel(QWidget):
             on_click=lambda: self.collapse_requested.emit(False),
         )
         lay.addWidget(self.rail_expand)
-        self.rail_list = NavList(self.rail, name=S.nav_section_quick, icons_only=True)
+        # 視窗比較矮時放不下全部的圖示，中間這段可以捲動，統計與設定固定在下面
+        self.rail_scroll = scroll = ClearScroll(self.rail)
+        scroll.setHorizontalScrollMode(ClearScroll.ScrollMode.Disabled)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidgetResizable(True)
+        host = QWidget(scroll)
+        middle = QVBoxLayout(host)
+        middle.setContentsMargins(0, 0, 0, 0)
+        middle.setSpacing(6)
+        scroll.setWidget(host)
+        self.rail_list = NavList(host, name=S.nav_section_quick, icons_only=True)
         for key, label_attr, _tip in QUICK_VIEW_ITEMS:
             self.rail_list.add(getattr(S, label_attr), key, QUICK_ICONS[key], count=0)
         self.rail_list.fit_to_rows()
-        lay.addWidget(self.rail_list)
+        middle.addWidget(self.rail_list)
         subtle = ButtonStyle.Subtle
         self.rail_folders = button(
-            "", self.rail, icon="folder", style=subtle, tip=S.nav_section_folders, on_click=self._popup_folders
+            "", host, icon="folder", style=subtle, tip=S.nav_section_folders, on_click=self._popup_folders
         )
         self.rail_cloud = button(
-            "", self.rail, icon="cloud_drive", style=subtle, tip=S.nav_section_cloud, on_click=self._popup_cloud
+            "", host, icon="cloud_drive", style=subtle, tip=S.nav_section_cloud, on_click=self._popup_cloud
         )
         self.rail_cloud.hide()
         self.rail_media = button(
-            "", self.rail, icon="drive", style=subtle, tip=S.nav_section_media, on_click=self._popup_media
+            "", host, icon="drive", style=subtle, tip=S.nav_section_media, on_click=self._popup_media
         )
-        self.rail_tags = button("", self.rail, icon="tag", style=subtle, tip=S.nav_section_tags, on_click=self._popup_tags)
+        self.rail_tags = button("", host, icon="tag", style=subtle, tip=S.nav_section_tags, on_click=self._popup_tags)
         self.rail_stats = button(
             "", self.rail, icon="stats", style=subtle, tip=S.stats_title, on_click=self.stats_requested.emit
         )
         self.rail_settings = button(
             "", self.rail, icon="settings", style=subtle, tip=S.btn_settings, on_click=self.settings_requested.emit
         )
-        lay.addWidget(self.rail_folders)
-        lay.addWidget(self.rail_cloud)
-        lay.addWidget(self.rail_media)
-        lay.addWidget(self.rail_tags)
-        lay.addStretch(1)
+        for btn in (self.rail_folders, self.rail_cloud, self.rail_media, self.rail_tags):
+            middle.addWidget(btn)
+        middle.addStretch(1)
+        lay.addWidget(scroll, 1)
         lay.addWidget(self.rail_stats)
         lay.addWidget(self.rail_settings)
 

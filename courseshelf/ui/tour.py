@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import fluentqt as fluent
 from PySide6.QtCore import QObject, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from courseshelf.i18n import S
 from courseshelf.ui import motion
@@ -29,9 +29,21 @@ class Spot:
     part: QRect | None = None
 
     def rect_in(self, window: QWidget) -> QRect:
-        part = self.part if self.part is not None else self.widget.rect()
-        seen = QRect(self.widget.mapTo(window, part.topLeft()), part.size())
+        """在視窗裡看得到的範圍；捲到畫面外的部分不算。"""
+        seen, widget = QRect(self.part if self.part is not None else self.widget.rect()), self.widget
+        while widget is not window:
+            seen = seen.intersected(widget.rect()).translated(widget.pos())
+            widget = widget.parentWidget()
         return seen.intersected(window.rect())
+
+    def scroll_into_view(self) -> None:
+        part = self.part if self.part is not None else self.widget.rect()
+        area = self.widget.parentWidget()
+        while area is not None:
+            if isinstance(area, QScrollArea) and area.widget() is not None:
+                centre = self.widget.mapTo(area.widget(), part.center())
+                area.ensureVisible(centre.x(), centre.y(), 0, min(part.height(), area.viewport().height()) // 2 + 8)
+            area = area.parentWidget()
 
 
 @dataclass(frozen=True)
@@ -178,9 +190,11 @@ class Tour(QObject):
     def _go(self, at: int, step: int) -> bool:
         while 0 <= at < len(self._stops):
             spot = self._stops[at].find()
-            if spot is not None and not spot.rect_in(self._window).isEmpty():
-                self._show(at, spot)
-                return True
+            if spot is not None:
+                spot.scroll_into_view()
+                if not spot.rect_in(self._window).isEmpty():
+                    self._show(at, spot)
+                    return True
             at += step
         if step > 0:
             self.close()
