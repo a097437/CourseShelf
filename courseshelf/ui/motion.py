@@ -345,6 +345,45 @@ def _aligned(seen: QRect, window: QWidget) -> QRect:
     return QRect(left, top, right - left, bottom - top) & window.rect()
 
 
+_outside: list[tuple[QWidget, Callable[[], QImage | None]]] = []
+
+
+def draw_with(widget: QWidget, picture: Callable[[], QImage | None]) -> None:
+    """這個元件由 Windows 自己畫（「找課程」的網頁），Qt 的圖裡是空的；過場要用時改向 picture 要。"""
+    _outside.append((widget, picture))
+
+
+_Part = tuple[QWidget, QPoint, QImage]  # 元件、它在視窗裡的位置、畫面
+
+
+def _outside_parts(window: QWidget, box: QRect) -> list[_Part]:
+    """box 裡不是 Qt 畫的部分，現在是什麼樣子。"""
+    _outside[:] = [pair for pair in _outside if shiboken6.isValid(pair[0])]
+    parts = []
+    for widget, picture in _outside:
+        if widget.window() is window and widget.isVisible():
+            area = QRect(widget.mapTo(window, QPoint(0, 0)), widget.size())
+            if box.intersects(area) and (image := picture()) is not None:
+                parts.append((widget, area.topLeft(), image))
+    return parts
+
+
+def _fill_in(image: QImage, parts: list[_Part], origin: QPoint, ratio: float) -> QImage:
+    """把這些部分補進 Qt 的圖；origin 是圖的左上角在視窗裡的位置。"""
+    if not parts:
+        return image
+    own = image.devicePixelRatioF()
+    image = image.copy()
+    image.setDevicePixelRatio(1.0)
+    painter = QPainter(image)
+    for _widget, place, picture in parts:
+        at = place - origin
+        painter.drawImage(nearest_pixel(at.x() * ratio), nearest_pixel(at.y() * ratio), picture)
+    painter.end()
+    image.setDevicePixelRatio(own)
+    return image
+
+
 def _picture_of(window: QWidget, *, stale: bool = False) -> QImage | None:
     """視窗目前畫在螢幕上的整張圖。還沒畫過時是 None，這時向 Qt 要圖會讓程式當掉。
 
@@ -595,6 +634,7 @@ def transition(
         yield
         return
     before = _on_screen(window, box)
+    outside = _outside_parts(window, box)
     moving = _self_moving(area)
     started = time.perf_counter()
     entry = (window, box)
@@ -606,6 +646,8 @@ def transition(
         _settle(area)
     finally:
         _busy.remove(entry)
+    # 還看得到的會蓋在過場上面，補進去反而會留下舊位置的影子
+    before = _fill_in(before, [part for part in outside if not part[0].isVisible()], box.topLeft(), window.devicePixelRatioF())
     after = _shot(area, box, before)
     running = _running(window, seen)
     outer = _outer(running, seen, box)
@@ -866,7 +908,7 @@ def _on_focus_changed(old: QWidget | None, new: QWidget | None) -> None:
     if not _on:
         return
     for widget in (old, new):
-        if widget is not None and shiboken6.isValid(widget):
+        if widget is not None and shiboken6.isValid(widget) and all(widget is not own for own, _picture in _outside):
             outer = widget.parentWidget()
             if isinstance(outer, (fluent.ComboBox, fluent.AutoSuggestBox)):  # 底線畫在外面那一層
                 blend(outer)
@@ -1356,7 +1398,10 @@ def leave_behind(window: QWidget) -> Callable[..., None] | None:
     """
     finish(window, "window")
     image = _picture_of(window) if can_show(window) and QGuiApplication.platformName() == "windows" else None
-    return None if image is None else Ghost(int(window.winId()), image).leave
+    if image is None:
+        return None
+    image = _fill_in(image, _outside_parts(window, window.rect()), QPoint(0, 0), window.devicePixelRatioF())
+    return Ghost(int(window.winId()), image).leave
 
 
 # ----------------------------------------------------------------------

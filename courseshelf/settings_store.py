@@ -84,6 +84,9 @@ class AppSettings:
     rclone_backfill_archive: bool = True
     # v1.4 階段 6：介面語言（zh_TW／zh_CN／en），變更後重新啟動才套用
     language: str = DEFAULT_LANGUAGE
+    # 找課程：上次選的網站，以及要用 Google 翻譯顯示的網站（使用者按過「翻譯」才會記錄）
+    browser_site: str = ""
+    browser_translated: list[str] = field(default_factory=list)
 
     def get_theme_mode(self) -> ThemeMode:
         try:
@@ -187,6 +190,12 @@ class SettingsStore:
                 rclone_extra_args=str(raw.get("rclone_extra_args", "")),
                 rclone_backfill_archive=bool(raw.get("rclone_backfill_archive", True)),
                 language=normalize_language(raw.get("language", DEFAULT_LANGUAGE)),
+                browser_site=str(raw.get("browser_site", "")),
+                browser_translated=(
+                    [str(x) for x in raw["browser_translated"] if isinstance(x, str) and x]
+                    if isinstance(raw.get("browser_translated"), list)
+                    else []
+                ),
             )
         except (OSError, ValueError, TypeError):
             return AppSettings()

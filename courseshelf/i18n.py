@@ -229,7 +229,7 @@ class Strings:
     web_fetch_done_og: str = "✓ 已自動辨識網頁資訊並載入官方封面圖"
     web_fetch_done_screenshot: str = "✓ 已自動辨識網頁資訊並擷取主視覺橫幅截圖"
     web_fetch_done_text_only: str = "✓ 已自動辨識網頁標題／繪師（未取得封面圖，可改用「擷取網頁截圖」）"
-    web_fetch_failed: str = "無法自動讀取網頁資訊（可能需登入或網站防爬），可手動填寫或按「擷取網頁截圖」"
+    web_fetch_failed: str = "無法自動讀取網頁資訊（可能需登入或網站防爬），可改用「找課程」打開這一頁再加入收藏，或手動填寫"
     web_screenshot_failed: str = "無法擷取網頁截圖（請確認網址正確且本機已安裝 Edge 或 Chrome）。"
     web_fetch_list_page: str = "這是列出很多門課的分類頁，請點進其中一門課，再貼上那一頁的網址"
     img_ocr_loading: str = "正在離線辨識圖片中的課程標題、繪師與分類..."
@@ -435,6 +435,57 @@ class Strings:
     nav_all: str = "全部課程"
     nav_board: str = "流程看板"
     nav_board_tip: str = "依保存進度分成五欄，拖曳課程就能改狀態"
+    nav_browser: str = "找課程"
+    nav_browser_tip: str = "在程式裡搜尋課程網站，看到喜歡的就加入收藏"
+    action_view_browser: str = "找課程"
+    browser_title: str = "想找什麼課程？"
+    browser_intro: str = "搜尋課程網站，找到喜歡的就直接加入收藏。"
+    browser_search_hint: str = "輸入關鍵字，或貼上網址"
+    browser_search: str = "搜尋"
+    browser_sites: str = "搜尋哪個網站"
+    browser_words: str = "常用關鍵字"
+    browser_word_tip: str = "搜尋「{word}」"
+    browser_local_note: str = "登入狀態與瀏覽紀錄只存在這台電腦。"
+    browser_site_google: str = "Google"
+    fmt_browser_site: str = "{site} {area}"
+    browser_site_tip: str = "換個網站找同樣的關鍵字"
+    browser_address: str = "網址或關鍵字"
+    browser_back: str = "上一頁"
+    browser_forward: str = "下一頁"
+    browser_reload: str = "重新整理"
+    browser_stop: str = "停止載入"
+    browser_home: str = "回到搜尋頁"
+    browser_page: str = "網頁內容"
+    browser_translate: str = "翻譯"
+    browser_translate_tip: str = "用 Google 翻譯顯示這個網站，下次也會記得。網址和網頁內容會傳給 Google，翻譯時不能登入網站"
+    browser_original_tip: str = "顯示原本的網頁"
+    browser_add: str = "加入收藏"
+    browser_add_tip: str = "用這一頁的網址新增課程"
+    browser_add_list_tip: str = "先點進一門課程，再按這裡加入"
+    browser_add_wishlist: str = "加入願望清單"
+    browser_saved: str = "已收藏"
+    browser_saved_tip: str = "收藏簿裡已經有「{title}」，按一下查看"
+    browser_more: str = "更多瀏覽選項"
+    browser_open_outside: str = "用我的瀏覽器開啟"
+    browser_copy_address: str = "複製網址"
+    browser_address_copied: str = "已複製網址"
+    browser_clear: str = "清除瀏覽資料…"
+    browser_clear_title: str = "清除瀏覽資料？"
+    browser_clear_body: str = "會登出你在「找課程」裡登入的網站，並刪除瀏覽紀錄與暫存檔。收藏的課程不受影響。"
+    browser_clear_btn: str = "清除"
+    browser_cleared: str = "已清除瀏覽資料"
+    browser_clear_failed: str = "現在無法清除，請重新啟動程式後再試一次"
+    browser_korean: str = "韓文"
+    browser_japanese: str = "日文"
+    browser_english: str = "英文"
+    browser_chinese: str = "中文"
+    browser_word_changed: str = "已改用{language}「{words}」搜尋"
+    browser_word_missing: str = "{site} 要用{language}關鍵字才找得到，請改用{language}，或回到搜尋頁點常用關鍵字。"
+    browser_resume: str = "回到剛才的網頁"
+    browser_unavailable: str = "這台電腦的內建瀏覽器無法使用，所以改用你平常的瀏覽器開啟。"
+    browser_crashed: str = "網頁突然停止運作"
+    browser_crashed_body: str = "收藏的課程不受影響，重新載入就能繼續。"
+    browser_retry: str = "重新載入"
     nav_collapse: str = "收合側邊欄（Ctrl+B）"
     nav_expand: str = "展開側邊欄（Ctrl+B）"
     nav_wishlist: str = "願望清單"
@@ -1364,7 +1415,7 @@ ENGLISH: dict[str, str] = {
     "web_fetch_done_og": "✓ Filled in from the web page, with its official cover",
     "web_fetch_done_screenshot": "✓ Filled in from the web page, with a banner screenshot",
     "web_fetch_done_text_only": "✓ Filled in the title and artist (no cover found; try \"Take page screenshot\")",
-    "web_fetch_failed": "Couldn't read the page (it may need a login or block bots). Fill it in yourself or click \"Take page screenshot\"",
+    "web_fetch_failed": "Couldn't read the page (it may need a login or block bots). Open it in \"Find courses\" and add it from there, or fill it in yourself",
     "web_screenshot_failed": "Couldn't take a screenshot of the page (check the URL, and that Edge or Chrome is installed).",
     "web_fetch_list_page": "This page lists many courses. Open one of them and paste the URL of that page",
     "img_ocr_loading": "Reading the title, artist and category from the image offline...",
@@ -1537,6 +1588,57 @@ ENGLISH: dict[str, str] = {
     "nav_all": "All courses",
     "nav_board": "Pipeline board",
     "nav_board_tip": "Five columns by backup step; drag a course to change its status",
+    "nav_browser": "Find courses",
+    "nav_browser_tip": "Search course sites here and save the ones you like",
+    "action_view_browser": "Find courses",
+    "browser_title": "What do you want to learn?",
+    "browser_intro": "Search course sites and save the ones you like.",
+    "browser_search_hint": "Enter keywords or paste a link",
+    "browser_search": "Search",
+    "browser_sites": "Where to search",
+    "browser_words": "Common keywords",
+    "browser_word_tip": "Search for “{word}”",
+    "browser_local_note": "Sign-ins and history stay on this computer.",
+    "browser_site_google": "Google",
+    "fmt_browser_site": "{site} {area}",
+    "browser_site_tip": "Search the same keywords on another site",
+    "browser_address": "Address or keywords",
+    "browser_back": "Back",
+    "browser_forward": "Forward",
+    "browser_reload": "Reload",
+    "browser_stop": "Stop loading",
+    "browser_home": "Back to search",
+    "browser_page": "Web page",
+    "browser_translate": "Translate",
+    "browser_translate_tip": "Show this site through Google Translate and remember the choice. The address and page content are sent to Google, and you can’t sign in while translating",
+    "browser_original_tip": "Show the original page",
+    "browser_add": "Save course",
+    "browser_add_tip": "Add a course from this page",
+    "browser_add_list_tip": "Open a course first, then save it here",
+    "browser_add_wishlist": "Add to wishlist",
+    "browser_saved": "Saved",
+    "browser_saved_tip": "“{title}” is already in your library. Select to view it",
+    "browser_more": "More browsing options",
+    "browser_open_outside": "Open in my browser",
+    "browser_copy_address": "Copy link",
+    "browser_address_copied": "Link copied",
+    "browser_clear": "Clear browsing data…",
+    "browser_clear_title": "Clear browsing data?",
+    "browser_clear_body": "This signs you out of sites you used in Find courses and removes history and cached files. Your saved courses are not affected.",
+    "browser_clear_btn": "Clear",
+    "browser_cleared": "Browsing data cleared",
+    "browser_clear_failed": "Couldn’t clear it now. Restart the app and try again",
+    "browser_korean": "Korean",
+    "browser_japanese": "Japanese",
+    "browser_english": "English",
+    "browser_chinese": "Chinese",
+    "browser_word_changed": "Searching in {language}: “{words}”",
+    "browser_word_missing": "{site} needs {language} keywords. Try {language}, or pick a common keyword.",
+    "browser_resume": "Return to the page",
+    "browser_unavailable": "The built-in browser isn’t available on this computer, so the page opened in your usual browser.",
+    "browser_crashed": "The page stopped working",
+    "browser_crashed_body": "Your saved courses are not affected. Reload to continue.",
+    "browser_retry": "Reload",
     "nav_collapse": "Collapse sidebar (Ctrl+B)",
     "nav_expand": "Expand sidebar (Ctrl+B)",
     "nav_wishlist": "Wishlist",
@@ -2458,7 +2560,7 @@ SIMPLIFIED: dict[str, str] = {
     "web_fetch_done_og": "✓ 已自动识别网页信息并加载官方封面图",
     "web_fetch_done_screenshot": "✓ 已自动识别网页信息并截取主视觉横幅",
     "web_fetch_done_text_only": "✓ 已自动识别网页标题／画师（未获取封面图，可改用“截取网页”）",
-    "web_fetch_failed": "无法自动读取网页信息（可能需登录或网站防爬），可手动填写或按“截取网页”",
+    "web_fetch_failed": "无法自动读取网页信息（可能需登录或网站防爬），可改用“找课程”打开这一页再加入收藏，或手动填写",
     "web_screenshot_failed": "无法截取网页（请确认网址正确且本机已安装 Edge 或 Chrome）。",
     "web_fetch_list_page": "这是列出很多门课的分类页，请点进其中一门课，再粘贴那一页的网址",
     "img_ocr_loading": "正在离线识别图片中的课程标题、画师与分类...",
@@ -2623,6 +2725,57 @@ SIMPLIFIED: dict[str, str] = {
     "nav_all": "全部课程",
     "nav_board": "流程看板",
     "nav_board_tip": "按保存进度分成五栏，拖动课程就能改状态",
+    "nav_browser": "找课程",
+    "nav_browser_tip": "在程序里搜索课程网站，看到喜欢的就加入收藏",
+    "action_view_browser": "找课程",
+    "browser_title": "想找什么课程？",
+    "browser_intro": "搜索课程网站，找到喜欢的就直接加入收藏。",
+    "browser_search_hint": "输入关键词，或粘贴网址",
+    "browser_search": "搜索",
+    "browser_sites": "搜索哪个网站",
+    "browser_words": "常用关键词",
+    "browser_word_tip": "搜索“{word}”",
+    "browser_local_note": "登录状态和浏览记录只保存在这台电脑上。",
+    "browser_site_google": "Google",
+    "fmt_browser_site": "{site} {area}",
+    "browser_site_tip": "换个网站找同样的关键词",
+    "browser_address": "网址或关键词",
+    "browser_back": "上一页",
+    "browser_forward": "下一页",
+    "browser_reload": "刷新",
+    "browser_stop": "停止加载",
+    "browser_home": "回到搜索页",
+    "browser_page": "网页内容",
+    "browser_translate": "翻译",
+    "browser_translate_tip": "用 Google 翻译显示这个网站，下次也会记住。网址和网页内容会发送给 Google，翻译时不能登录网站",
+    "browser_original_tip": "显示原来的网页",
+    "browser_add": "加入收藏",
+    "browser_add_tip": "用这一页的网址新增课程",
+    "browser_add_list_tip": "先点进一门课程，再按这里加入",
+    "browser_add_wishlist": "加入心愿单",
+    "browser_saved": "已收藏",
+    "browser_saved_tip": "收藏簿里已经有“{title}”，点击查看",
+    "browser_more": "更多浏览选项",
+    "browser_open_outside": "用我的浏览器打开",
+    "browser_copy_address": "复制网址",
+    "browser_address_copied": "已复制网址",
+    "browser_clear": "清除浏览数据…",
+    "browser_clear_title": "清除浏览数据？",
+    "browser_clear_body": "会退出你在“找课程”里登录的网站，并删除浏览记录和缓存文件。收藏的课程不受影响。",
+    "browser_clear_btn": "清除",
+    "browser_cleared": "已清除浏览数据",
+    "browser_clear_failed": "现在无法清除，请重新启动程序后再试一次",
+    "browser_korean": "韩文",
+    "browser_japanese": "日文",
+    "browser_english": "英文",
+    "browser_chinese": "中文",
+    "browser_word_changed": "已改用{language}“{words}”搜索",
+    "browser_word_missing": "{site} 要用{language}关键词才找得到，请改用{language}，或回到搜索页点常用关键词。",
+    "browser_resume": "回到刚才的网页",
+    "browser_unavailable": "这台电脑的内置浏览器无法使用，所以改用你平时的浏览器打开。",
+    "browser_crashed": "网页突然停止运行",
+    "browser_crashed_body": "收藏的课程不受影响，重新加载就能继续。",
+    "browser_retry": "重新加载",
     "nav_collapse": "收起侧边栏（Ctrl+B）",
     "nav_expand": "展开侧边栏（Ctrl+B）",
     "nav_wishlist": "心愿单",

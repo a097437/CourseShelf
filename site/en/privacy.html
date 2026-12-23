@@ -30,7 +30,7 @@
   <main id="main" class="wrap">
     <article class="policy">
       <h1>Privacy policy</h1>
-      <p class="fine">Last updated: December 23, 2026</p>
+      <p class="fine">Last updated: December 24, 2026</p>
       <p>This policy explains how the Windows app CourseShelf (課程收藏簿) and this website handle data.</p>
       <ul class="summary">
         <li>CourseShelf has no server of its own. The developer never receives your course details, files or Google account data.</li>
@@ -71,9 +71,18 @@
       <ul>
         <li><strong>Sign out:</strong> in the app's cloud upload settings, choose “Sign out”. This deletes the sign-in credential and Google account data from your computer. Drive folder addresses saved with your courses stay until you remove them by editing the course.</li>
         <li><strong>Remove access:</strong> remove 課程收藏簿 on your <a href="https://myaccount.google.com/connections">Google Account connections page</a>. The app can then no longer access your Drive.</li>
+        <li><strong>Clear browsing data:</strong> choose “Clear browsing data” in “Find courses” to sign out of the sites you used there and delete history and cached files. Uninstalling the app also deletes them.</li>
         <li><strong>Delete everything:</strong> choose to delete your data when you uninstall, or delete the folder mentioned above yourself.</li>
       </ul>
       <p>Files you uploaded are yours. They stay in your Google Drive until you delete them there.</p>
+      <h2>Browsing sites in “Find courses”</h2>
+      <p>“Find courses” uses the browser engine built into Windows (Microsoft Edge WebView2). Pages load directly from each site to your computer. The developer cannot see what you search for or open.</p>
+      <ul>
+        <li><strong>Data on your computer:</strong> sign-ins, cookies, history and cached files are stored in <code>%LOCALAPPDATA%\CourseShelf\browser</code> and are never included in backups. The app does not save passwords you enter.</li>
+        <li><strong>Translation:</strong> only when you choose “Translate” for a site are its address and page content sent to Google Translate. The app keeps doing this for that site until you turn it off again.</li>
+        <li><strong>Saving a course:</strong> the app reads the title, instructor, price, cover and syllabus from the page you are viewing, on your computer.</li>
+        <li><strong>Safety checks:</strong> the Windows browser engine may send addresses and diagnostic data to Microsoft to check whether sites are safe and to keep the browser working. See the <a href="https://privacy.microsoft.com/privacystatement">Microsoft Privacy Statement</a>.</li>
+      </ul>
       <h2>Other times the app goes online</h2>
       <ul>
         <li><strong>Update checks:</strong> the app asks GitHub whether there is a new version. You can turn off automatic checks in Settings.</li>

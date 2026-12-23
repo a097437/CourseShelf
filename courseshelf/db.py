@@ -399,6 +399,7 @@ PRE_MIGRATION_BACKUP_KEEP = 5
 # 快速檢視（左側欄）的識別字
 QUICK_VIEW_ALL = "all"
 QUICK_VIEW_BOARD = "board"
+QUICK_VIEW_BROWSER = "browser"  # 找課程：清單維持全部課程，畫面換成瀏覽器
 QUICK_VIEW_WISHLIST = "wishlist"
 QUICK_VIEW_EXPIRING = "expiring"
 QUICK_VIEW_PENDING_WORK = "pending_work"

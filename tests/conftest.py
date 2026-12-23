@@ -32,7 +32,8 @@ from courseshelf.db import CourseDatabase
 from courseshelf.image_store import ImageStore
 from courseshelf.models import AnimationMode
 from courseshelf.paths import DataPaths
-from courseshelf.ui import motion
+from courseshelf.ui import browser_view, motion
+from fake_browser import FakeWeb
 from film import Film
 
 
@@ -80,6 +81,13 @@ def _own_startup_list(monkeypatch: pytest.MonkeyPatch):
         for key in [*keys, root]:
             with contextlib.suppress(FileNotFoundError):
                 winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_web_pages(monkeypatch: pytest.MonkeyPatch):
+    """「找課程」一律換成假的瀏覽器，不可連到真正的網站。"""
+    FakeWeb.made, FakeWeb.missing = [], False
+    monkeypatch.setattr(browser_view, "WebView", FakeWeb)
 
 
 @pytest.fixture(autouse=True)

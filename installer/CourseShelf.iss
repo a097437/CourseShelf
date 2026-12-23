@@ -95,6 +95,9 @@ Filename: "{app}\install.ini"; Section: "Setup"; Key: "Language"; String: "{cm:A
 
 [UninstallDelete]
 Type: files; Name: "{app}\install.ini"
+; 「找課程」的登入狀態與瀏覽紀錄；位置要和 courseshelf/paths.py 的 browser_dir 相同
+Type: filesandordirs; Name: "{localappdata}\CourseShelf\browser"
+Type: dirifempty; Name: "{localappdata}\CourseShelf"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent

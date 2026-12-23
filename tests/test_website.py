@@ -9,6 +9,7 @@ import pytest
 
 from courseshelf.gdrive import SCOPE
 from courseshelf.i18n import ENGLISH, SIMPLIFIED, Strings
+from courseshelf.paths import DataPaths, get_default_data_dir
 
 SITE = Path(__file__).parent.parent / "site"
 BASE = "https://a097437.github.io/CourseShelf/"
@@ -59,3 +60,25 @@ def test_app_opens_the_policy_in_its_own_language() -> None:
 def test_policy_names_the_permission_the_app_asks_for(folder) -> None:
     text = (SITE / folder / "privacy.html").read_text(encoding="utf-8")
     assert f"<code>{SCOPE.rsplit('/', 1)[1]}</code>" in text and " " not in SCOPE, "改了權限，政策也要一起改"
+
+
+@pytest.mark.parametrize("folder", FOLDERS)
+def test_policy_says_where_browsing_data_is_kept(folder, monkeypatch) -> None:
+    """「找課程」的瀏覽資料：政策、解除安裝與程式實際的位置要一致。"""
+    monkeypatch.delenv("COURSESHELF_DATA_DIR", raising=False)
+    monkeypatch.setattr("courseshelf.paths.platformdirs.user_data_dir", lambda name, *_, roaming, **__: (
+        f"C:/{'Roaming' if roaming else 'Local'}/{name}"
+    ))
+    assert DataPaths(get_default_data_dir()).browser_dir == Path("C:/Local/CourseShelf/browser")
+    text = (SITE / folder / "privacy.html").read_text(encoding="utf-8")
+    assert r"<code>%LOCALAPPDATA%\CourseShelf\browser</code>" in text
+    for name in ("WebView2", "https://privacy.microsoft.com/privacystatement", "Google"):
+        assert name in text
+    installer = (SITE.parent / "installer" / "CourseShelf.iss").read_text(encoding="utf-8-sig")
+    assert r'Type: filesandordirs; Name: "{localappdata}\CourseShelf\browser"' in installer
+
+
+def test_browsing_data_stays_with_a_custom_data_folder(tmp_path, monkeypatch) -> None:
+    assert DataPaths(tmp_path).browser_dir == tmp_path / "browser"
+    monkeypatch.setenv("COURSESHELF_DATA_DIR", str(tmp_path))
+    assert DataPaths(get_default_data_dir()).browser_dir == tmp_path / "browser"

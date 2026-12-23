@@ -35,6 +35,9 @@
 | `courseshelf/ui/course_list.py`、`ui/board_view.py`、`ui/board_actions.py` | 卡片、清單與看板共用的清單元件；流程看板的五欄；`MainWindow` 的一部分（mixin）：看板的切換、選取同步、移動與復原 |
 | `courseshelf/ui/editable_title.py`、`ui/stats_summary.py` | 點一下就能改名稱的標題、側欄的統計摘要 |
 | `courseshelf/ui/title_bar.py` | 主視窗頂部：置中的搜尋框、右上角的圓形按鈕，以及把視窗按鈕畫成圓形的 `RoundCaptionButtons` |
+| `courseshelf/search_sites.py` | 「找課程」的搜尋網站、中文關鍵字對照韓文與日文、翻譯網址的換算；只處理文字，不連網 |
+| `courseshelf/ui/browser_view.py`、`ui/browser_actions.py` | 前者是「找課程」的搜尋頁、網址列與網頁，後者是 `MainWindow` 的一部分（mixin）：切換畫面、加入收藏 |
+| `courseshelf/ui/webview2.py`、`ui/com.py` | 前者用 `ctypes` 呼叫 Windows 內建的瀏覽器（WebView2），後者是呼叫 COM 的共用做法，玻璃底板也用 |
 | `courseshelf/ui/window_corners.py`、`ui/glass_plate.py` | 主視窗的大圓角：前者擦掉四角、畫細邊框、讓圓弧邊緣仍可拖曳改變大小；後者是玻璃材質用的圓角底板 |
 | `courseshelf/ui/motion.py`、`ui/ghost.py` | **所有過場動畫**：前者是時間、淡入淡出、平順捲動與各種元件共用的做法；後者是關閉或縮小視窗後留在螢幕上、漸漸消失的那張圖 |
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
@@ -57,7 +60,7 @@
 
 ## 必須遵守的規則
 
-1. **禁止 WebView**：不可引入 QtWebEngine、QtWebView 或任何網頁元件，只用原生 Qt Widgets。
+1. **介面只用原生 Qt Widgets**：不可引入 QtWebEngine 或 QtWebView，也不可用網頁做介面。唯一的例外是「找課程」，用 Windows 內建的 WebView2 顯示外面的網站（使用者在 2026-12-23 決定），不可用在其他地方。
 2. **介面文字一律放進 `courseshelf/i18n.py`**，繁體中文、簡體中文與英文都要有：
    - 在 `Strings` 加欄位（中文預設值），並在 `ENGLISH` 加同名的英文、在 `SIMPLIFIED` 加同名的簡體中文（順序和 `Strings` 相同）。
    - 簡體中文要用大陸說法（軟體→软件、資料夾→文件夹、雲端→云盘、復原→撤销），引號用“”，不可只換字形。`tests/test_simplified_chinese.py` 會檢查用詞與殘留的繁體字。
@@ -69,7 +72,7 @@
 5. **備份完全向下相容**：舊版備份要能合併與還原。
 6. **不可碰使用者的真實資料夾** `%APPDATA%\CourseShelf`。手動啟動程式測試時，用環境變數 `COURSESHELF_DATA_DIR` 指到暫存資料夾。
 7. **不可覆寫使用者的系統剪貼簿**。測試若一定要用，先存起來、結束後還原；截圖腳本不可呼叫會寫入剪貼簿的功能。
-8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。也不可寫入真正的開機啟動清單，`conftest.py` 會自動換成測試專用的位置。
+8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。也不可寫入真正的開機啟動清單，`conftest.py` 會自動換成測試專用的位置。也不可打開真正的網站，「找課程」的瀏覽器會自動換成 `tests/fake_browser.py`。
 
 9. **刪除課程一律走回收桶**（`MainWindow.move_to_trash`）。`db.delete_course` 是永久刪除，只給 `delete_forever` 使用，它會先詢問並備份。
    - 新增查詢課程的 SQL 時，要排除 `deleted_at` 不是空白的課程；只有孤兒圖片檢查與備份需要包含回收桶。
@@ -172,6 +175,19 @@
   - 對方的 `robots.txt` 不允許程式讀取帶 `?sort=` 的網址。`/category_` 開頭的是分類頁，不讀取，只提醒使用者改貼單一課程。
 - **封面格式**：介面只能顯示 JPG、PNG、WebP 與 GIF，其他格式（例如 AVIF）由 `download_valid_image_bytes` 轉成 WebP。
 
+## 找課程（內建瀏覽器）
+
+- **瀏覽器核心**：直接呼叫 Windows 內建的 WebView2，不安裝套件，也不增加檔案。`webview2.py` 裡的編號是方法在官方 `WebView2.h` 裡的順序，錯一個就會當掉，新增呼叫時要逐一核對。
+- **`_WebHost` 必須是上層元件唯一的子元件**：網頁由 Windows 自己畫，旁邊只要有其他元件，Qt 就會把它們全部變成獨立的 Windows 元件，畫面會明顯變慢。Qt 的元件也不能蓋在網頁上，選單與下拉清單是獨立視窗，不受影響。
+- **網頁大小跟著 `WM_SIZE`，不要用 `resizeEvent`**：藏著時改變大小，`resizeEvent` 來得太早，再顯示時網頁會補不滿。
+- **過場動畫**：Qt 拍下的畫面裡，網頁那一塊是空的，由 `motion.draw_with` 登記的函式補上。
+- **看網頁時沒有選取的課程**（`_selection_for_view`），快捷鍵才不會動到看不見的課程。
+- **加入收藏**：把已經打開的網頁原始碼交給新增視窗（`page_html`），因為 Hahow、Udemy 這類網站不讓程式另外下載。翻譯後的網頁不可當成課程資料。
+- **新增搜尋網站**：放進 `search_sites.py`。先用中文與當地文字各搜尋一次，只認當地文字的網站要標明語言，並補上關鍵字對照。
+- **瀏覽資料**放在 `%LOCALAPPDATA%\CourseShelf\browser`。位置改變時，安裝檔、`scripts/check_installer.ps1` 與三種語言的隱私權政策要一起改（測試會檢查）。
+- **沒有瀏覽器核心的電腦**會改用使用者平常的瀏覽器開啟。
+- 改動 `webview2.py` 或 `com.py` 後，要設 `QT_QPA_PLATFORM=windows` 跑 `tests/test_webview2.py` 與 `tests/test_window_corners.py`；離屏模式不會用到真正的瀏覽器。
+
 ## 過場動畫與順暢度
 
 - **做法**：`ui/motion.py` 拍下改變前後的畫面，蓋上一層 `Veil` 漸漸換過去，底下的元件已經是最後的樣子。不要逐格改變寬高或重新排版。
@@ -203,7 +219,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 914 個測試（離屏模式會另外略過 3 個需要真正視窗的），必須全部通過才能提交。
+- 目前共 1009 個測試（離屏模式會另外略過 7 個需要真正視窗的），必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -228,6 +244,16 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-24 · Claude Code → Codex（在程式裡找課程）
+
+- **已完成**：左側「快速檢視」新增「找課程」，在程式裡搜尋課程網站，按「加入收藏」就帶入課程資料。做法見「找課程（內建瀏覽器）」。資料庫結構與備份格式沒有更動；選的網站與要翻譯的網站存在 `settings.json`。
+- **使用者的決定**：瀏覽器放進程式裡，不用平常的瀏覽器。看過使用者指定的 4K Video Downloader+，它自帶一整個瀏覽器（約 172 MB），所以改用 Windows 內建的，安裝檔不會變大。
+- **目前狀態**：分支 `feat/course-browser`，從 `feat/fast-campus` 開出，所以包含下面兩筆；已提交、尚未推送。版本仍是 v2.0.0。
+- **發布時要注意**：三種語言的隱私權政策已加上「找課程」，合併進 `main` 後網站會馬上更新，所以要和新版一起發布。
+- **實測**：用真實網站搜尋並加入 Fast Campus、Hahow 與 Udemy 的課程；Coloso 與 CLASS101 只確認讀得到課程資料。打包後的程式能打開網頁，關閉後沒有留下程序。
+- **尚未驗證**：在「找課程」裡登入網站、沒有瀏覽器核心的電腦（只用替代的瀏覽器測過），以及解除安裝時清除瀏覽資料（要等 GitHub Actions 檢查）。
+- **下一步**：等使用者決定是否推送、開 PR 與發布新版。
 
 ### 2026-12-23 · Claude Code → Codex（剛打開時四個圓角露出方形底色）
 

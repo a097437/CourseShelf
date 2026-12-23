@@ -46,6 +46,7 @@ _SITE_SUFFIX_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\s*[\|\-–—·•_]\s*(?:Coloso\.?(?:\s*(?:Global|Japan|Korea|台灣|日本|韓國))?)\s*$", re.I),
     re.compile(r"\s*[\|\-–—·•_]\s*(?:CLASS101(?:\+|Plus)?)\s*$", re.I),
     re.compile(r"\s*[\|\-–—·•_]\s*(?:Wingfox|翼狐网|翼狐網)\s*$", re.I),
+    re.compile(r"(?:\s*-\s*線上教學課程)?\s*-\s*Hahow 好學校\s*$"),
     re.compile(r"\s*[\|\-–—·•_]\s*(?:Udemy|Palmie|パルミー|Gumroad|BOOTH|Domestika|Hahow|PressPlay)\s*$", re.I),
     re.compile(r"\s*[\|\-–—·•_]\s*(?:哔哩哔哩|bilibili|嗶哩嗶哩|虎课网|藍鉛筆|蓝铅笔).*$", re.I),
 )
@@ -72,10 +73,14 @@ _BRAND_ONLY_TITLES: frozenset[str] = frozenset(
         "palmie",
         "domestika",
         "hahow",
+        "hahow 好學校",
         "gumroad",
         "booth",
     }
 )
+
+# 網站懷疑不是真人時先擋下來的「請稍候」頁面，不是課程內容
+_WAITING_TITLE_RE = re.compile(r"<title>\s*(?:Just a moment|請稍候|请稍候|しばらくお待ち|잠시만 기다리)", re.I)
 
 _IGNORED_BREADCRUMB_LABELS: frozenset[str] = frozenset(
     {
@@ -906,6 +911,8 @@ def parse_html_metadata(html_text: str, base_url: str) -> dict[str, object]:
         or instructor.casefold() in _BRAND_ONLY_TITLES
     ):
         instructor = parsed_url.guessed_instructor or ""
+    if instructor:  # 有些網站把講師接在課名後面
+        title = re.sub(rf"\s*\|\s*{re.escape(instructor)}\s*$", "", title) or title
 
     # 挑選真實封面圖（嚴格過濾官網通用預設 Logo 如 coloso-opengraph.png）
     image_candidates = [
@@ -1512,8 +1519,12 @@ def fetch_course_web_info(
     *,
     force_screenshot: bool = False,
     timeout: float = 12.0,
+    page_html: str = "",
 ) -> WebPageMetadata:
-    """深度擷取課程網頁標題、繪師、主分類標籤、價格、字幕、素材與無頂欄主視覺截圖／官方封面。"""
+    """深度擷取課程網頁標題、繪師、主分類標籤、價格、字幕、素材與無頂欄主視覺截圖／官方封面。
+
+    `page_html` 是「找課程」裡已經打開的網頁內容。有些網站不讓程式下載，只有這樣才讀得到。
+    """
     cleaned_url = url.strip()
     if not _is_http_url(cleaned_url):
         return WebPageMetadata(url=cleaned_url, error_message=S.err_invalid_url)
@@ -1534,8 +1545,12 @@ def fetch_course_web_info(
 
     # 1. 擷取靜態 HTML 與內嵌 JSON-LD / Next.js 結構化資料
     try:
-        raw_html, charset = _fetch_url_bytes(cleaned_url, max_bytes=_MAX_HTML_BYTES, timeout=timeout)
-        html_text = raw_html.decode(charset, errors="replace")
+        html_text = page_html
+        if not html_text:
+            raw_html, charset = _fetch_url_bytes(cleaned_url, max_bytes=_MAX_HTML_BYTES, timeout=timeout)
+            html_text = raw_html.decode(charset, errors="replace")
+        if _WAITING_TITLE_RE.search(html_text):
+            html_text = ""
         parsed = parse_html_metadata(html_text, cleaned_url)
         title = str(parsed.get("title") or "")
         instructor = str(parsed.get("instructor") or "")
@@ -1551,6 +1566,8 @@ def fetch_course_web_info(
     # 2. 若靜態 HTML 抓不到標題，嘗試以本機無頭瀏覽器補抓渲染後 DOM
     if not title:
         rendered_html = dump_rendered_dom_via_browser(cleaned_url, timeout=min(timeout, 12.0))
+        if _WAITING_TITLE_RE.search(rendered_html) and not force_screenshot:
+            return WebPageMetadata(url=cleaned_url)  # 截圖也只會拍到「請稍候」
         if rendered_html:
             parsed = parse_html_metadata(rendered_html, cleaned_url)
             title = str(parsed.get("title") or "")

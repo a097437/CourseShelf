@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 import os
 from typing import Callable
 
@@ -222,11 +223,13 @@ class CourseFormDialog(WorkDialog):
         outline_fetcher_fn: OutlineFetcherFn | None = None,
         auto_fetch_web: bool | None = None,
         initial_ownership: str = Ownership.OWNED.value,
+        page_html: str = "",
         parent=None,
     ) -> None:
         super().__init__(S.form_edit_title if course is not None else S.form_add_title, parent)
         self._db = db
         self._initial_ownership = initial_ownership
+        self._opened_page = (initial_url, page_html)  # 「找課程」已經打開的網頁，不必再下載一次
         self._image_store = image_store
         self._editing_course = course
         self._web_fetcher_fn: WebFetcherFn = web_fetcher_fn or fetch_course_web_info
@@ -763,6 +766,7 @@ class CourseFormDialog(WorkDialog):
         self._active_fetch_id += 1
         req_id = self._active_fetch_id
         self._last_fetched_url = url
+        page_html = self._opened_page[1] if url == self._opened_page[0] else ""
 
         self.btn_fetch_web.setEnabled(False)
         self.btn_fetch_web.setText(S.form_btn_fetch_web_busy)
@@ -776,7 +780,7 @@ class CourseFormDialog(WorkDialog):
             req_id,
             url,
             force_screenshot=force_screenshot,
-            fetcher_fn=self._web_fetcher_fn,
+            fetcher_fn=partial(self._web_fetcher_fn, page_html=page_html) if page_html else self._web_fetcher_fn,
         )
         _RUNNING_FETCH_THREADS.add(thread)
         thread.fetch_completed.connect(self._on_web_fetch_finished)

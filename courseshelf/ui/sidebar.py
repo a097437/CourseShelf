@@ -16,6 +16,7 @@ from courseshelf.db import (
     FOLDER_NONE,
     QUICK_VIEW_ALL,
     QUICK_VIEW_BOARD,
+    QUICK_VIEW_BROWSER,
     QUICK_VIEW_CLOUD,
     QUICK_VIEW_EXPIRING,
     QUICK_VIEW_NEEDS_REFILL,
@@ -62,6 +63,7 @@ ROW_HEIGHT = ITEM_HEIGHT + 4  # FluentQt 清單會在每列上下各加 2 像素
 QUICK_ICONS = {
     QUICK_VIEW_ALL: "library",
     QUICK_VIEW_BOARD: "board",
+    QUICK_VIEW_BROWSER: "browse",
     QUICK_VIEW_WISHLIST: "heart",
     QUICK_VIEW_EXPIRING: "clock",
     QUICK_VIEW_PENDING_WORK: "checklist",
@@ -74,6 +76,7 @@ QUICK_VIEW_ITEMS: tuple[tuple[str, str, str], ...] = (
     # (key, 名稱欄位, 提示欄位)
     (QUICK_VIEW_ALL, "nav_all", ""),
     (QUICK_VIEW_BOARD, "nav_board", "nav_board_tip"),
+    (QUICK_VIEW_BROWSER, "nav_browser", "nav_browser_tip"),
     (QUICK_VIEW_WISHLIST, "nav_wishlist", "nav_wishlist_tip"),
     (QUICK_VIEW_EXPIRING, "nav_expiring", "nav_expiring_tip"),
     (QUICK_VIEW_PENDING_WORK, "nav_pending_work", "nav_pending_work_tip"),
@@ -99,6 +102,7 @@ class NavList(motion.SoftRows, motion.Appears, fluent.ListView):
     def __init__(self, parent: QWidget, *, name: str, multi: bool = False, icons_only: bool = False) -> None:
         super().__init__(parent)
         self._icons_only = icons_only
+        self._multi = multi
         self._colors = LIGHT_COLORS
         self._model = QStandardItemModel(self)
         self.setModel(self._model)
@@ -117,7 +121,13 @@ class NavList(motion.SoftRows, motion.Appears, fluent.ListView):
         self._underlay: QColor | None = None
         self._can_drop: Callable[[str], bool] | None = None
         self._drop_row = -1
-        self.selectionModel().selectionChanged.connect(lambda *_: self.changed.emit())
+        self.selectionModel().selectionChanged.connect(self._on_selection_changed)
+
+    def _on_selection_changed(self, selected, _deselected) -> None:
+        if self._multi or len(self.selectedIndexes()) < 2:
+            self.changed.emit()
+        else:  # 朗讀程式會先清空再選；清空時已經退回第一項，只留下它要的
+            self.selectionModel().select(selected, QItemSelectionModel.SelectionFlag.ClearAndSelect)
 
     # ---- 內容 ----
     def clear(self) -> None:
@@ -419,7 +429,8 @@ class SidebarPanel(QWidget):
         self.quick_list = NavList(host, name=S.nav_section_quick)
         for key, label_attr, tip_attr in QUICK_VIEW_ITEMS:
             self.quick_list.add(
-                getattr(S, label_attr), key, QUICK_ICONS[key], count=0, tip=getattr(S, tip_attr) if tip_attr else ""
+                getattr(S, label_attr), key, QUICK_ICONS[key], count=None if key == QUICK_VIEW_BROWSER else 0,
+                tip=getattr(S, tip_attr) if tip_attr else "",
             )
         self.quick_list.fit_to_rows()
         self.btn_collapse = button(
@@ -809,7 +820,8 @@ class SidebarPanel(QWidget):
         motion.changing(self.section_quick)
         for nav in (self.quick_list, self.rail_list):
             for row in range(nav.count()):
-                nav.set_count(row, int(getattr(counts, nav.key(row), 0)))
+                if nav.key(row) != QUICK_VIEW_BROWSER:  # 找課程沒有數量
+                    nav.set_count(row, int(getattr(counts, nav.key(row), 0)))
 
     def quick_count(self, key: str) -> int:
         return self.quick_list.count_of(key)

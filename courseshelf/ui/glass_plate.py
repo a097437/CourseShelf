@@ -12,14 +12,13 @@ from ctypes import wintypes
 from functools import lru_cache
 import sys
 from typing import NamedTuple
-import uuid
 import winreg
 
 from PySide6.QtGui import QGuiApplication
 
 from courseshelf.logging_setup import get_logger
+from courseshelf.ui.com import P as _P, Com
 
-_P = ctypes.c_void_p
 _FLOAT = ctypes.c_float
 
 _ICOMPOSITOR = "b403ca50-7f8c-4e83-985f-cc45060036d8"
@@ -59,46 +58,8 @@ class _MonitorInfo(ctypes.Structure):
     _fields_ = [("size", wintypes.DWORD), ("area", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
 
 
-@lru_cache(maxsize=32)
-def _prototype(*types):
-    return ctypes.WINFUNCTYPE(ctypes.c_long, _P, *types)
-
-
-class _Com:
-    """Windows 物件的薄包裝：依編號呼叫方法，不用時自動歸還。失敗一律是 OSError。"""
-
-    def __init__(self, pointer) -> None:
-        if not pointer:
-            raise OSError("empty COM pointer")
-        self._p = _P(pointer.value if isinstance(pointer, _P) else pointer)
-
-    def call(self, index: int, *args, types=()) -> None:
-        table = ctypes.cast(self._p, ctypes.POINTER(ctypes.POINTER(_P))).contents
-        result = _prototype(*types)(table[index])(self._p, *args)
-        if result < 0:
-            raise OSError(f"COM method {index} failed: {result & 0xFFFFFFFF:#x}")
-
-    def get(self, index: int, *args, types=()) -> _Com:
-        out = _P()
-        self.call(index, *args, ctypes.byref(out), types=(*types, _P))
-        return _Com(out)
-
-    def cast(self, iid: str) -> _Com:
-        data = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(iid).bytes_le)
-        return self.get(0, ctypes.byref(data), types=(_P,))
-
-    def put(self, index: int, value: _Com) -> None:
-        self.call(index, value._p, types=(_P,))
-
-    def __del__(self) -> None:
-        pointer, self._p = getattr(self, "_p", None), None
-        if pointer and not sys.is_finalizing():
-            table = ctypes.cast(pointer, ctypes.POINTER(ctypes.POINTER(_P))).contents
-            ctypes.WINFUNCTYPE(ctypes.c_ulong, _P)(table[2])(pointer)
-
-
 @lru_cache(maxsize=1)
-def _compositor() -> _Com:
+def _compositor() -> Com:
     """整個程式共用一個；背後的訊息佇列要一直留著，所以不釋放。"""
     queue = _P()
     options = _QueueOptions(ctypes.sizeof(_QueueOptions), 2, 0)  # 在目前的執行緒；Qt 已經初始化 COM
@@ -112,7 +73,7 @@ def _compositor() -> _Com:
     base.WindowsDeleteString(name)
     if result < 0:
         raise OSError(f"Compositor unavailable: {result & 0xFFFFFFFF:#x}")
-    return _Com(made)
+    return Com(made)
 
 
 @lru_cache(maxsize=1)

@@ -52,12 +52,19 @@ $startup | Where-Object { -not (Test-Path $_) } | ForEach-Object { [void](New-It
 Set-ItemProperty $startup[0] -Name CourseShelf -Value "`"$(Join-Path $app 'CourseShelf.exe')`""
 Set-ItemProperty $startup[1] -Name CourseShelf -Type Binary -Value ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 
+# 用過「找課程」後會留下的登入狀態與瀏覽紀錄，解除安裝時也要刪除
+$browsing = Join-Path $env:LOCALAPPDATA "CourseShelf"
+[void](New-Item (Join-Path $browsing "browser\EBWebView") -ItemType Directory -Force)
+Set-Content (Join-Path $browsing "browser\EBWebView\Cookies") "test"
+
 Invoke-Setup (Join-Path $app "unins000.exe") @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
 Start-Sleep -Seconds 3
 foreach ($key in $startup) {
   if ((Get-Item $key).GetValueNames() -contains "CourseShelf") { throw "$key was left behind" }
 }
 Write-Host "OK  startup entries after uninstall"
+if (Test-Path $browsing) { throw "$browsing was left behind" }
+Write-Host "OK  browsing data after uninstall"
 Assert-Same (Get-Shortcuts $menu) @() "start menu after uninstall"
 Assert-Same (Get-Shortcuts $desktop) @() "desktop after uninstall"
 if (Test-Path (Join-Path $app "install.ini")) { throw "install.ini was left behind" }
