@@ -160,6 +160,7 @@ from courseshelf.ui.icons import make_icon
 from courseshelf.ui.image_drop import copy_image_to_clipboard, extract_clipboard_image_bytes
 from courseshelf.ui.board_actions import BoardActions
 from courseshelf.ui.browser_actions import BrowserActions
+from courseshelf.ui.guide_actions import GuideActions
 from courseshelf.ui.course_list import CourseListView
 from courseshelf.ui.library_actions import LibraryActions
 from courseshelf.ui.sidebar import SidebarPanel
@@ -215,7 +216,7 @@ class _UpdateCheckThread(QThread):
         self.check_finished.emit(res, self._manual)
 
 
-class MainWindow(BoardActions, BrowserActions, LibraryActions, CloudActions, Window):
+class MainWindow(BoardActions, BrowserActions, GuideActions, LibraryActions, CloudActions, Window):
     """課程收藏簿主視窗。
 
     頂部、左側導覽與中間的封面書架共用視窗底色，右側是課程詳細面板。
@@ -279,6 +280,7 @@ class MainWindow(BoardActions, BrowserActions, LibraryActions, CloudActions, Win
         self._handle_version_transition_safety_backup()
         self._init_library()
         self._init_cloud()
+        self._init_guide()
 
         self.setWindowTitle(S.app_title)
         self._fit_screen(self.screen().availableGeometry(), 1440, 900)
@@ -557,6 +559,15 @@ class MainWindow(BoardActions, BrowserActions, LibraryActions, CloudActions, Win
 
         # 說明選單
         help_menu = submenu(self.more_menu, S.menu_help)
+        self.act_help = QAction(S.action_help, self)
+        self.act_help.setShortcut(QKeySequence(Qt.Key.Key_F1))
+        self.act_help.triggered.connect(lambda: self.action_show_help())
+        self.act_tour = QAction(S.action_tour, self)
+        self.act_tour.triggered.connect(lambda: self.start_tour())
+        self.act_shortcuts = QAction(S.action_shortcuts, self)
+        self.act_shortcuts.triggered.connect(lambda: self.action_show_shortcuts())
+        help_menu.addActions([self.act_help, self.act_tour, self.act_shortcuts])
+        help_menu.addSeparator()
         self.act_check_update = QAction(S.action_check_update, self)
         self.act_check_update.triggered.connect(lambda: self.start_update_check(manual=True))
         help_menu.addAction(self.act_check_update)
@@ -694,6 +705,8 @@ class MainWindow(BoardActions, BrowserActions, LibraryActions, CloudActions, Win
         folder_menu.addSeparator()
         folder_menu.addActions([self.act_rename_folders, self.act_extract_archives])
         backup_menu.addActions([self.act_export, self.act_import])
+        help_menu.addActions([self.act_help, self.act_tour, self.act_shortcuts])
+        help_menu.addSeparator()
         help_menu.addActions([self.act_check_update, self.act_about])
         # 對整個資料庫做事的功能放在頂部；全部選項仍在「更多」裡，按鈕收起來時也找得到
         self.btn_folder_tools = self._title_menu_button("scan", S.title_folder_tools, folder_menu)
@@ -1031,6 +1044,7 @@ class MainWindow(BoardActions, BrowserActions, LibraryActions, CloudActions, Win
             [
                 button(S.empty_btn_add_first, self, style=ButtonStyle.Accent, on_click=self.action_add_course),
                 button(S.empty_btn_import, self, on_click=self.action_import_backup),
+                button(S.empty_btn_tour, self, on_click=self.start_tour),
             ],
             self.welcome_icon,
         )
@@ -2552,7 +2566,7 @@ class MainWindow(BoardActions, BrowserActions, LibraryActions, CloudActions, Win
         """跳出新版本視窗；正在填表單、開著選單或視窗縮到工作列時先等著，不打斷使用者。"""
         if self._pending_update is None:
             return
-        busy = QApplication.activeModalWidget() or QApplication.activePopupWidget()
+        busy = QApplication.activeModalWidget() or QApplication.activePopupWidget() or self.tour.is_running()
         if busy or not self.isVisible() or self.isMinimized():
             QTimer.singleShot(self.UPDATE_PROMPT_RETRY_MS, self, self._show_pending_update)
             return

@@ -217,6 +217,8 @@ def filter_tree_text(tree_text: str, needle: str) -> str:
 class FolderTreeDialog(WorkDialog):
     """離線檢視資料夾目錄樹（硬碟沒接上也能看），可篩選與複製。"""
 
+    help_topic = "files"
+
     def __init__(self, course: Course, tree_text: str, parent=None) -> None:
         super().__init__(S.tree_title.format(title=course.title), parent)
         from courseshelf.ui.detail_drawer import format_iso_to_local
@@ -269,6 +271,8 @@ _RENAME_STATUS_TEXT = {
 
 class RenameDialog(WorkDialog):
     """預覽並套用資料夾重新命名；套用後 renamed 存放 [(course_id, 新路徑)]。"""
+
+    help_topic = "files"
 
     def __init__(self, courses: list[Course], template: str = "", parent=None) -> None:
         super().__init__(S.rename_title, parent)
@@ -368,6 +372,8 @@ def _decode(data: bytes) -> str:
 
 class ExtractDialog(WorkDialog):
     """用 7-Zip／Bandizip 依序解壓資料夾內的壓縮檔，顯示進度，密碼錯誤時停下來。"""
+
+    help_topic = "files"
 
     def __init__(
         self,

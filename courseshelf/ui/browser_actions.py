@@ -24,6 +24,7 @@ class BrowserActions:
             "Ctrl+L": self.open_browser,
             "Ctrl+N": self.action_add_course,
             "Ctrl+B": self.act_collapse_sidebar.trigger,
+            "F1": self.action_show_help,
         }
         for nav in (self.sidebar.quick_list, self.sidebar.rail_list):
             nav.clicked.connect(lambda *_: view.focus_search() if self.shows_browser() else None)

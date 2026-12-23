@@ -203,6 +203,7 @@ def _options_combo(parent: QWidget, options: list[tuple[str, str]], name: str) -
 class CourseFormDialog(WorkDialog):
     """新增或編輯單門課程的對話框。"""
 
+    help_topic = "add"
     AUTO_FETCH_DEBOUNCE_MS = 450
     PAGE_BASIC = "basic"
     PAGE_FILES = "files"

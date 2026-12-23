@@ -54,6 +54,8 @@ from courseshelf.updater import GITHUB_RELEASES_PAGE_URL, download_update_instal
 class BackupImportModeDialog(WorkDialog):
     """詢問使用者要以「合併」還是「全部取代」方式匯入備份檔。"""
 
+    help_topic = "safe"
+
     def __init__(self, zip_filename: str, parent=None) -> None:
         super().__init__(S.import_mode_title, parent)
         self.setMinimumWidth(500)
@@ -177,6 +179,12 @@ class SettingsDialog(WorkDialog):
             button(S.settings_btn_close, self, style=ButtonStyle.Accent, on_click=self.accept), default=True
         )
         self.fit_to_screen(QSize(880, 620))
+
+    @property
+    def help_topic(self) -> str:
+        """說明翻到和目前這一頁有關的主題。"""
+        page = self.nav.key(self.pages.currentIndex())
+        return {self.PAGE_FOLDER: "files", self.PAGE_CLOUD: "cloud"}.get(page, "look")
 
     # ---- 各頁設定 ----
     def _card(

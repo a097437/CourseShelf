@@ -83,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         guard.activation_requested.connect(window.bring_to_front)
         window.show()
+        window.offer_guide()
         logger.info("CourseShelf v%s started (data_dir=%s)", __version__, paths.base_dir)
         return app.exec()
     except Exception as exc:

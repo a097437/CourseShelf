@@ -47,6 +47,6 @@ def test_unknown_icon_is_rejected(qapp) -> None:
 
 
 def test_no_icon_is_defined_without_being_used() -> None:
-    ui = Path(__file__).resolve().parents[1] / "courseshelf" / "ui"
-    source = "\n".join(p.read_text(encoding="utf-8") for p in ui.glob("*.py") if p.name != "icons.py")
+    package = Path(__file__).resolve().parents[1] / "courseshelf"
+    source = "\n".join(p.read_text(encoding="utf-8") for p in package.rglob("*.py") if p.name != "icons.py")
     assert [name for name in ICONS if not re.search(rf'"{name}"', source)] == []

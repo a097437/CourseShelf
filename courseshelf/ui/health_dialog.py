@@ -131,6 +131,7 @@ class HealthDialog(WorkDialog):
     編輯與刪除交給主視窗做（要一併更新封面快取與畫面），所以由外面傳入。
     """
 
+    help_topic = "safe"
     courses_changed = Signal()
     folder_bound = Signal(int)  # 換了新資料夾，主視窗要重新掃描內容
 

@@ -67,6 +67,7 @@ class AppSettings:
     auto_check_updates: bool = True
     skipped_update_version: str = ""
     last_app_version: str = ""
+    guide_seen: bool = False  # 新手導覽只會自動出現一次
     copy_image_mode: str = CopyImageMode.NONE.value
     # v1.4：右側詳細面板顯示與否、左側導覽收合的區段
     drawer_visible: bool = True
@@ -181,6 +182,7 @@ class SettingsStore:
                     else None
                 ),
                 sidebar_collapsed=bool(raw.get("sidebar_collapsed", False)),
+                guide_seen=bool(raw.get("guide_seen", False)),
                 search_outlines=bool(raw.get("search_outlines", True)),
                 folder_name_template=str(raw.get("folder_name_template", "")),
                 extractor_path=str(raw.get("extractor_path", "")),

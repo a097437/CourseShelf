@@ -49,6 +49,8 @@ class CopySelectDialog(WorkDialog):
     - ``checked_courses()``：最終勾選的課程物件（依候選清單順序）
     """
 
+    help_topic = "organize"
+
     def __init__(
         self,
         courses: list[Course],
