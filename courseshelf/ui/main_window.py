@@ -670,6 +670,7 @@ class MainWindow(BoardActions, BrowserActions, GuideActions, LibraryActions, Clo
         self.corners.stay_above(self.drawer_view)
         self.corners.keep_still(self.sidebar.scroll, self.drawer.scroll, *self.board.lanes)
         self.corners.on_drag = self.board.set_rolling
+        self.corners.on_settings = self.theme_manager.recheck_material
         # 等按兩下的時間過了才滑出，否則第二下會點到抽屜而不是課程卡片
         self._overlay_timer = QTimer(self)
         self._overlay_timer.setSingleShot(True)
@@ -2715,7 +2716,7 @@ class MainWindow(BoardActions, BrowserActions, GuideActions, LibraryActions, Clo
             QTimer.singleShot(0, self, self._sync_glass_lit)
             if self.isActiveWindow():
                 motion.recheck()
-                self.corners.recheck()
+                self.theme_manager.recheck_material()
                 self.drive.refresh(force=False)  # 在網頁上改過的資料夾，切回來就會更新
         elif event.type() == QEvent.Type.WindowStateChange:
             self.corners.sync()

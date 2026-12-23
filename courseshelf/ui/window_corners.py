@@ -18,7 +18,7 @@ import shiboken6
 
 from courseshelf.models import WindowMaterial
 from courseshelf.ui import motion
-from courseshelf.ui.glass_plate import GlassPlate, make_plate, plate_supported, window_dpi_scale
+from courseshelf.ui.glass_plate import GlassPlate, make_plate, window_dpi_scale
 from courseshelf.ui.theme import ThemeColors, current_colors
 
 RADIUS = 32
@@ -133,7 +133,7 @@ class _WindowMessages(QAbstractNativeEventFilter):
         elif msg.message in (_WM_ENTERSIZEMOVE, _WM_EXITSIZEMOVE):
             self._corners.drag(msg.message == _WM_ENTERSIZEMOVE)
         elif msg.message in _WM_SETTINGS:
-            QTimer.singleShot(0, self._corners, self._corners.recheck)
+            QTimer.singleShot(0, self._corners, lambda: self._corners.on_settings())
         if msg.message != _WM_NCHITTEST or not self._corners.is_round():
             return False, 0
         rect = wintypes.RECT()
@@ -163,6 +163,7 @@ class RoundCorners(QObject):
         self._still_areas: tuple[QWidget, ...] = ()
         self._held: list[motion.Still] = []
         self.on_drag: Callable[[bool], None] = lambda _going: None  # 使用者開始或結束拖動視窗
+        self.on_settings: Callable[[], None] = lambda: None  # Windows 的設定或電源狀態改變
         self._painted: QSize | None = None  # 拖動時，最近一次畫好的大小
         self.hwnd = 0
         self._corners = {key: _Border(window, key) for key in _HIT_CODES}
@@ -178,14 +179,7 @@ class RoundCorners(QObject):
     def _can_round(self) -> bool:
         if not corners_supported() or self._look is None:
             return False
-        return not self._look.is_glass or (plate_supported() and not self._plate_failed)
-
-    def recheck(self) -> None:
-        """使用者在 Windows 開關「透明效果」後，在玻璃底板與系統的玻璃之間切換。"""
-        if self._filter is not None and self._enabled != self._can_round():
-            self.set_look(self._look)
-            if self._plate is None:
-                self._window.reapplySystemBackdrop()  # 要等底板拿掉，否則又會被 hide_system_glass 關掉
+        return not self._look.is_glass or not self._plate_failed
 
     def has_plate(self) -> bool:
         return self._plate is not None
@@ -372,11 +366,12 @@ class RoundCorners(QObject):
         self.hide_system_glass()
 
     def hide_system_glass(self) -> None:
-        """系統的玻璃會填滿方形，有底板時要關掉，否則圓角外側會露出來。
+        """系統的玻璃會填滿方形，用大圓角時要關掉，否則圓角外側會露出來。
 
         FluentQt 在視窗剛打開與螢幕縮放改變後會再打開它一次，接著要求 Windows 重算外框，所以那時也要呼叫。
+        從玻璃換成實色時，FluentQt 過一下才會關掉它，中間會閃過方形的灰底，所以實色也要呼叫。
         """
-        if self._plate is not None:
+        if self._enabled:
             self._set_frame(SYSTEM_BACKDROP, 1)
 
     def _set_frame(self, key: int, value: int) -> None:

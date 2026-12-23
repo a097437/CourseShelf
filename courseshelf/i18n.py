@@ -361,12 +361,16 @@ class Strings:
     settings_material_solid: str = "實色（預設）"
     settings_material_mica: str = "柔和玻璃"
     settings_material_acrylic: str = "清透玻璃"
-    settings_material_desc: str = "「柔和玻璃」透出桌布的色調，「清透玻璃」透出視窗後面的畫面，Windows 的「透明效果」要開啟才看得到。"
+    settings_material_desc: str = "「柔和玻璃」透出桌布的色調，「清透玻璃」透出視窗後面的畫面。"
     settings_material_unsupported: str = "玻璃效果需要 Windows 11 22H2 以上的版本，這台電腦維持實色。"
     settings_material_high_contrast_note: str = "高對比模式固定使用實色。"
+    settings_material_windows_off: str = "Windows 的透明效果關著，先顯示實色。打開下面的開關就會變成玻璃。"
+    settings_material_paused: str = "省電模式與遠端桌面時，Windows 不提供透明效果，所以先顯示實色，結束後會自己恢復。"
     settings_transparency_label: str = "透明程度"
     settings_transparency_desc: str = "{percent}%。越右邊越透明，最透明時文字仍然清楚。"
-    settings_transparency_off: str = "選擇玻璃材質後才能調整。"
+    settings_transparency_off: str = "要選玻璃材質，而且看得到玻璃，才能調整。"
+    settings_windows_transparency_label: str = "Windows 透明效果"
+    settings_windows_transparency_desc: str = "打開才看得到玻璃。工作列與其他視窗也會一起改變。"
     settings_motion_label: str = "動畫效果"
     settings_motion_on: str = "開啟（預設）"
     settings_motion_system: str = "跟隨 Windows"
@@ -1394,7 +1398,8 @@ class Strings:
 # 換顏色
 在設定的「{settings_appearance_group}」選擇淺色、深色或高對比，也能換主題色系。
 # 讓視窗透出後面的畫面
-「{settings_material_label}」選玻璃，再用拉桿調整透明程度。Windows 的「透明效果」要打開才看得到。
+「{settings_material_label}」選玻璃，再用拉桿調整透明程度。
+「{settings_windows_transparency_label}」要打開才看得到玻璃。這是 Windows 的設定，工作列與其他視窗也會一起改變。
 # 關閉動畫
 覺得動畫太多，或電腦比較慢時，可以把「{settings_motion_label}」關掉。
 # 換語言
@@ -1689,12 +1694,16 @@ ENGLISH: dict[str, str] = {
     "settings_material_solid": "Solid (default)",
     "settings_material_mica": "Soft glass",
     "settings_material_acrylic": "Clear glass",
-    "settings_material_desc": "Soft glass picks up the wallpaper color; clear glass shows what is behind the window. Both need \"Transparency effects\" turned on in Windows.",
+    "settings_material_desc": "Soft glass picks up the wallpaper color; clear glass shows what is behind the window.",
     "settings_material_unsupported": "Glass needs Windows 11 22H2 or later. This PC keeps the solid look.",
     "settings_material_high_contrast_note": "High contrast always uses a solid background.",
+    "settings_material_windows_off": "Transparency is off in Windows, so the window stays solid. Turn on the switch below to see the glass.",
+    "settings_material_paused": "Windows pauses transparency during energy saver and remote desktop, so the window stays solid until that ends.",
     "settings_transparency_label": "Transparency",
     "settings_transparency_desc": "{percent}%. Drag right for more glass; text stays readable even at the maximum.",
-    "settings_transparency_off": "Choose a glass material to adjust this.",
+    "settings_transparency_off": "Available once a glass material is chosen and showing.",
+    "settings_windows_transparency_label": "Windows transparency effects",
+    "settings_windows_transparency_desc": "Needed to see the glass. The taskbar and other windows change too.",
     "settings_motion_label": "Animations",
     "settings_motion_on": "On (default)",
     "settings_motion_system": "Follow Windows",
@@ -2701,7 +2710,8 @@ Deleted courses go to “{nav_trash}” first. Press “{trash_restore}” to br
 # Change colors
 Under “{settings_appearance_group}” in Settings, choose light, dark or high contrast, and pick a color theme.
 # See through the window
-Choose a glass style under “{settings_material_label}”, then use the slider to set how clear it is. “Transparency effects” must be on in Windows.
+Choose a glass style under “{settings_material_label}”, then use the slider to set how clear it is.
+Turn on “{settings_windows_transparency_label}” to see the glass. It's a Windows setting, so the taskbar and other windows change too.
 # Turn off animations
 If there's too much movement or your PC is slow, turn off “{settings_motion_label}”.
 # Change the language
@@ -2999,12 +3009,16 @@ SIMPLIFIED: dict[str, str] = {
     "settings_material_solid": "纯色（默认）",
     "settings_material_mica": "柔和玻璃",
     "settings_material_acrylic": "清透玻璃",
-    "settings_material_desc": "“柔和玻璃”透出壁纸的色调，“清透玻璃”透出窗口后面的画面，需要打开 Windows 的“透明效果”才能看到。",
+    "settings_material_desc": "“柔和玻璃”透出壁纸的色调，“清透玻璃”透出窗口后面的画面。",
     "settings_material_unsupported": "玻璃效果需要 Windows 11 22H2 或更高版本，这台电脑保持纯色。",
     "settings_material_high_contrast_note": "高对比度模式固定使用纯色。",
+    "settings_material_windows_off": "Windows 的透明效果关着，先显示纯色。打开下面的开关就会变成玻璃。",
+    "settings_material_paused": "节电模式和远程桌面时，Windows 不提供透明效果，所以先显示纯色，结束后会自己恢复。",
     "settings_transparency_label": "透明程度",
     "settings_transparency_desc": "{percent}%。越往右越透明，最透明时文字仍然清晰。",
-    "settings_transparency_off": "选择玻璃材质后才能调整。",
+    "settings_transparency_off": "要选择玻璃材质，并且能看到玻璃，才能调整。",
+    "settings_windows_transparency_label": "Windows 透明效果",
+    "settings_windows_transparency_desc": "打开才看得到玻璃。任务栏和其他窗口也会一起改变。",
     "settings_motion_label": "动画效果",
     "settings_motion_on": "打开（默认）",
     "settings_motion_system": "跟随 Windows",
@@ -4003,7 +4017,8 @@ SIMPLIFIED: dict[str, str] = {
 # 换颜色
 在设置的“{settings_appearance_group}”选择浅色、深色或高对比度，也能换主题色系。
 # 让窗口透出后面的画面
-“{settings_material_label}”选择玻璃，再用滑块调整透明程度。Windows 的“透明效果”要打开才看得到。
+“{settings_material_label}”选择玻璃，再用滑块调整透明程度。
+“{settings_windows_transparency_label}”要打开才看得到玻璃。这是 Windows 的设置，任务栏和其他窗口也会一起改变。
 # 关闭动画
 觉得动画太多，或电脑比较慢时，可以把“{settings_motion_label}”关掉。
 # 换语言

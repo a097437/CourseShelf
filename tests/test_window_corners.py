@@ -4,6 +4,7 @@ import ctypes
 from ctypes import wintypes
 
 from fluentqt import Theme
+from fluentqt.windowing import BackdropEffect
 import pytest
 from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtGui import QGuiApplication, QImage, QRegion
@@ -11,7 +12,7 @@ from PySide6.QtWidgets import QWidget
 
 from courseshelf.models import ColorFamily, CourseInput, ThemeMode, WindowMaterial
 from courseshelf.settings_store import SettingsStore
-from courseshelf.ui import window_corners
+from courseshelf.ui import main_window, theme, window_corners
 from courseshelf.ui.glass_plate import make_plate
 from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.theme import ThemeManager, glass_supported, theme_colors
@@ -79,14 +80,15 @@ class _FakePlate:
 
 @pytest.fixture
 def plates(monkeypatch):
-    """`supported` 是 Windows 能不能提供模糊畫面，`working` 是底板做不做得出來。"""
-    state = {"supported": True, "working": True, "made": []}
+    """`transparency` 是 Windows 有沒有透明效果，`working` 是底板做不做得出來。"""
+    state = {"transparency": True, "working": True, "made": []}
 
     def make(*_args):
         state["made"].append(_FakePlate() if state["working"] else None)
         return state["made"][-1]
 
-    monkeypatch.setattr(window_corners, "plate_supported", lambda: state["supported"])
+    monkeypatch.setattr(theme, "glass_supported", lambda: True)
+    monkeypatch.setattr(theme, "transparency_enabled", lambda: state["transparency"])
     monkeypatch.setattr(window_corners, "make_plate", make)
     return state
 
@@ -122,21 +124,47 @@ def test_plate_goes_away_when_the_window_closes(qapp, glass_win, plates) -> None
     assert not plates["made"][0].alive
 
 
-def test_glass_falls_back_to_the_system_corners(glass_win, plates, monkeypatch) -> None:
-    """Windows 的「透明效果」關閉時改用系統的玻璃與小圓角，打開後會自己換回來。"""
-    corners, given_back = glass_win.corners, []
-    monkeypatch.setattr(glass_win, "reapplySystemBackdrop", lambda: given_back.append(corners.has_plate()))
-    plates["supported"] = False
-    corners.set_look(_look(WindowMaterial.ACRYLIC))
-    assert not corners.is_round() and _alphas(glass_win) == [255] * 4
-    plates["supported"] = True
-    corners.recheck()
-    assert corners.is_round() and corners.has_plate()
-    assert given_back == []  # 有底板時不可打開系統的玻璃
-    plates["supported"] = False
-    corners.recheck()
-    assert not corners.is_round() and not plates["made"][0].alive
-    assert given_back == [False]  # 底板拿掉之後才打開，否則會一起被關掉
+@pytest.mark.parametrize("material", [WindowMaterial.MICA, WindowMaterial.ACRYLIC])
+def test_no_transparency_in_windows_looks_like_solid(qapp, glass_win, plates, material) -> None:
+    """Windows 的「透明效果」關閉時，玻璃是一片不透明的灰色和小圓角，所以用實色與大圓角；打開後會自己換回來。"""
+    corners, themes = glass_win.corners, glass_win.theme_manager
+    solid, effect = themes.colors, main_window._BACKDROPS[material]
+
+    def windows_says(message: int, transparency: bool) -> None:
+        plates["transparency"] = transparency
+        corners.hwnd = 1234
+        msg = wintypes.MSG(hWnd=corners.hwnd, message=message)
+        corners._filter.nativeEventFilter(b"", ctypes.addressof(msg))
+        _settle(qapp)
+
+    plates["transparency"] = False
+    themes.set_material(material)
+    assert themes.material == material and themes.colors == solid  # 使用者選的還記著
+    assert plates["made"] == [] and glass_win.backdropEffect() == BackdropEffect.Solid
+    assert corners.is_round() and _alphas(glass_win) == [0, 0, 0, 0]
+
+    windows_says(0x001A, True)  # 使用者打開「透明效果」
+    assert corners.has_plate() and corners.is_round() and glass_win.backdropEffect() == effect
+    assert themes.colors.material == material and glass_win._glass_tint is not None
+
+    windows_says(0x0218, False)  # 進入省電模式
+    assert not plates["made"][0].alive and not corners.has_plate() and corners.is_round()
+    assert themes.colors == solid and glass_win.backdropEffect() == BackdropEffect.Solid
+    themes.set_material(WindowMaterial.SOLID)
+
+
+def test_unrelated_windows_settings_do_not_recolor(qapp, glass_win, plates) -> None:
+    """Windows 常常發出設定改變的通知；玻璃沒有變時，不可重新上色整個程式。"""
+    themes, recolored = glass_win.theme_manager, []
+    themes.set_material(WindowMaterial.ACRYLIC)
+    for mode in (ThemeMode.LIGHT, ThemeMode.HIGH_CONTRAST):  # 高對比固定用實色
+        themes.set_theme_mode(mode)
+        themes.theme_changed.connect(recolored.append)
+        themes.recheck_material()
+        themes.theme_changed.disconnect(recolored.append)
+    assert recolored == []
+    themes.set_theme_mode(ThemeMode.LIGHT)
+    themes.set_material(WindowMaterial.SOLID)
 
 
 def test_system_glass_is_hidden_again_when_the_frame_changes(glass_win, monkeypatch) -> None:
@@ -161,7 +189,6 @@ def test_system_glass_is_hidden_again_when_the_frame_changes(glass_win, monkeypa
 def test_broken_plate_is_not_retried(glass_win, plates) -> None:
     plates["working"] = False
     glass_win.corners.set_look(_look(WindowMaterial.ACRYLIC))
-    glass_win.corners.recheck()
     glass_win.corners.set_look(_look(WindowMaterial.MICA))
     assert plates["made"] == [None]
     assert not glass_win.corners.is_round() and _alphas(glass_win) == [255] * 4
@@ -201,8 +228,9 @@ def test_real_plate_stays_right_behind_its_window(qapp) -> None:
 
 def test_first_open_leaves_no_square_glass(qapp, temp_paths, db, image_store, monkeypatch) -> None:
     """系統的玻璃會填滿方形，有底板時一直都要關著；離屏模式沒有玻璃，用 QT_QPA_PLATFORM=windows 執行時才會檢查。"""
-    if not glass_supported() or not window_corners.plate_supported():
+    if not glass_supported():
         pytest.skip("需要真正的 Windows 視窗")
+    monkeypatch.setattr(theme, "transparency_enabled", lambda: True)  # 測試用的電腦可能關掉了「透明效果」
     themes = ThemeManager(qapp, ThemeMode.DARK, initial_material=WindowMaterial.ACRYLIC)
     window = MainWindow(temp_paths, db, image_store, SettingsStore(temp_paths.settings_path), themes,
                         enable_startup_update_check=False)
@@ -216,7 +244,7 @@ def test_first_open_leaves_no_square_glass(qapp, temp_paths, db, image_store, mo
         )
         return value.value
 
-    off, acrylic = 1, 3
+    off = 1
     window.show()
     assert window.corners.has_plate() and system_glass() == off
     themes.set_material(WindowMaterial.MICA)
@@ -225,11 +253,11 @@ def test_first_open_leaves_no_square_glass(qapp, temp_paths, db, image_store, mo
     themes.set_material(WindowMaterial.ACRYLIC)
     qapp.sendEvent(window, QEvent(QEvent.Type.DevicePixelRatioChange))  # 換到縮放比例不同的螢幕
     assert system_glass() == off
-    monkeypatch.setattr(window_corners, "plate_supported", lambda: False)
-    window.corners.recheck()
-    assert not window.corners.has_plate() and system_glass() == acrylic
-    monkeypatch.setattr(window_corners, "plate_supported", lambda: True)
-    window.corners.recheck()
+    monkeypatch.setattr(theme, "transparency_enabled", lambda: False)
+    themes.recheck_material()
+    assert not window.corners.has_plate() and window.corners.is_round() and system_glass() == off
+    monkeypatch.setattr(theme, "transparency_enabled", lambda: True)
+    themes.recheck_material()
     assert window.corners.has_plate() and system_glass() == off
     window.close()
 

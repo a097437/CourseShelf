@@ -32,7 +32,7 @@ from courseshelf.db import CourseDatabase
 from courseshelf.image_store import ImageStore
 from courseshelf.models import AnimationMode
 from courseshelf.paths import DataPaths
-from courseshelf.ui import browser_view, motion
+from courseshelf.ui import browser_view, glass_plate, motion
 from fake_browser import FakeWeb
 from film import Film
 
@@ -68,12 +68,14 @@ def image_store(temp_paths: DataPaths) -> ImageStore:
 
 
 @pytest.fixture(autouse=True)
-def _own_startup_list(monkeypatch: pytest.MonkeyPatch):
-    """不可動到使用者真正的開機啟動清單：測試改用自己的位置，結束後刪除。"""
+def _own_windows_settings(monkeypatch: pytest.MonkeyPatch):
+    """不可動到使用者真正的開機啟動清單與「透明效果」：測試改用自己的位置，結束後刪除。"""
     root = rf"Software\CourseShelf-Tests-{os.getpid()}"
-    keys = [rf"{root}\Run", rf"{root}\StartupApproved"]
+    keys = [rf"{root}\Run", rf"{root}\StartupApproved", rf"{root}\Personalize"]
     monkeypatch.setattr(autostart, "RUN_KEY", keys[0])
     monkeypatch.setattr(autostart, "APPROVED_KEY", keys[1])
+    monkeypatch.setattr(glass_plate, "PERSONALIZE_KEY", keys[2])
+    monkeypatch.setattr(glass_plate, "_announce_colors", lambda: None)
     yield
     if sys.platform == "win32":
         import winreg
