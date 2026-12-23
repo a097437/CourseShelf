@@ -15,6 +15,7 @@ from courseshelf.logging_setup import get_logger, install_global_excepthook, set
 from courseshelf.paths import DataPaths
 from courseshelf.settings_store import SettingsStore
 from courseshelf.single_instance import SingleInstanceGuard, server_name_for
+from courseshelf.ui import motion
 from courseshelf.ui.error_dialog import show_friendly_error
 from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.fluent import apply_language_font
@@ -57,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     try:
+        motion.apply(initial_settings.get_animation_mode())
         theme_manager = ThemeManager(
             app,
             initial_mode=initial_settings.get_theme_mode(),

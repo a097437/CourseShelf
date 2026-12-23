@@ -51,7 +51,7 @@ from courseshelf.ui.course_model import (
     SITE_LABEL_ROLE,
 )
 from courseshelf.ui.fluent import paint_chip
-from courseshelf.ui.icons import draw_icon, outline_and_filled
+from courseshelf.ui.icons import draw_icon, nearest_pixel, outline_and_filled
 from courseshelf.ui.steps import paint_steps, step_state
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors, Tone
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
@@ -346,6 +346,8 @@ class CourseItemDelegate(QStyledItemDelegate):
         self._changing = QTimer(self)
         self._changing.setSingleShot(True)
         self._changing.setInterval(200)
+        self._once: set[tuple] = set()  # 這段時間直接畫過一次的卡片
+        self._changing.timeout.connect(self._once.clear)
         self._card_size = CARD_SIZE_DEFAULT
         role = fluent.FontRole
         self._title_font = fluent.font_for_role(role.BodyStrong)
@@ -580,7 +582,7 @@ class CourseItemDelegate(QStyledItemDelegate):
             pixmap = self._picture(painter, rect.width(), rect.height(), back, lambda p: draw(p, local))
             self._pieces.put(key, pixmap)
         at = painter.deviceTransform().map(rect.topLeft())
-        _blit(painter, round(at.x()), round(at.y()), pixmap)
+        _blit(painter, nearest_pixel(at.x()), nearest_pixel(at.y()), pixmap)
 
     def _advance(self, text: str, *, title: bool = False) -> int:
         """文字的寬度；量一次之後記著。"""
@@ -628,11 +630,12 @@ class CourseItemDelegate(QStyledItemDelegate):
         # 縮放 125% 時格子會落在半個像素上，對齊整數位置文字才不會變糊
         to_device = painter.deviceTransform()
         at = to_device.map(QPointF(rect.topLeft()))
-        x, y = round(at.x()), round(at.y())
+        x, y = nearest_pixel(at.x()), nearest_pixel(at.y())
         shift = to_device.inverted()[0].map(QPointF(x, y)) - QPointF(rect.topLeft())
         draw = self._paint_grid_card if grid else self._paint_list_row
         pixmap = self._cards.get(key)
-        if pixmap is None and self._changing.isActive():
+        if pixmap is None and self._changing.isActive() and key not in self._once:
+            self._once.add(key)  # 同樣大小又出現一次，才值得另外存起來
             painter.translate(shift)
             painter.save()
             draw(painter, QRect(rect.topLeft(), size), course, site_label, state, expiry, info)

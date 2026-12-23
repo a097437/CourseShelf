@@ -366,6 +366,12 @@ class Strings:
     settings_transparency_label: str = "透明程度"
     settings_transparency_desc: str = "{percent}%。越右邊越透明，最透明時文字仍然清楚。"
     settings_transparency_off: str = "選擇玻璃材質後才能調整。"
+    settings_motion_label: str = "動畫效果"
+    settings_motion_on: str = "開啟（預設）"
+    settings_motion_system: str = "跟隨 Windows"
+    settings_motion_off: str = "關閉"
+    settings_motion_desc: str = "視窗、選單與面板打開、關閉和切換時，會平順地過場。"
+    settings_motion_system_off: str = "Windows 的「動畫效果」目前是關閉的，所以不會播放動畫。"
     settings_update_group: str = "關於與更新"
     settings_current_version_label: str = "目前版本：v{version}"
     settings_auto_check_checkbox: str = "啟動程式時自動在背景檢查新版本"
@@ -1465,6 +1471,12 @@ ENGLISH: dict[str, str] = {
     "settings_transparency_label": "Transparency",
     "settings_transparency_desc": "{percent}%. Drag right for more glass; text stays readable even at the maximum.",
     "settings_transparency_off": "Choose a glass material to adjust this.",
+    "settings_motion_label": "Animations",
+    "settings_motion_on": "On (default)",
+    "settings_motion_system": "Follow Windows",
+    "settings_motion_off": "Off",
+    "settings_motion_desc": "Windows, menus and panels open, close and switch smoothly.",
+    "settings_motion_system_off": "\"Animation effects\" is turned off in Windows, so nothing is animated.",
     "settings_update_group": "About and updates",
     "settings_current_version_label": "Current version: v{version}",
     "settings_auto_check_checkbox": "Check for new versions in the background at startup",
@@ -2548,6 +2560,12 @@ SIMPLIFIED: dict[str, str] = {
     "settings_transparency_label": "透明程度",
     "settings_transparency_desc": "{percent}%。越往右越透明，最透明时文字仍然清晰。",
     "settings_transparency_off": "选择玻璃材质后才能调整。",
+    "settings_motion_label": "动画效果",
+    "settings_motion_on": "打开（默认）",
+    "settings_motion_system": "跟随 Windows",
+    "settings_motion_off": "关闭",
+    "settings_motion_desc": "窗口、菜单和面板打开、关闭和切换时，会平滑过渡。",
+    "settings_motion_system_off": "Windows 的“动画效果”目前是关闭的，所以不会播放动画。",
     "settings_update_group": "关于与更新",
     "settings_current_version_label": "当前版本：v{version}",
     "settings_auto_check_checkbox": "启动程序时自动在后台检查新版本",

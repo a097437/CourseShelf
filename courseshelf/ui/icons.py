@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 import json
+import math
 
 import fluentqt
 from PySide6.QtCore import QFile, QIODevice, QPointF, QRectF, Qt
@@ -124,6 +125,11 @@ def outline_and_filled(name: str) -> tuple[QPainterPath, QPainterPath]:
     return outline, filled
 
 
+def nearest_pixel(value: float) -> int:
+    """四捨五入到螢幕像素。不用 round()：它遇到 .5 會取偶數，同一張卡片畫在不同地方時會差一個像素。"""
+    return math.floor(value + 0.5)
+
+
 def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None:
     """在 rect 正中央畫出指定圖示。"""
     side = min(rect.width(), rect.height())
@@ -134,7 +140,7 @@ def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None
     from_device, invertible = to_device.inverted()
     if invertible:
         point = to_device.map(origin)
-        origin = from_device.map(QPointF(round(point.x()), round(point.y())))
+        origin = from_device.map(QPointF(nearest_pixel(point.x()), nearest_pixel(point.y())))
 
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)

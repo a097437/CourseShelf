@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 import fluentqt as fluent
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QImageReader, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
@@ -157,14 +157,22 @@ def expiry_message(course: Course, today: date | None = None) -> tuple[str, bool
 
 
 class _Cover(QWidget):
-    """16:9 封面（沒有圖片時顯示講師色塊）；高度由面板依寬度設定。"""
+    """16:9 封面（沒有圖片時顯示講師色塊）；高度跟著寬度走，捲軸出現讓內容變窄時也一樣。"""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._pixmap: QPixmap | None = None
         self._label = ""
         self._bg = "#3A4A6B"
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        return round(width * 9 / 16)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(240, self.heightForWidth(240))
 
     def set_cover(self, pixmap: QPixmap | None, instructor: str, title: str) -> None:
         self._pixmap = pixmap
@@ -434,6 +442,10 @@ class DetailDrawer(Surface):
     def course(self) -> Course | None:
         return self._course
 
+    def content_rect(self) -> QRect:
+        """換課程時會移動的範圍；外框、標頭與底部的按鈕不動。"""
+        return self.scroll.geometry()
+
     def set_overlay(self, overlay: bool) -> None:
         self.header.setVisible(overlay)
 
@@ -499,14 +511,6 @@ class DetailDrawer(Surface):
     def _content_width(self) -> int:
         m = self.body_layout.contentsMargins()
         return max(120, self.scroll.viewport().width() - m.left() - m.right())
-
-    def _fit_cover(self) -> None:
-        if self.cover is not None:
-            self.cover.setFixedHeight(round(self._content_width() * 9 / 16))
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self._fit_cover()
 
     def _load_cover(self, course: Course) -> QPixmap | None:
         name = course.image_filename
@@ -686,7 +690,6 @@ class DetailDrawer(Surface):
     def _build_header(self, course: Course) -> None:
         self.cover = self._put("cover", self._make_cover)
         self.cover.set_cover(self._load_cover(course), course.instructor, course.title)
-        self._fit_cover()
         has_file, policy = self._has_cover_file(course), Qt.ContextMenuPolicy
         self.cover.setToolTip(S.cover_copy_tip if has_file else "")
         self.cover.setContextMenuPolicy(policy.CustomContextMenu if has_file else policy.DefaultContextMenu)

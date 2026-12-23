@@ -8,20 +8,28 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+from functools import lru_cache
 import sys
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen, QWindow
 from PySide6.QtWidgets import QWidget
+import shiboken6
 
 from courseshelf.models import WindowMaterial
+from courseshelf.ui import motion
 from courseshelf.ui.glass_plate import GlassPlate, make_plate, plate_supported, window_dpi_scale
 from courseshelf.ui.theme import ThemeColors, current_colors
 
 RADIUS = 32
 GRIP = 10  # 圓角邊緣往內這麼多，仍可以拖曳改變大小
 _WM_NCHITTEST = 0x0084
+_WM_WINDOWPOSCHANGING = 0x0046
 _WM_WINDOWPOSCHANGED = 0x0047
+_WM_QUERYOPEN = 0x0013  # 正要從工作列還原
+_WM_ENTERSIZEMOVE, _WM_EXITSIZEMOVE = 0x0231, 0x0232
+_NO_SIZE, _NO_MOVE, _STATE_CHANGED = 0x0001, 0x0002, 0x8000
+JUMP = 64  # 位置或大小一次變這麼多像素，就是最大化、貼齊邊緣這類動作
 # Windows 的設定（包括「透明效果」）或電源狀態改變
 _WM_SETTINGS = (0x001A, 0x0218)
 # （在右邊, 在下面）: Windows 的四個角
@@ -47,6 +55,21 @@ def corner_at(x: float, y: float, width: float, height: float, radius: float, gr
     return (right, bottom) if dx * dx + dy * dy >= (radius - grip) ** 2 else None
 
 
+def _center(right: bool, bottom: bool) -> QPointF:
+    """圓心在那個角的小元件裡的位置。"""
+    return QPointF(0 if right else RADIUS, 0 if bottom else RADIUS)
+
+
+@lru_cache(maxsize=4)
+def _outside(right: bool, bottom: bool, width: int, height: int) -> QPainterPath:
+    """圓弧外側要擦掉的範圍；每次重畫視窗都要用，算一次就好。"""
+    outside, circle = QPainterPath(), QPainterPath()
+    # 縮放 125% 時視窗邊緣會落在半個像素上，擦的範圍要多出去一點，才不會留下一條淡淡的線
+    outside.addRect(QRectF(0, 0, width, height).adjusted(-2, -2, 2, 2))
+    circle.addEllipse(_center(right, bottom), RADIUS, RADIUS)
+    return outside.subtracted(circle)
+
+
 class _Border(QWidget):
     """蓋在視窗邊緣的一小塊：四條細邊，或擦掉圓弧外側的四個角。不接收滑鼠。"""
 
@@ -63,20 +86,28 @@ class _Border(QWidget):
             painter.fillRect(self.rect(), color)
             painter.end()
             return
-        right, bottom = self._corner
-        center = QPointF(0 if right else RADIUS, 0 if bottom else RADIUS)
-        outside, circle = QPainterPath(), QPainterPath()
-        # 縮放 125% 時視窗邊緣會落在半個像素上，擦的範圍要多出去一點，才不會留下一條淡淡的線
-        outside.addRect(QRectF(self.rect()).adjusted(-2, -2, 2, 2))
-        circle.addEllipse(center, RADIUS, RADIUS)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         # 所有元件畫在同一張畫面上，最後在這裡把角落擦成透明，底下是什麼元件都有效
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
-        painter.fillPath(outside.subtracted(circle), QColor(Qt.GlobalColor.black))
+        painter.fillPath(_outside(*self._corner, self.width(), self.height()), QColor(Qt.GlobalColor.black))
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
         painter.setPen(QPen(color, 1.0))
-        painter.drawEllipse(center, RADIUS - 0.5, RADIUS - 0.5)
+        painter.drawEllipse(_center(*self._corner), RADIUS - 0.5, RADIUS - 0.5)
         painter.end()
+
+
+class WindowPos(ctypes.Structure):
+    _fields_ = [
+        ("hwnd", wintypes.HWND), ("after", wintypes.HWND), ("x", ctypes.c_int), ("y", ctypes.c_int),
+        ("cx", ctypes.c_int), ("cy", ctypes.c_int), ("flags", wintypes.UINT),
+    ]
+
+
+def windows_animates_moves() -> bool:
+    """使用者在 Windows 的「視窗最大化和最小化時顯示動畫」是不是開著。"""
+    size_and_value = (ctypes.c_uint * 2)(8, 0)
+    ctypes.windll.user32.SystemParametersInfoW(0x0048, 8, size_and_value, 0)  # SPI_GETANIMATION
+    return bool(size_and_value[1])
 
 
 class _WindowMessages(QAbstractNativeEventFilter):
@@ -92,6 +123,12 @@ class _WindowMessages(QAbstractNativeEventFilter):
             return False, 0
         if msg.message == _WM_WINDOWPOSCHANGED:
             self._corners.follow()
+        elif msg.message == _WM_WINDOWPOSCHANGING:
+            self._corners.about_to_move(WindowPos.from_address(msg.lParam))
+        elif msg.message == _WM_QUERYOPEN:
+            self._corners.about_to_restore()
+        elif msg.message in (_WM_ENTERSIZEMOVE, _WM_EXITSIZEMOVE):
+            self._corners.drag(msg.message == _WM_ENTERSIZEMOVE)
         elif msg.message in _WM_SETTINGS:
             QTimer.singleShot(0, self._corners, self._corners.recheck)
         if msg.message != _WM_NCHITTEST or not self._corners.is_round():
@@ -118,6 +155,12 @@ class RoundCorners(QObject):
         self._look: ThemeColors | None = None
         self._plate: GlassPlate | None = None
         self._plate_failed = False
+        self._plate_busy = False  # 玻璃底板正在播放過場，不跟著主視窗跳
+        self.dragging = False
+        self._still_areas: tuple[QWidget, ...] = ()
+        self._held: list[motion.Still] = []
+        self.on_drag: Callable[[bool], None] = lambda _going: None  # 使用者開始或結束拖動視窗
+        self._painted: QSize | None = None  # 拖動時，最近一次畫好的大小
         self.hwnd = 0
         self._corners = {key: _Border(window, key) for key in _HIT_CODES}
         self._edges = [_Border(window) for _ in range(4)]
@@ -144,8 +187,104 @@ class RoundCorners(QObject):
         return self._plate is not None
 
     def follow(self) -> None:
-        if self._plate is not None:
+        if self._plate is not None and not self._plate_busy:
             self._plate.follow()
+
+    def fade(self, opacity: float) -> None:
+        """主視窗淡入淡出時，玻璃底板跟著一起。"""
+        if self._plate is not None:
+            self._plate.fade(opacity)
+
+    # 用滑鼠拖動 --------------------------------------------------------
+
+    def keep_still(self, *areas: QWidget) -> None:
+        """拖動邊緣改變大小時內容不會變的地方（見 motion.Still）；拖動期間貼著原本的畫面，每一格才來得及畫完。"""
+        self._still_areas = areas
+
+    def drag(self, going: bool) -> None:
+        """使用者開始或結束拖動視窗。"""
+        self.dragging = going
+        self._painted = None
+        for target in (self._window, self._window.windowHandle()):
+            if going:
+                target.installEventFilter(self)
+            else:
+                target.removeEventFilter(self)
+        for still in self._held:
+            if shiboken6.isValid(still):
+                still.hide()
+                still.deleteLater()
+        self._held = [motion.Still(area) for area in self._still_areas] if going else []
+        self.on_drag(going)
+
+    def _sent_already(self, event: QEvent) -> bool:
+        """改變大小時 Qt 已經畫好整個視窗並送上螢幕，Windows 又會要求再送一兩次；同樣的畫面不必重送。"""
+        if event.type() == QEvent.Type.Paint:
+            self._painted = self._window.size()
+        return event.type() == QEvent.Type.Expose and self._painted == self._window.size()
+
+    # 縮到工作列、還原、最大化與貼齊邊緣的過場 ----------------------------
+
+    def _plays_moves(self) -> bool:
+        """玻璃底板不會跟著 Windows 的動畫走，使用者也可能關掉了 Windows 的動畫；這兩種情況由程式自己播放。"""
+        return motion.enabled() and (self._plate is not None or not windows_animates_moves())
+
+    def about_to_move(self, pos: WindowPos) -> None:
+        """Windows 正要改變視窗的位置或大小，這時螢幕上還是原本的樣子。"""
+        user32, hwnd = ctypes.windll.user32, wintypes.HWND(self.hwnd)
+        if user32.IsIconic(hwnd):
+            if pos.flags & _STATE_CHANGED and self._plays_moves():
+                self._shrink()
+            return
+        rect = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        moved = 0 if pos.flags & _NO_MOVE else max(abs(pos.x - rect.left), abs(pos.y - rect.top))
+        grown = 0 if pos.flags & _NO_SIZE else max(
+            abs(pos.cx - rect.right + rect.left), abs(pos.cy - rect.bottom + rect.top)
+        )
+        if self.dragging and grown:
+            motion.hold_still(self._held)
+        if max(moved, grown) < JUMP or not self._plays_moves():
+            return
+        held = any(user32.GetAsyncKeyState(button) & 0x8000 for button in (1, 2))
+        if held and (self.dragging or not pos.flags & _STATE_CHANGED):
+            return  # 用滑鼠拖著走，要馬上跟上；按兩下最大化時滑鼠也還按著，但不算拖曳
+        self._jump()
+
+    def _shrink(self) -> None:
+        leave = motion.leave_behind(self._window)
+        if leave is None:
+            return
+        leave()
+        if self._plate is not None:
+            self._plate_busy = True
+            motion.tween(self, "plate", motion.CLOSE, lambda t: self.fade(1 - t), self._plate_gone)
+
+    def _plate_gone(self) -> None:
+        self._plate_busy = False
+        self.follow()  # 主視窗已經縮到工作列，底板跟著藏起來
+
+    def about_to_restore(self) -> None:
+        motion.finish(self, "plate")
+        if self._plays_moves():
+            motion.main_window_in(self._window, self.fade)
+        else:
+            self.fade(1.0)
+
+    def _jump(self) -> None:
+        """一次換到別的位置或大小：原本的樣子留在原地淡去，新的樣子淡入，玻璃從舊的範圍漸漸變成新的。"""
+        leave = motion.leave_behind(self._window)
+        if leave is None:
+            return
+        old = self._plate.place if self._plate is not None else None
+
+        def step(t: float) -> None:
+            self._plate_busy = t < 1
+            if self._plate is not None:
+                self._plate.follow(old, t)
+
+        # 新的樣子出現得差不多了，舊的才淡去，中間不會透出後面的桌面
+        motion.main_window_in(self._window, step, lambda: leave(wait=60, ms=motion.OPEN - 60))
 
     def is_round(self) -> bool:
         return self._enabled and not (self._window.isMaximized() or self._window.isFullScreen())
@@ -170,7 +309,9 @@ class RoundCorners(QObject):
         """這個元件會把自己移到最上層；每次移動後，圓角都要再蓋回去。"""
         widget.installEventFilter(self)
 
-    def eventFilter(self, _watched, event) -> bool:  # noqa: N802
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self._window or isinstance(watched, QWindow):
+            return self.dragging and self._sent_already(event)
         if event.type() in (QEvent.Type.ZOrderChange, QEvent.Type.Show) and self.is_round():
             QTimer.singleShot(0, self, self.sync)
         return False

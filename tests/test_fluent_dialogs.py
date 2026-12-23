@@ -18,6 +18,7 @@ from courseshelf.ui.batch_check_dialog import BatchCheckDialog
 from courseshelf.ui.copy_select_dialog import CopySelectDialog
 from courseshelf.ui.course_form_dialog import CourseFormDialog
 from courseshelf.ui.dialogs_misc import BackupImportModeDialog, SettingsDialog, UpdateDialog
+from courseshelf.ui.filter_picker import ColorDialog
 from courseshelf.ui.fluent import Notice, button
 from courseshelf.ui.folder_tools import ExtractDialog, FolderTreeDialog, RenameDialog
 from courseshelf.ui.form_widgets import OptionalDateField
@@ -25,12 +26,14 @@ from courseshelf.ui.health_dialog import HealthDialog
 from courseshelf.ui.messages import PRIMARY, SECONDARY, MessageDialog, ask_text, choose, confirm, inform
 from courseshelf.ui.purchase_dialog import PurchaseDialog
 from courseshelf.ui.rclone_upload import UploadLogDialog, UploadManager, UploadPlanDialog
+from courseshelf.ui.stats_dialog import StatsDialog
 from courseshelf.ui.theme import ThemeManager, Tone, current_colors
 from courseshelf.ui.work_dialog import WorkDialog
+from film import without_motion
 
 DIALOGS = (
     "form", "purchase", "settings", "import", "update", "batch", "picker", "tree", "rename", "extract",
-    "upload_plan", "upload_log", "health",
+    "upload_plan", "upload_log", "health", "color", "stats",
 )
 
 
@@ -49,7 +52,7 @@ def theme(qapp):
 
 
 @pytest.fixture
-def make_dialog(host, theme, db, image_store, tmp_path: Path):
+def make_dialog(host, theme, db, image_store, temp_paths, tmp_path: Path):
     folder = tmp_path / "Course A"
     folder.mkdir()
     (folder / "a.zip").write_bytes(b"x")
@@ -75,6 +78,8 @@ def make_dialog(host, theme, db, image_store, tmp_path: Path):
         "upload_plan": lambda: UploadPlanDialog(targets, exe="rclone.exe", remote="r:x", parent=host),
         "upload_log": lambda: UploadLogDialog(UploadManager(host), host),
         "health": lambda: _checked_health(db, image_store, host),
+        "color": lambda: ColorDialog(host),
+        "stats": lambda: StatsDialog(db, temp_paths, host),
     }
     return lambda name: factories[name]()
 
@@ -97,6 +102,22 @@ def _show(app: QApplication, widget: QWidget) -> None:
 
 
 # ---------------------------------------------------------------- 所有視窗共通
+
+
+def test_every_dialog_is_in_the_list(make_dialog):
+    """新增工作視窗時要加進 DIALOGS，下面的檢查才不會漏掉它。"""
+    def all_kinds(kind: type) -> set[type]:
+        return {found for child in kind.__subclasses__() for found in {child} | all_kinds(child)}
+
+    ours = {kind for kind in all_kinds(WorkDialog) if kind.__module__.startswith("courseshelf.")}
+    assert ours == {type(make_dialog(name)) for name in DIALOGS}
+
+
+@pytest.mark.parametrize("name", DIALOGS)
+def test_every_control_in_a_dialog_has_motion(qapp, moving, make_dialog, name):
+    dlg = make_dialog(name)
+    _show(qapp, dlg)
+    assert without_motion(dlg) == []
 
 
 @pytest.mark.parametrize("language", ["zh-TW", "zh-CN", "en"])

@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
-import fluentqt as fluent
 from PySide6.QtCore import QElapsedTimer, QEvent, QObject, QProcess, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QWidget
@@ -28,11 +27,13 @@ from courseshelf.rclone import (
     split_extra_args,
 )
 from courseshelf.ui.cloud_drive import DriveUploadTask, drive_error_text
+from courseshelf.ui import motion
 from courseshelf.ui.fluent import (
     ButtonStyle,
     Grid,
     MonoText,
     Notice,
+    ProgressBar,
     ProgressLine,
     button,
     check,
@@ -390,7 +391,7 @@ class UploadManager(QObject):
 # ----------------------------------------------------------------------
 
 
-class UploadStatusWidget(QWidget):
+class UploadStatusWidget(motion.Appears, QWidget):
     """狀態列右側：目前上傳的課程與進度，「日誌」「停止」按鈕。沒有上傳時隱藏。"""
 
     show_log_requested = Signal()
@@ -403,7 +404,7 @@ class UploadStatusWidget(QWidget):
         lay.setSpacing(6)
         self.label = label("", self, secondary=True)
         self.detail = label("", self, secondary=True)
-        self.bar = fluent.ProgressBar(self)
+        self.bar = ProgressBar(self)
         self.bar.setRange(0, 100)
         self.bar.setFixedWidth(120)
         self.btn_log = button(S.upload_btn_log, self, small=True, on_click=self.show_log_requested.emit)

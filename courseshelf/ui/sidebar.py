@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Callable
 
 import fluentqt as fluent
-from PySide6.QtCore import QItemSelectionModel, QPoint, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QItemSelectionModel, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QPainter, QPen, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QVBoxLayout, QWidget
 
@@ -27,7 +27,8 @@ from courseshelf.gdrive import FolderRow
 from courseshelf.i18n import S
 from courseshelf.models import Folder, QuickStats, QuickViewCounts, TagCount
 from courseshelf.ui.course_drag import MIME_COURSES, dragged_ids
-from courseshelf.ui.fluent import ButtonStyle, ClearScroll, Role, button, label, menu, tint_icons
+from courseshelf.ui import motion
+from courseshelf.ui.fluent import Button, ButtonStyle, ClearScroll, Role, button, label, menu, tint_icons
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.stats_summary import StatsSummary
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors
@@ -87,8 +88,10 @@ def indented(text: str, depth: int) -> str:
     return "\u2003" * min(depth, 6) + text
 
 
-class NavList(fluent.ListView):
+class NavList(motion.SoftRows, motion.Appears, fluent.ListView):
     """導覽清單：左邊圖示與名稱、右邊數量；高度跟著項目數走，由外層統一捲動。"""
+
+    ROW_INSET = 14  # 最左邊的選取標記會自己滑過去，是 FluentQt 的動畫
 
     changed = Signal()
     courses_dropped = Signal(str, list)  # 放到哪一項, 課程編號
@@ -202,8 +205,10 @@ class NavList(fluent.ListView):
 
     def _set_drop_row(self, row: int) -> None:
         if row != self._drop_row:
-            self._drop_row = row
+            old, self._drop_row = self._drop_row, row
             self.viewport().update()
+            for changed in (old, row):
+                motion.soften(self.viewport(), part=self.visualRect(self._model.index(changed, 0)))
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
         self.dragMoveEvent(event)
@@ -252,7 +257,7 @@ class NavList(fluent.ListView):
         return [self.key(r) for r in range(self.count()) if self.is_selected(r)]
 
 
-class _Section(QWidget):
+class _Section(motion.Appears, QWidget):
     """標題可點擊收合的區段。"""
 
     toggled = Signal(bool)
@@ -262,10 +267,11 @@ class _Section(QWidget):
         self.key = key
         self.body = body
         self._expanded = True
+        self.moving = lambda: motion.changing(self)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(2)
-        self.header = fluent.Button(title, self)
+        self.header = Button(title, self)
         self.header.setFluentStyle(ButtonStyle.Subtle)
         self.header.setFluentSize(fluent.Button.ButtonSize.Small)
         self.header.setFluentLayout(fluent.Button.ButtonLayout.IconAfter)
@@ -294,6 +300,7 @@ class _Section(QWidget):
         if expanded == self._expanded:
             return
         self._expanded = expanded
+        self.moving()
         self._sync_header()
         self.body.setVisible(expanded)
         self.toggled.emit(expanded)
@@ -325,7 +332,7 @@ class SidebarPanel(QWidget):
     MAX_WIDTH = 320
     COMPACT_WIDTH = 52
     DRAG_EDGE = 40  # 拖到離上下邊緣這麼近時自動捲動
-    DRAG_STEP = 14
+    DRAG_STEP = 7
 
     def __init__(self, colors: ThemeColors = LIGHT_COLORS, parent=None) -> None:
         super().__init__(parent)
@@ -333,10 +340,12 @@ class SidebarPanel(QWidget):
         self._compact = False
         self._colors = colors
         self._cloud_state = ""
+        self._shown: dict[str, tuple] = {}
         self._cloud_writable: set[str] = set()
         self.checked_count: Callable[[], int] = lambda: 0  # 主視窗勾選了幾門課
         self._drag_timer = QTimer(self)
-        self._drag_timer.setInterval(30)
+        self._drag_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._drag_timer.setInterval(16)
         self._drag_timer.timeout.connect(
             lambda: self.scroll_for_drag(self.scroll.viewport().mapFromGlobal(QCursor.pos()))
         )
@@ -478,6 +487,7 @@ class SidebarPanel(QWidget):
 
         lay.addStretch(1)
         scroll.setWidget(host)
+        motion.stage(scroll)
         root.addWidget(scroll, 1)
         self.btn_settings = button(
             S.btn_settings, self.full, icon="settings", style=ButtonStyle.Subtle, on_click=self.settings_requested.emit
@@ -498,6 +508,9 @@ class SidebarPanel(QWidget):
         row.addWidget(self.section_stats)
         row.addWidget(self.btn_settings, alignment=Qt.AlignmentFlag.AlignLeft)
         root.addLayout(row)
+        motion.stage(self.full)
+        # 這一段往上展開，過場的範圍要包含上面的導覽
+        self.section_stats.moving = self._stats_moving
 
     def _build_cloud(self, host: QWidget) -> _Section:
         body = QWidget(host)
@@ -744,6 +757,7 @@ class SidebarPanel(QWidget):
         ):
             btn.setFluentStyle(ButtonStyle.Standard if active else ButtonStyle.Subtle)
             tint_icons(btn, self._colors)
+            motion.soften(btn)
 
     def _on_rail_changed(self) -> None:
         if self._suppress:
@@ -776,16 +790,23 @@ class SidebarPanel(QWidget):
 
     def set_quick_names(self, names: dict[str, str]) -> None:
         """使用者自己取的名稱；沒有取名的用預設文字。"""
+        motion.changing(self.section_quick)
         for key, label_attr, tip_attr in QUICK_VIEW_ITEMS:
             text = names.get(key) or getattr(S, label_attr)
             for nav in (self.quick_list, self.rail_list):
                 tip = getattr(S, tip_attr) if tip_attr and nav is self.quick_list else text
                 nav.set_text(nav.row_of(key), text, tip)
 
+    def _stats_moving(self) -> None:
+        above_settings = QRect(0, 0, self.full.width(), self.btn_settings.y())
+        motion.changing(self.section_stats, area=self.full, part=above_settings)
+
     def update_stats(self, stats: QuickStats) -> None:
+        self._stats_moving()
         self.stats_summary.set_stats(stats)
 
     def update_quick_counts(self, counts: QuickViewCounts) -> None:
+        motion.changing(self.section_quick)
         for nav in (self.quick_list, self.rail_list):
             for row in range(nav.count()):
                 nav.set_count(row, int(getattr(counts, nav.key(row), 0)))
@@ -815,7 +836,17 @@ class SidebarPanel(QWidget):
         row = self.folder_list.row_of(str(folder_id))
         return self.folder_list.text(row) if row >= 0 else ""
 
+    def _same(self, section: str, *content: object) -> bool:
+        """和上次一樣就不必重建那一段；每次重新整理都會呼叫，大部分的區段其實沒有變。"""
+        if self._shown.get(section) == content:
+            return True
+        self._shown[section] = content
+        return False
+
     def update_folders(self, folders: list[Folder], total: int, unfiled: int) -> None:
+        if self._same("folders", tuple(folders), total, unfiled):
+            return
+        motion.changing(self.section_folders)
         current = self.current_folder()
         self._suppress = True
         try:
@@ -857,13 +888,18 @@ class SidebarPanel(QWidget):
     def show_cloud(self) -> None:
         """登入後把雲端區段展開並捲到看得到的位置。"""
         self.section_cloud.set_expanded(True)
-        QTimer.singleShot(50, self, lambda: self.scroll.verticalScrollBar().setValue(self.section_cloud.y()))
+        bar = self.scroll.verticalScrollBar()
+        QTimer.singleShot(50, self, lambda: motion.glide(bar, self.section_cloud.y() - bar.value()))
 
     def _can_drop_on_cloud(self, folder_id: str) -> bool:
         return folder_id in self._cloud_writable and self.current_quick_view() != QUICK_VIEW_TRASH
 
     def update_cloud(self, state: str, rows: list[tuple[FolderRow, int]], hint: str = "") -> None:
         """rows：（資料夾, 已上傳到這裡的課程數）；hint 是登入中、連不上等情況的說明。"""
+        facts = tuple((r.folder.id, r.folder.name, r.folder.can_add, r.depth, r.path, count) for r, count in rows)
+        if self._same("cloud", state, facts, hint):
+            return
+        motion.changing(self.section_cloud)
         self._cloud_state = state
         self._cloud_writable = {row.folder.id for row, _count in rows if row.folder.can_add}
         current = self.current_cloud_folder()
@@ -915,6 +951,9 @@ class SidebarPanel(QWidget):
         self._select(self.media_list, media_label, emit)
 
     def update_media_labels(self, labels: list[TagCount], total: int) -> None:
+        if self._same("media", tuple(labels), total):
+            return
+        motion.changing(self.section_media)
         current = self.current_media_label()
         self._suppress = True
         try:
@@ -952,6 +991,9 @@ class SidebarPanel(QWidget):
             self.tag_list.set_selected(row, selected)
 
     def update_tags(self, tag_counts: list[TagCount]) -> None:
+        if self._same("tags", tuple(tag_counts)):
+            return
+        motion.changing(self.section_tags)
         previously = {t.casefold() for t in self.selected_tags()}
         self._suppress = True
         try:

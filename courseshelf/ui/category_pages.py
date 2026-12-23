@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QTimer
-from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from courseshelf.ui.fluent import ClearScroll, Role, label
+from courseshelf.ui.fluent import ClearScroll, Pages, Role, label
 from courseshelf.ui.sidebar import NavList
 from courseshelf.ui.theme import current_colors
 from courseshelf.ui.work_dialog import MARGIN
 
 
-class CategoryPages(QStackedWidget):
+class CategoryPages(Pages):
     """每一頁的內容；`nav` 是對應的分類清單，由視窗自己決定放在哪裡。"""
 
     def __init__(self, parent: QWidget, name: str) -> None:
-        super().__init__(parent)
+        super().__init__(parent, vertical=True)
         self.nav = NavList(parent, name=name)
         self.nav.set_colors(current_colors())
         self.nav.changed.connect(self._on_nav_changed)

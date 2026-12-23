@@ -36,6 +36,7 @@
 | `courseshelf/ui/editable_title.py`、`ui/stats_summary.py` | 點一下就能改名稱的標題、側欄的統計摘要 |
 | `courseshelf/ui/title_bar.py` | 主視窗頂部：置中的搜尋框、右上角的圓形按鈕，以及把視窗按鈕畫成圓形的 `RoundCaptionButtons` |
 | `courseshelf/ui/window_corners.py`、`ui/glass_plate.py` | 主視窗的大圓角：前者擦掉四角、畫細邊框、讓圓弧邊緣仍可拖曳改變大小；後者是玻璃材質用的圓角底板 |
+| `courseshelf/ui/motion.py`、`ui/ghost.py` | **所有過場動畫**：前者是時間、淡入淡出、平順捲動與各種元件共用的做法；後者是關閉或縮小視窗後留在螢幕上、漸漸消失的那張圖 |
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
 | `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
 | `courseshelf/rclone.py` | Rclone 上傳 |
@@ -153,6 +154,30 @@
   - `scripts/check_installer.ps1` 會在 GitHub Actions 上實際安裝、換語言升級、啟動與解除安裝；不要在自己的電腦執行。
 - **打包**：`_fluentqt.pyd` 直接連結 Qt6Qml、Qt6Quick 等 DLL（FluentQt 選用的 QML 橋接功能，不是網頁元件，本程式不使用）。`CourseShelf.spec` 裡的執行期掛鉤 `packaging/pyi_rth_fluentqt_dlls.py` 和 `collect_data_files("fluentqt")` 缺一不可，少了任一項，打包後的程式都無法啟動。
 
+## 過場動畫與順暢度
+
+- **做法**：`ui/motion.py` 拍下改變前後的畫面，蓋上一層 `Veil` 漸漸換過去，底下的元件已經是最後的樣子。不要逐格改變寬高或重新排版。
+- **一律用 `ui/fluent.py` 的元件**，不要直接建立 FluentQt 或一般 Qt 的元件，否則滑鼠移過時會突然變色。漏掉的元件會被 `tests/test_motion_window.py` 與 `tests/test_fluent_dialogs.py` 列出來；新的工作視窗要加進 `DIALOGS`。
+- **什麼時候用哪一個**（設定關閉動畫時，每個函式都直接變成最後的樣子，不必另外判斷）：
+  - 元件出現、消失、換文字：元件自己會處理。換掉一整塊時，改之前先呼叫 `changing`，同一輪一起改的會合併成一次。
+  - 一小塊外觀改變（按鈕、清單的一列）：`blend`。已經改完才知道：`soften`。
+  - 換內容：`swap`；位置會移動：`flow`；左右兩塊的分界移動：`sliding`；程式捲動：`glide`。
+  - 自己寫的清單繼承 `SoftRows`，表格與樹狀繼承 `SoftTable`。FluentQt 自己建立的零件用 `soften_inside`，捲軸用 `soften_bars`（`WorkDialog` 已內建）。
+- **要螢幕上的畫面，一律用 `_on_screen` 或 `_picture_of`**：視窗還沒畫過時，直接向 `backingStore()` 要圖會當掉。帶有特效的 `DrawerView` 用 `render` 拍會是空白，要用 `grab`。
+- **FluentQt 自己建立的下拉清單，用 `findChildren(fluent.Popup)` 找不到**，要用 `motion._flyouts`；視窗裡一多了元件，它還會把自己移回最上層。
+- **視窗的不透明度停在 0.999**：設成 1.0 時 Windows 會換一種畫法，那一刻會閃一下。
+- **排版時會呼叫的函式（例如 `_fit`）只能設定真的變了的值**，否則會一直重新排版，把一個處理器核心用滿。
+- **拖動視窗邊緣**：內容沒變的區塊貼著原本的畫面（`corners.keep_still`、`motion.Still`），看板每一步只改一兩欄，放開才平分（`_LaneRow`）。
+  - `Still` 不用時大小是零，不要改成藏起來，否則每一步會多畫一次。`LaneWidget.FOOT` 要等於欄位的下邊距，並蓋住圓角。
+  - Qt 收不到 `WM_SIZING`，要用 `WM_WINDOWPOSCHANGING`；同一張畫面重複的重畫要求會略過（`_sent_already`）。
+- **卡片會快取**：影響卡片外觀的狀態要放進 `_paint_cached` 的 key，或呼叫 `forget_cards()`，否則會看到舊的樣子。
+- **清單資料繼承 `RowsModel`**，不要自己寫 `rowCount`，整批換掉時呼叫 `reset_rows`。詳細面板用 `_put` 重複使用元件，不要每次重建。
+- **換算像素用 `icons.nearest_pixel`**：Python 的 `round` 遇到 .5 會忽上忽下，畫面會抖動一個像素。
+- **計時器要呼叫的函式若屬於一般 Python 物件，要包在 lambda 裡**，否則物件會提早消失。
+- **不要安裝整個程式的 Python 事件篩選器**：每個事件都會經過，會明顯變慢。
+- **Qt 自己的介面動畫全部關掉**（`UI_General`），提示文字的淡入淡出由 `motion._Tips` 處理。
+- **測試裡動畫預設是關的**。要測動畫時用 `film`（`tests/film.py`），時間由測試控制；不要用 `QTest.mouseMove`，它會移動使用者的滑鼠。
+
 ## 測試
 
 ```powershell
@@ -160,7 +185,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 726 個測試（離屏模式會略過 1 個需要真正視窗的），必須全部通過才能提交。
+- 目前共 792 個測試（離屏模式會另外略過 2 個需要真正視窗的），必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -183,6 +208,15 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-23 · Claude Code → Codex（過場動畫與每秒 60 格）
+
+- **已完成**：應使用者要求，全部視窗、選單、側邊欄與元件加上過場動畫，並把操作加快到約每秒 60 格。設定的「外觀」頁新增「動畫效果」（`settings.json` 的 `animation_mode`），預設開啟；使用者的 Windows 把動畫關掉了，所以沒有預設成跟隨 Windows。
+- **順便修好**：這個分支的頂部篩選列會一直重新排版，閒置時用滿一個處理器核心。只有這個未發布的分支有，v1.9.5 沒有。
+- **目前狀態**：和下一筆在同一個分支 `feat/google-drive`，尚未推送。
+- **實測**（使用者的電腦、玻璃材質）：捲動、調整卡片大小與拖動視窗左右邊緣約 60 格，拖動視窗四角約 46～54 格，換課程約 55 格。
+- **已知限制**：切換主題前約有 0.2 秒停頓（Qt 重新套用樣式）；Windows 自己的選檔視窗不在控制範圍內。
+- **尚未驗證**：只看過這一台電腦（125% 縮放、144Hz）；其他縮放比例只用隱藏的視窗測過。
 
 ### 2026-12-22 · Claude Code → Codex（登入 Google，拖曳上傳到雲端硬碟）
 

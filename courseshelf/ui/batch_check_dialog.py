@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fluentqt as fluent
 from PySide6.QtCore import QModelIndex, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QSplitter, QVBoxLayout, QWidget
@@ -22,7 +21,7 @@ from courseshelf.dup_checker import (
 )
 from courseshelf.i18n import S
 from courseshelf.models import Course
-from courseshelf.ui.fluent import ButtonStyle, MonoText, ProgressLine, Role, button, check, label
+from courseshelf.ui.fluent import ButtonStyle, MonoText, ProgressLine, Role, Tree, button, check, label
 from courseshelf.ui.form_widgets import hbox
 from courseshelf.ui.work_dialog import WorkDialog
 
@@ -134,7 +133,7 @@ class BatchCheckDialog(WorkDialog):
         self.lbl_summary = label("", bottom, Role.BodyStrong, wrap=True)
         self.found = QStandardItemModel(0, 3, self)
         self.found.setHorizontalHeaderLabels([S.batch_check_col_input, S.batch_check_col_match, S.batch_check_col_reason])
-        self.tree = fluent.TreeView(bottom)
+        self.tree = Tree(bottom)
         self.tree.setModel(self.found)
         self.tree.setAccessibleName(S.batch_check_title)
         self.tree.setToolTip(S.batch_check_open_tip)

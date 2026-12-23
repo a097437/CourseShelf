@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QModelIndex, QPoint, Qt, Signal
+from PySide6.QtCore import QModelIndex, QPoint, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QListView, QWidget
 
+from courseshelf.ui import motion
 from courseshelf.ui.course_drag import MIME_COURSES, dragged_ids
 from courseshelf.ui.theme import current_colors
 
 
-class CourseListView(QListView):
+class CourseListView(motion.SoftRows, QListView):
     """在視窗寬度變動時自動重排清單列寬度或卡片網格；處理勾選框、懸停快捷按鈕與 Enter 編輯。"""
 
     checkbox_toggled = Signal(int)
@@ -28,6 +29,11 @@ class CourseListView(QListView):
         super().__init__(parent)
         self.can_reorder: Callable[[], bool] = lambda: False
         self._drop_row = -1
+        self._drag_at = QPoint()
+        self._edge_scroll = motion.EdgeScroll(
+            self.verticalScrollBar(), lambda: self._set_drop_row(self.drop_row_at(self._drag_at))
+        )
+        self._hot: tuple[str, int] | None = None  # 滑鼠移到哪個快捷按鈕上
         self._own_press = False  # 按在勾選框或快捷按鈕上，不可當成拖曳卡片
         self._laying_out = False
 
@@ -49,8 +55,22 @@ class CourseListView(QListView):
 
     def _set_drop_row(self, row: int) -> None:
         if row != self._drop_row:
-            self._drop_row = row
-            self.viewport().update()
+            old, self._drop_row = self._drop_line(), row
+            for line in (old, self._drop_line()):
+                self.viewport().update(line)
+                if not line.isEmpty():
+                    motion.soften(self.viewport(), part=line)
+
+    def _drop_line(self) -> QRect:
+        """插入位置的指示線：卡片畫在左緣，清單畫在上緣；最後面則畫在前一項的另一側。"""
+        count = self.model().rowCount() if self.model() is not None else 0
+        if self._drop_row < 0 or not count:
+            return QRect()
+        last = self._drop_row >= count
+        rect = self.visualRect(self.model().index(self._drop_row - last, 0))
+        if self.viewMode() == QListView.ViewMode.IconMode:
+            return QRect(rect.right() - 2 if last else rect.left(), rect.top() + 8, 3, rect.height() - 16)
+        return QRect(rect.left() + 8, rect.bottom() - 2 if last else rect.top(), rect.width() - 16, 3)
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
         if event.mimeData().hasFormat(MIME_COURSES) and self.can_reorder():
@@ -59,19 +79,17 @@ class CourseListView(QListView):
             event.ignore()
 
     def dragMoveEvent(self, event) -> None:  # noqa: N802
-        pos = event.position().toPoint()
-        bar, step = self.verticalScrollBar(), 24
-        if pos.y() < self.SCROLL_EDGE:
-            bar.setValue(bar.value() - step)
-        elif pos.y() > self.viewport().height() - self.SCROLL_EDGE:
-            bar.setValue(bar.value() + step)
+        pos = self._drag_at = event.position().toPoint()
+        self._edge_scroll.push((pos.y() > self.viewport().height() - self.SCROLL_EDGE) - (pos.y() < self.SCROLL_EDGE))
         self._set_drop_row(self.drop_row_at(pos))
         event.acceptProposedAction()
 
     def dragLeaveEvent(self, _event) -> None:  # noqa: N802
+        self._edge_scroll.push(0)
         self._set_drop_row(-1)
 
     def dropEvent(self, event) -> None:  # noqa: N802
+        self._edge_scroll.push(0)
         row = self.drop_row_at(event.position().toPoint())
         self._set_drop_row(-1)
         event.acceptProposedAction()
@@ -79,21 +97,17 @@ class CourseListView(QListView):
 
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)
-        if self._drop_row < 0 or not self.model().rowCount():
-            return
-        # 插入位置的指示線：卡片畫在左緣，清單畫在上緣；最後面則畫在前一項的另一側
-        last = self._drop_row >= self.model().rowCount()
-        rect = self.visualRect(self.model().index(self._drop_row - last, 0))
-        painter = QPainter(self.viewport())
-        color = QColor(current_colors().accent)
-        if self.viewMode() == QListView.ViewMode.IconMode:
-            painter.fillRect(rect.right() - 2 if last else rect.left(), rect.top() + 8, 3, rect.height() - 16, color)
-        else:
-            painter.fillRect(rect.left() + 8, rect.bottom() - 2 if last else rect.top(), rect.width() - 16, 3, color)
-        painter.end()
+        line = self._drop_line()
+        if not line.isEmpty():
+            painter = QPainter(self.viewport())
+            painter.fillRect(line, QColor(current_colors().accent))
+            painter.end()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        fixed = self.viewMode() == QListView.ViewMode.ListMode and self.resizeMode() == QListView.ResizeMode.Fixed
+        if fixed and event.size().width() == event.oldSize().width():
+            return  # 直排清單只變高時，每一列的位置都不變
         self.scheduleDelayedItemsLayout()
         # 馬上排好，拉動視窗時每一步才只畫一次；排版途中捲軸出現會再進來一次，那次照常延後。
         # 第一次顯示時內容區還沒出現，這時 Qt 不會通知捲軸佔掉的寬度，也要照常延後
@@ -188,14 +202,19 @@ class CourseListView(QListView):
         if hasattr(delegate, "set_hover_pos"):
             pos = event.position().toPoint()
             delegate.set_hover_pos(pos)
-            index = self.indexAt(pos)
-            if index.isValid():
-                self.viewport().update(self.visualRect(index))
+            hot = self._action_at(pos)
+            if hot != self._hot:
+                self._hot = hot
+                index = self.indexAt(pos)
+                if index.isValid():
+                    self.viewport().update(self.visualRect(index))
+                    self.soften_rows(index)
 
     def leaveEvent(self, event) -> None:
         delegate = self.itemDelegate()
         if hasattr(delegate, "set_hover_pos"):
             delegate.set_hover_pos(None)
+        self._hot = None
         super().leaveEvent(event)
 
     def keyPressEvent(self, event) -> None:

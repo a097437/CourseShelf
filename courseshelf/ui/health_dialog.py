@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Callable
 
-import fluentqt as fluent
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
@@ -13,7 +12,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QSizePolicy,
     QSplitter,
-    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -39,7 +37,10 @@ from courseshelf.image_store import ImageStore
 from courseshelf.models import Course, format_iso_to_local, format_price, format_size_bytes
 from courseshelf.ui.background import BackgroundTask
 from courseshelf.ui.detail_drawer import download_status_label
-from courseshelf.ui.fluent import ButtonStyle, ClearScroll, Grid, ProgressLine, Role, button, label, tint_icons
+from courseshelf.ui import motion
+from courseshelf.ui.fluent import (
+    ButtonStyle, ClearScroll, Grid, Pages, ProgressLine, Role, TabBar, button, label, tint_icons,
+)
 from courseshelf.ui.folder_tools import pick_course_folder
 from courseshelf.ui.form_widgets import FormCard, hbox
 from courseshelf.ui.messages import confirm, inform
@@ -162,10 +163,10 @@ class HealthDialog(WorkDialog):
         self.body.addWidget(self.lbl_detail)
         self.body.addWidget(self.progress)
 
-        self.tabs = fluent.SelectorBar(self)
+        self.tabs = TabBar(self)
         self.tabs.setAccessibleName(S.health_tabs_name)
         self.tabs.setBackgroundVisible(False)
-        self.pages = QStackedWidget(self)
+        self.pages = Pages(self)
         for text, page in (
             (S.health_tab_folders, self._build_folder_page()),
             (S.health_tab_duplicates, self._build_duplicate_page()),
@@ -512,6 +513,7 @@ class HealthDialog(WorkDialog):
 
     def _show_group(self) -> None:
         group = self.selected_group()
+        motion.changing(self.compare)
         self.btn_ignore.setEnabled(group is not None)
         host = QWidget()
         row = QHBoxLayout(host)

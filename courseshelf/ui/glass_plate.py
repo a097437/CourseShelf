@@ -11,6 +11,7 @@ import ctypes
 from ctypes import wintypes
 from functools import lru_cache
 import sys
+from typing import NamedTuple
 import uuid
 import winreg
 
@@ -166,6 +167,16 @@ def plate_supported() -> bool:
     )
 
 
+class Place(NamedTuple):
+    """玻璃在螢幕上的範圍與圓角（實體像素）。"""
+
+    left: float
+    top: float
+    right: float
+    bottom: float
+    corner: float
+
+
 class GlassPlate:
     """跟在主視窗正後方的玻璃底板。主視窗每次移動、縮放或改變前後順序時呼叫 `follow`。"""
 
@@ -173,7 +184,8 @@ class GlassPlate:
         self._owner = owner
         self._radius = radius  # 一般大小時的圓角（邏輯像素）
         self._hook = None
-        self._shape: tuple[int, int, float] | None = None
+        self._shape: tuple[float, ...] | None = None
+        self.place: Place | None = None
         self._look: tuple | None = None
         self._shown = False
         self.hwnd = 0
@@ -238,14 +250,45 @@ class GlassPlate:
         self._tint.put(7, color.cast(_IBRUSH))
         self._look = (tint, wallpaper)
 
-    def follow(self) -> None:
-        """對齊主視窗的位置、大小與前後順序。"""
-        user32, owner = _user32(), self._owner
+    def fade(self, opacity: float) -> None:
+        self._visual.call(23, ctypes.c_float(opacity), types=(ctypes.c_float,))
+
+    def follow(self, old: Place | None = None, t: float = 1.0) -> None:
+        """對齊主視窗的位置、大小與前後順序。給了 old，就停在從 old 換到現在位置的途中（t 是 0 到 1 的進度）。"""
         if not self.hwnd:
             return
-        if not user32.IsWindowVisible(owner) or user32.IsIconic(owner) or self._is_cloaked():
+        new = self._owner_place()
+        if new is None:
             self.hide()
             return
+        glass, box = new, new
+        if old is not None and t < 1:
+            glass = Place(*(a + (b - a) * t for a, b in zip(old, new)))
+            box = Place(min(old.left, new.left), min(old.top, new.top), max(old.right, new.right), max(old.bottom, new.bottom), 0)
+        self.place = glass
+        width, height = box.right - box.left, box.bottom - box.top
+        # 底板視窗的大小，以及其中有玻璃的範圍與圓角
+        shape = (
+            width, height, glass.left - box.left, glass.top - box.top, glass.right - glass.left, glass.bottom - glass.top,
+            glass.corner,
+        )
+        if shape != self._shape:
+            self._visual.call(36, _Vector2(width, height), types=(_Vector2,))
+            self._geometry.call(9, _Vector2(shape[2], shape[3]), types=(_Vector2,))
+            self._geometry.call(11, _Vector2(shape[4], shape[5]), types=(_Vector2,))
+            self._geometry.call(7, _Vector2(glass.corner, glass.corner), types=(_Vector2,))
+            self._shape = shape
+        no_activate, show = 0x0010, 0x0040
+        _user32().SetWindowPos(
+            self.hwnd, self._owner, int(box.left), int(box.top), int(width), int(height), no_activate | show
+        )
+        self._shown = True
+
+    def _owner_place(self) -> Place | None:
+        """主視窗在螢幕上的範圍；看不見時是 None。"""
+        user32, owner = _user32(), self._owner
+        if not user32.IsWindowVisible(owner) or user32.IsIconic(owner) or self._is_cloaked():
+            return None
         rect = wintypes.RECT()
         user32.GetWindowRect(owner, ctypes.byref(rect))
         corner = self._radius * window_dpi_scale(owner)
@@ -259,17 +302,9 @@ class GlassPlate:
                     max(rect.left, area.left), max(rect.top, area.top),
                     min(rect.right, area.right), min(rect.bottom, area.bottom),
                 )
-        width, height = rect.right - rect.left, rect.bottom - rect.top
-        shape = (width, height, corner)
-        if shape != self._shape:
-            size = _Vector2(width, height)
-            self._visual.call(36, size, types=(_Vector2,))
-            self._geometry.call(11, size, types=(_Vector2,))
-            self._geometry.call(7, _Vector2(corner, corner), types=(_Vector2,))
-            self._shape = shape
-        no_activate, show = 0x0010, 0x0040
-        user32.SetWindowPos(self.hwnd, owner, rect.left, rect.top, width, height, no_activate | show)
-        self._shown = True
+        if rect.right <= rect.left or rect.bottom <= rect.top:
+            return None  # 從工作列還原成最大化的途中，Windows 會先給一個螢幕外的位置
+        return Place(rect.left, rect.top, rect.right, rect.bottom, corner)
 
     def hide(self) -> None:
         if self._shown:

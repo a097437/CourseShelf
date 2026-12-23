@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+import math
 
 import fluentqt as fluent
 from PySide6.QtCore import (
@@ -44,7 +45,8 @@ from courseshelf.ui.course_delegate import (
 from courseshelf.ui.course_drag import MIME_COURSES, dragged_ids
 from courseshelf.ui.course_list import CourseListView
 from courseshelf.ui.course_model import COURSE_ROLE, EXPIRY_ROLE, CourseListModel, RowsModel
-from courseshelf.ui.fluent import ClearScroll, Role, button, label, tint_icons
+from courseshelf.ui import motion
+from courseshelf.ui.fluent import Box, ClearScroll, Role, button, label, tint_icons
 from courseshelf.ui.icons import draw_icon
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors, Tone
 
@@ -173,7 +175,7 @@ class BoardDelegate(CourseItemDelegate):
             if course is None:
                 return 0, False
             pill = self.pill_for(course, index.data(EXPIRY_ROLE), self.upload_percent(course))
-            facts[row] = self._title_fm.horizontalAdvance(course.title), pill is not None
+            facts[row] = self._advance(course.title, title=True), pill is not None
         return facts[row]
 
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:  # noqa: N802
@@ -419,13 +421,15 @@ class _LaneHeader(QWidget):
 class LaneWidget(QFrame):
     """看板的一欄；整欄都可以放下課程。"""
 
+    FOOT = 8  # 最下面的圓角；拖動視窗時，這一段以上可以沿用原本的畫面（見 motion.Still）
+
     courses_dropped = Signal(list)
 
     def __init__(self, stage: int, source: CourseListModel, delegate: BoardDelegate, parent: QWidget) -> None:
         super().__init__(parent)
         self._colors = LIGHT_COLORS
         self._drop_target = False
-        self.on_drag_move: Callable[[QPoint], None] = lambda _pos: None
+        self.on_drag_move: Callable[[QPoint | None], None] = lambda _pos: None
         self.setAcceptDrops(True)
         self.model = LaneModel(source, self)
         self.header = _LaneHeader(LANES[stage].icon, stage, self)
@@ -448,7 +452,7 @@ class LaneWidget(QFrame):
         self.empty.setContentsMargins(12, 20, 12, 0)
         self.empty.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(1, 1, 1, 6)
+        lay.setContentsMargins(1, 1, 1, self.FOOT)
         lay.setSpacing(0)
         lay.addWidget(self.header)
         inner = QVBoxLayout()
@@ -476,6 +480,7 @@ class LaneWidget(QFrame):
         if on != self._drop_target:
             self._drop_target = on
             self.update()
+            motion.soften(self)
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
         if event.mimeData().hasFormat(MIME_COURSES):
@@ -490,9 +495,11 @@ class LaneWidget(QFrame):
 
     def dragLeaveEvent(self, _event) -> None:  # noqa: N802
         self.set_drop_target(False)
+        self.on_drag_move(None)
 
     def dropEvent(self, event) -> None:  # noqa: N802
         self.set_drop_target(False)
+        self.on_drag_move(None)
         event.acceptProposedAction()
         self.courses_dropped.emit(dragged_ids(event.mimeData()))
 
@@ -511,6 +518,55 @@ class LaneWidget(QFrame):
         painter.end()
 
 
+class _LaneRow(QHBoxLayout):
+    """五欄並排。100% 時平分看得到的寬度；往上調每一欄變寬，可以左右捲動。"""
+
+    LANE_MIN = 190
+    LANE_SMALLEST = 140  # 拉桿在最小時的欄寬
+    GAP = 8
+    AROUND = CourseItemDelegate.CARD_MARGIN + 12 + (len(LANES) - 1) * GAP  # 欄位以外的寬度
+    STEP = 12  # 拖動視窗邊緣時，一欄一次最多改這麼多
+
+    def __init__(self, body: QWidget, view: QWidget) -> None:
+        super().__init__(body)
+        self._view = view
+        self.scale = BOARD_SCALE_DEFAULT
+        self.rolling = False
+        self.setContentsMargins(CourseItemDelegate.CARD_MARGIN, 4, 12, 8)
+        self.setSpacing(self.GAP)
+
+    def _least(self) -> int:
+        """每一欄至少多寬。"""
+        if self.scale > BOARD_SCALE_DEFAULT:
+            fit = (self._view.width() - self.AROUND) / len(LANES)
+            return round(max(self.LANE_MIN, fit) * self.scale / BOARD_SCALE_DEFAULT)
+        part = (self.scale - BOARD_SCALE_MIN) / (BOARD_SCALE_DEFAULT - BOARD_SCALE_MIN)
+        return round(self.LANE_SMALLEST + (self.LANE_MIN - self.LANE_SMALLEST) * part)
+
+    def minimumSize(self) -> QSize:  # noqa: N802
+        return QSize(self.AROUND + len(LANES) * self._least(), super().minimumSize().height())
+
+    def setGeometry(self, rect: QRect) -> None:  # noqa: N802
+        """拖動視窗邊緣時，每一步只調整差最多的一兩欄，其他欄沿用原本的畫面，每一格才來得及畫完。"""
+        if not self.rolling:
+            super().setGeometry(rect)
+            return
+        lanes = [self.itemAt(n).widget() for n in range(self.count())]
+        widths = [lane.width() for lane in lanes]
+        change = rect.width() - self.AROUND - sum(widths)
+        behind = sorted(range(len(lanes)), key=widths.__getitem__, reverse=change < 0)
+        behind = behind[:math.ceil(abs(change) / self.STEP)]
+        for k, n in enumerate(behind):
+            part = round(change / (len(behind) - k))
+            widths[n] += part
+            change -= part
+        inner = rect.marginsRemoved(self.contentsMargins())
+        x = inner.left()
+        for lane, width in zip(lanes, widths):
+            lane.setGeometry(x, inner.top(), width, inner.height())
+            x += width + self.GAP
+
+
 class BoardView(QWidget):
     """保存流程看板。欄位放不下時可以左右捲動。"""
 
@@ -519,9 +575,6 @@ class BoardView(QWidget):
     undo_requested = Signal()
     lane_menu_requested = Signal(int, QPoint)  # 第幾欄, 螢幕位置
 
-    LANE_MIN = 190
-    LANE_SMALLEST = 140  # 拉桿在最小時的欄寬
-    GAP = 8
     EDGE = 56  # 拖到離左右邊緣這麼近時自動捲動
     UNDO_MS = 12000
 
@@ -530,20 +583,16 @@ class BoardView(QWidget):
         self._source = source
         self._delegate = delegate
         self._syncing = False
-        self._scale = BOARD_SCALE_DEFAULT
         self.scroll = ClearScroll(self)
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         body = QWidget()
-        row = QHBoxLayout(body)
-        row.setContentsMargins(CourseItemDelegate.CARD_MARGIN, 4, 12, 8)
-        row.setSpacing(self.GAP)
+        self._row = _LaneRow(body, self.scroll.viewport())
         self.lanes: list[LaneWidget] = []
         for n in range(len(LANES)):
             lane = LaneWidget(n, source, delegate, body)
-            lane.setMinimumWidth(self.LANE_MIN)
             lane.on_drag_move = self._scroll_while_dragging
             lane.courses_dropped.connect(lambda ids, n=n: self.move_requested.emit(ids, n))
             lane.list.selectionModel().selectionChanged.connect(lambda *_a, n=n: self._on_lane_selection(n))
@@ -552,10 +601,11 @@ class BoardView(QWidget):
             lane.header.customContextMenuRequested.connect(
                 lambda pos, n=n: self.lane_menu_requested.emit(n, self.lanes[n].header.mapToGlobal(pos))
             )
-            row.addWidget(lane, 1)
+            self._row.addWidget(lane, 1)
             self.lanes.append(lane)
         self.scroll.setWidget(body)
-        self.undo_bar = QWidget(self)
+        self._edge_scroll = motion.EdgeScroll(self.scroll.horizontalScrollBar())
+        self.undo_bar = Box(self)
         bar = QHBoxLayout(self.undo_bar)
         bar.setContentsMargins(CourseItemDelegate.CARD_MARGIN, 0, 12, 4)
         self.lbl_moved = label("", self.undo_bar)
@@ -586,7 +636,8 @@ class BoardView(QWidget):
 
     def _on_source_changed(self, *_args) -> None:
         self._forget_facts()
-        self.repaint_cards()
+        for lane in self.lanes:
+            lane.list.dataChanged(QModelIndex(), QModelIndex())  # 例如封面剛載入好：漸漸換上
 
     def reload(self) -> None:
         """依來源重新分欄。"""
@@ -619,10 +670,9 @@ class BoardView(QWidget):
             lane.list.indexAt(QPoint(20, 12)) if lane.list.verticalScrollBar().value() else None for lane in self.lanes
         ]
         self._delegate.set_scale(percent)
-        self._scale = percent
+        self._row.scale = percent
         for lane in self.lanes:
             lane.list.scheduleDelayedItemsLayout()
-        self._fit_lanes()
         # 欄位先變成新的寬度，每一欄只排版一次；寬度沒變的那幾欄在下面排
         QCoreApplication.sendEvent(self.scroll, QEvent(QEvent.Type.LayoutRequest))
         for lane, top in zip(self.lanes, tops):
@@ -630,25 +680,18 @@ class BoardView(QWidget):
             if top is not None and top.isValid():  # 原本在最上面的課程留在最上面
                 lane.list.scrollTo(top, lane.list.ScrollHint.PositionAtTop)
 
-    def _fit_lanes(self) -> None:
-        if self._scale > BOARD_SCALE_DEFAULT:
-            margins = CourseItemDelegate.CARD_MARGIN + 12 + (len(LANES) - 1) * self.GAP
-            fit = (self.scroll.viewport().width() - margins) / len(LANES)
-            width = max(self.LANE_MIN, fit) * self._scale / BOARD_SCALE_DEFAULT
-        else:
-            part = (self._scale - BOARD_SCALE_MIN) / (BOARD_SCALE_DEFAULT - BOARD_SCALE_MIN)
-            width = self.LANE_SMALLEST + (self.LANE_MIN - self.LANE_SMALLEST) * part
-        for lane in self.lanes:
-            lane.setMinimumWidth(round(width))
+    def set_rolling(self, going: bool) -> None:
+        """使用者開始或結束拖動視窗；放開後五欄才平分寬度。"""
+        self._row.rolling = going
+        if not going and self.isVisible():
+            motion.changing(self.scroll, area=self.scroll.viewport())
+            self._row.invalidate()
+            self._row.activate()
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self._fit_lanes()
-
-    @classmethod
-    def full_width(cls) -> int:
+    @staticmethod
+    def full_width() -> int:
         """五欄都看得到所需的寬度。"""
-        return len(LANES) * cls.LANE_MIN + (len(LANES) - 1) * cls.GAP + CourseItemDelegate.CARD_MARGIN + 12
+        return _LaneRow.AROUND + len(LANES) * _LaneRow.LANE_MIN
 
     def lane_ids(self, n: int) -> list[int]:
         return self.lanes[n].model.course_ids()
@@ -738,12 +781,10 @@ class BoardView(QWidget):
             chosen.list.setFocus()
 
     # ---- 拖曳與復原 ----
-    def _scroll_while_dragging(self, where: QPoint) -> None:
-        x, bar = self.scroll.viewport().mapFromGlobal(where).x(), self.scroll.horizontalScrollBar()
-        if x < self.EDGE:
-            bar.setValue(bar.value() - 24)
-        elif x > self.scroll.viewport().width() - self.EDGE:
-            bar.setValue(bar.value() + 24)
+    def _scroll_while_dragging(self, where: QPoint | None) -> None:
+        """where 是滑鼠在螢幕上的位置；離開或放下時是 None。"""
+        x, width = -1 if where is None else self.scroll.viewport().mapFromGlobal(where).x(), self.scroll.viewport().width()
+        self._edge_scroll.push(0 if where is None else (x > width - self.EDGE) - (x < self.EDGE))
 
     def show_moved(self, text: str) -> None:
         self.lbl_moved.setText(text)

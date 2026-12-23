@@ -24,14 +24,19 @@ from courseshelf.i18n import DEFAULT_LANGUAGE, LANGUAGE_CHOICES, S, normalize_la
 from courseshelf.naming import DEFAULT_FOLDER_TEMPLATE
 from courseshelf import rclone as rclone_mod
 from courseshelf.rclone import detect_rclone, is_valid_remote, parse_listremotes, remote_name
-from courseshelf.models import ColorFamily, ThemeMode, UpdateCheckResult, WindowMaterial, format_size_bytes
+from courseshelf.models import (
+    AnimationMode, ColorFamily, ThemeMode, UpdateCheckResult, WindowMaterial, format_size_bytes,
+)
+from courseshelf.ui import motion
 from courseshelf.ui.category_pages import CategoryPages
 from courseshelf.ui.fluent import (
     ButtonStyle,
     MarkdownText,
     Notice,
     ProgressLine,
+    RadioButton,
     Role,
+    ToggleSwitch,
     button,
     combo,
     label,
@@ -74,7 +79,7 @@ class BackupImportModeDialog(WorkDialog):
         lay = QVBoxLayout(card)
         lay.setContentsMargins(14, 10, 14, 12)
         lay.setSpacing(4)
-        radio = fluent.RadioButton(title, card)
+        radio = RadioButton(title, card)
         radio.setAccessibleDescription(description)
         lay.addWidget(radio)
         note = label(description, card, Role.Caption, secondary=True, wrap=True)
@@ -90,6 +95,15 @@ class BackupImportModeDialog(WorkDialog):
     def _on_confirm(self) -> None:
         self._selected_mode = "replace" if self.radio_replace.isChecked() else "merge"
         self.accept()
+
+
+class _Card(fluent.SettingCard):
+    """設定卡片；換說明文字時漸漸變化。"""
+
+    def setDescription(self, text: str) -> None:  # noqa: N802
+        if text != self.description():
+            motion.changing(self)
+        super().setDescription(text)
 
 
 class _WideRow(QWidget):
@@ -126,10 +140,12 @@ class SettingsDialog(WorkDialog):
         rclone_extra_args: str = "",
         language: str = DEFAULT_LANGUAGE,
         drive: DriveController | None = None,
+        animation_mode: AnimationMode = AnimationMode.ON,
         page: str = PAGE_GENERAL,
         parent=None,
     ) -> None:
         super().__init__(S.settings_title, parent)
+        self._animation_mode = animation_mode
         self._data_dir = Path(data_dir)
         self._rclone_probe: QProcess | None = None
         self._backups_dir = self._data_dir / "backups"
@@ -167,7 +183,7 @@ class SettingsDialog(WorkDialog):
         self, page: QWidget, icon: str, title: str, description: str, action: QWidget, *, wide: bool = False
     ) -> fluent.SettingCard:
         """`wide=True` 把操作區放在說明下方並撐滿寬度，給路徑這類要較長空間的欄位。"""
-        card = fluent.SettingCard(icon, title, description, page)
+        card = _Card(icon, title, description, page)
         mode = fluent.SettingCard.LayoutMode
         card.setLayoutMode(mode.Stacked if wide else mode.Inline)
         card.setActionWidget(action)
@@ -252,11 +268,26 @@ class SettingsDialog(WorkDialog):
         self.card_transparency = self._card(
             page, fluent.Icons.View, S.settings_transparency_label, "", self.transparency_slider
         )
+
+        self.motion_combo = combo(
+            page,
+            [
+                (S.settings_motion_on, AnimationMode.ON.value),
+                (S.settings_motion_system, AnimationMode.SYSTEM.value),
+                (S.settings_motion_off, AnimationMode.OFF.value),
+            ],
+        )
+        self.motion_combo.setCurrentIndex(self.motion_combo.findData(self._animation_mode.value))
+        self.motion_combo.currentIndexChanged.connect(self._on_motion_changed)
+        self.card_motion = self._card(page, fluent.Icons.Play, S.settings_motion_label, "", self.motion_combo)
+        self._refresh_motion_row()
         for signal in (self._theme_manager.theme_changed, self._theme_manager.glass_changed):
             signal.connect(self._refresh_appearance_rows)
         self._refresh_appearance_rows(self._theme_manager.colors)
 
-        for box in (self.theme_combo, self.family_combo, self.material_combo, self.transparency_slider):
+        for box in (
+            self.theme_combo, self.family_combo, self.material_combo, self.transparency_slider, self.motion_combo
+        ):
             box.setMinimumWidth(220)
 
     def _build_about_page(self, auto_check: bool) -> None:
@@ -264,7 +295,7 @@ class SettingsDialog(WorkDialog):
         self.btn_check_update_now = button(S.settings_btn_check_now, page, on_click=self._on_check_now_clicked)
         version = S.settings_current_version_label.format(version=__version__)
         self._card(page, fluent.Icons.Info, version, "", self.btn_check_update_now)
-        self.switch_auto_update = fluent.ToggleSwitch(page)
+        self.switch_auto_update = ToggleSwitch(page)
         self.switch_auto_update.setIsOn(auto_check)
         self._card(page, fluent.Icons.Sync, S.settings_auto_check_checkbox, "", self.switch_auto_update)
         self.btn_privacy = button(S.cloud_open_folder, page, on_click=self._open_privacy_policy)
@@ -375,6 +406,10 @@ class SettingsDialog(WorkDialog):
     @property
     def language_changed(self) -> bool:
         return self.language != self._initial_language
+
+    @property
+    def animation_mode(self) -> AnimationMode:
+        return self._animation_mode
 
     @property
     def rclone_path(self) -> str:
@@ -502,6 +537,15 @@ class SettingsDialog(WorkDialog):
 
     def _on_family_changed(self) -> None:
         self._theme_manager.set_color_family(ColorFamily(self.family_combo.currentData()))
+
+    def _on_motion_changed(self) -> None:
+        self._animation_mode = AnimationMode(self.motion_combo.currentData())
+        motion.apply(self._animation_mode)
+        self._refresh_motion_row()
+
+    def _refresh_motion_row(self) -> None:
+        off = self._animation_mode == AnimationMode.SYSTEM and not motion.windows_animates()
+        self.card_motion.setDescription(S.settings_motion_system_off if off else S.settings_motion_desc)
 
     def _refresh_appearance_rows(self, colors: ThemeColors) -> None:
         """高對比使用固定配色與實色底，玻璃材質還要看 Windows 版本。"""

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import fluentqt as fluent
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QLabel, QWidget
 
+from courseshelf.ui import motion
 from courseshelf.ui.fluent import ButtonStyle, Role, label, setup_button
 from courseshelf.ui.icons import draw_icon
 from courseshelf.ui.theme import Tone, current_colors
@@ -20,24 +22,41 @@ EDGE = 24  # 圓形離視窗上緣、右緣與下方內容都一樣遠
 _State = fluent.Button.InteractionState
 
 
-def _paint_round(
-    painter: QPainter, center: QPointF, icon: str, *, hover: bool, pressed: bool,
-    focused: bool = False, active: bool = True, critical: bool = False,
-) -> None:
+@dataclass(frozen=True)
+class _Look:
+    """圓形按鈕目前的狀態。"""
+
+    hover: bool
+    pressed: bool
+    active: bool = True
+    critical: bool = False
+
+    def colors(self) -> tuple[QColor, QColor]:
+        """底色與圖示的顏色。"""
+        colors = current_colors()
+        if self.critical and (self.hover or self.pressed):
+            fill, fg = colors.solid_tone(Tone.CRITICAL)
+        else:
+            fill = colors.control_pressed if self.pressed else colors.control_hover if self.hover else colors.control_bg
+            fg = colors.text_primary if self.active else colors.text_muted
+        return QColor(fill), QColor(fg)
+
+
+def _mix(a: QColor, b: QColor, t: float) -> QColor:
+    return QColor.fromRgbF(*(x + (y - x) * t for x, y in zip(a.getRgbF(), b.getRgbF())))
+
+
+def _paint_round(painter: QPainter, center: QPointF, icon: str, fill: QColor, fg: QColor, *, focused: bool) -> None:
     colors = current_colors()
-    fill = colors.control_pressed if pressed else colors.control_hover if hover else colors.control_bg
-    fg = colors.text_primary if active else colors.text_muted
-    if critical and (hover or pressed):
-        fill, fg = colors.solid_tone(Tone.CRITICAL)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(QPen(QColor(colors.text_primary), 2.0) if focused else QPen(QColor(colors.border), 1.0))
-    painter.setBrush(QColor(fill))
+    painter.setBrush(fill)
     radius = CIRCLE / 2 - (1.0 if focused else 0.5)
     painter.drawEllipse(center, radius, radius)
-    draw_icon(painter, icon, QRectF(center.x() - 8, center.y() - 8, 16, 16), QColor(fg))
+    draw_icon(painter, icon, QRectF(center.x() - 8, center.y() - 8, 16, 16), fg)
 
 
-class RoundButton(fluent.Button):
+class RoundButton(motion.Soft, fluent.Button):
     """頂部的圓形圖示按鈕；`tip` 同時是朗讀名稱。"""
 
     _BY_KEYBOARD = (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason, Qt.FocusReason.ShortcutFocusReason)
@@ -59,10 +78,8 @@ class RoundButton(fluent.Button):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
-        _paint_round(
-            painter, QRectF(self.rect()).center(), self._name,
-            hover=self.underMouse(), pressed=self.isDown(), focused=self._ring,
-        )
+        look = _Look(self.underMouse(), self.isDown())
+        _paint_round(painter, QRectF(self.rect()).center(), self._name, *look.colors(), focused=self._ring)
         painter.end()
 
 
@@ -108,6 +125,7 @@ class RoundCaptionButtons(QObject):
         self._window = window
         bar = window.titleBar()
         self.buttons = [bar.findChild(QAbstractButton, name) for name in self._ICONS]
+        self._looks: dict[str, tuple[_Look, _Look, float]] = {}  # 從哪個狀態、變到哪個狀態、變了多少
         for btn in self.buttons:
             btn.installEventFilter(self)
         self.corner = _CloseCorner(bar, self.buttons[-1])
@@ -147,15 +165,32 @@ class RoundCaptionButtons(QObject):
         corner = self.corner if icon == "close" and self.corner.isVisible() else None
         # 滑鼠在放大按鈕上時由 Windows 處理，Qt 收不到，要看 FluentQt 記錄的狀態
         state = watched.interactionState()
-        painter = QPainter(watched)
-        _paint_round(
-            painter, self.center(watched), icon,
+        look = _Look(
             hover=state == _State.Hover or watched.underMouse() or bool(corner and corner.underMouse()),
             pressed=state == _State.Pressed or watched.isDown() or bool(corner and corner.isDown()),
-            focused=watched.hasFocus(), active=self._window.titleBar().isWindowActive(), critical=icon == "close",
+            active=self._window.titleBar().isWindowActive(), critical=icon == "close",
         )
+        old, new, t = self._change_look(watched, look)
+        fill, fg = (_mix(a, b, t) for a, b in zip(old.colors(), new.colors()))
+        painter = QPainter(watched)
+        _paint_round(painter, self.center(watched), icon, fill, fg, focused=watched.hasFocus())
         painter.end()
         return True
+
+    def _change_look(self, btn: QAbstractButton, look: _Look) -> tuple[_Look, _Look, float]:
+        """放大按鈕的狀態由 Windows 通知，只有要重畫時才知道變了，所以在這裡開始漸變。"""
+        name = btn.objectName()
+        old, new, t = self._looks.get(name, (look, look, 1.0))
+        if look != new:
+            old, new, t = (new if t > 0.5 else old), look, 0.0 if motion.can_show(btn) else 1.0
+            if t < 1:
+                motion.tween(btn, "look", motion.HOVER, lambda now: self._step_look(btn, old, look, now))
+        self._looks[name] = old, new, t
+        return old, new, t
+
+    def _step_look(self, btn: QAbstractButton, old: _Look, new: _Look, t: float) -> None:
+        self._looks[btn.objectName()] = old, new, t
+        btn.update()
 
 
 class TitleBarUnderlay(QWidget):
@@ -206,6 +241,7 @@ class TitleBarContent(QWidget):
         self._buttons = buttons
         for widget in (search, *buttons):
             widget.setParent(self)
+        motion.stage(self)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)

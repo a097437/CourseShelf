@@ -21,13 +21,17 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+import fluentqt
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
 
 from courseshelf.db import CourseDatabase
 from courseshelf.image_store import ImageStore
+from courseshelf.models import AnimationMode
 from courseshelf.paths import DataPaths
+from courseshelf.ui import motion
+from film import Film
 
 
 @pytest.fixture(scope="session")
@@ -100,3 +104,31 @@ def desktop_font(qapp):
         qapp.setFont(original)
         for font_id in ids:
             QFontDatabase.removeApplicationFont(font_id)
+
+
+@pytest.fixture
+def moving(qapp):
+    """打開過場動畫。一般測試裡是關的，畫面才會馬上變成最後的樣子。"""
+    policy = fluentqt.motion_policy()
+    before, effects = policy.mode(), qapp.isEffectEnabled(Qt.UIEffect.UI_General)
+    motion.apply(AnimationMode.ON)
+    yield motion
+    qapp.focusChanged.disconnect(motion._on_focus_changed)
+    if motion._tips is not None:
+        qapp.removeNativeEventFilter(motion._tips)
+        motion._tips = None
+    motion._tweens.clear()
+    motion._goals.clear()
+    motion._veils.clear()
+    motion._on = motion._applied = False
+    motion._mode = AnimationMode.OFF
+    policy.setMode(before)
+    qapp.setEffectEnabled(Qt.UIEffect.UI_General, effects)
+
+
+@pytest.fixture
+def film(qapp, moving, monkeypatch) -> Film:
+    """一格一格播放過場動畫。"""
+    film = Film(qapp)
+    monkeypatch.setattr(motion, "time", film)
+    return film

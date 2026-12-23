@@ -78,6 +78,7 @@ from courseshelf.models import (
 )
 from courseshelf.paths import DataPaths, get_package_assets_dir
 from courseshelf.settings_store import AppSettings, SettingsStore
+from courseshelf.ui import motion
 from courseshelf.ui.batch_bar import BatchBar
 from courseshelf.ui.command_bar import CommandRow, FilterCombo, FlowBar, StatusStrip, ViewRow
 from courseshelf.ui.cloud_actions import CloudActions
@@ -141,6 +142,9 @@ from courseshelf.ui.fluent import (
     ButtonStyle,
     InfoStrip,
     Role,
+    SearchBox,
+    SplitButton,
+    TabBar,
     button,
     check,
     label,
@@ -266,6 +270,8 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self._health_dialog: HealthDialog | None = None
         self._pending_update: UpdateCheckResult | None = None  # 啟動時查到、還沒跳出視窗的新版本
         self._expiring_dismissed = False
+        self._shown_once = False
+        self._closing = False
         self._settings: AppSettings = self.settings_store.load()
 
         self._handle_version_transition_safety_backup()
@@ -288,6 +294,11 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         for delegate in (self.course_delegate, self.board_delegate):
             self.course_model.modelReset.connect(delegate.forget_cards)
         self.thumb_loader.thumbnail_ready.connect(self._on_thumbnail_ready)
+        self._ready_covers: list[str] = []
+        self._cover_timer = QTimer(self)
+        self._cover_timer.setSingleShot(True)
+        self._cover_timer.setInterval(30)
+        self._cover_timer.timeout.connect(self._show_ready_covers)
         self.theme_manager.theme_changed.connect(self._on_theme_colors_changed)
         self.theme_manager.glass_changed.connect(self._apply_glass)
         QGuiApplication.instance().applicationStateChanged.connect(self._sync_glass_lit)
@@ -612,6 +623,10 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self._sidebar_width = self.DEFAULT_SIDEBAR_WIDTH
         self._drawer_width = self.DEFAULT_DRAWER_WIDTH
         self.setContentWidget(root)
+        motion.animate_flyouts(self)
+        motion.stage(self)
+        motion.stage(self.shelf)
+        motion.stage(self.drawer)
 
         # 窄視窗：詳細面板改放進從右側滑出的抽屜，不擋住左邊的卡片
         self._docked = True
@@ -628,6 +643,8 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self.drawer_view.setAvailableMargins(QMargins(0, self.TITLE_BAR_HEIGHT, 0, 0))
         self.drawer_view.setOwnedContentWidget(self._overlay_host)
         self.corners.stay_above(self.drawer_view)
+        self.corners.keep_still(self.sidebar.scroll, self.drawer.scroll, *self.board.lanes)
+        self.corners.on_drag = self.board.set_rolling
         # 等按兩下的時間過了才滑出，否則第二下會點到抽屜而不是課程卡片
         self._overlay_timer = QTimer(self)
         self._overlay_timer.setSingleShot(True)
@@ -652,7 +669,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         return self.status_strip
 
     def _build_title_bar(self) -> None:
-        self.search_edit = fluent.AutoSuggestBox()
+        self.search_edit = SearchBox()
         self.search_edit.setPlaceholderText(S.search_short_hint)
         self.search_edit.setToolTip(S.search_placeholder)
         self.search_edit.setAccessibleName(S.search_short_hint)
@@ -828,7 +845,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         add_menu.addActions([self.act_add, self.act_quick_paste])
         add_menu.addSeparator()
         add_menu.addAction(self.act_import)
-        self.btn_add = fluent.SplitButton(S.action_add_course, bar)
+        self.btn_add = SplitButton(S.action_add_course, bar)
         self.btn_add.setFluentStyle(ButtonStyle.Accent)
         self.btn_add.setIcon(make_icon("add", self.theme_manager.colors.accent_fg))
         self.btn_add.setFluentLayout(fluent.Button.ButtonLayout.IconBefore)
@@ -873,10 +890,10 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self.card_slider.setFixedSize(112, self.sort_combo.sizeHint().height())
         self.card_slider.setAccessibleName(S.card_size_name)
         self.card_slider.setToolTip(S.card_size_tip)
-        self.card_slider.valueChanged.connect(self.set_card_size)
+        self.card_slider.valueChanged.connect(self._on_card_slider_moved)
         row.add_optional(self.card_slider)
 
-        self.view_selector = fluent.SelectorBar(row)
+        self.view_selector = TabBar(row)
         self.view_selector.setAccessibleName(S.view_mode_name)
         for text in (S.seg_view_grid, S.seg_view_list):
             self.view_selector.addItem(text)
@@ -1166,6 +1183,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         return date.today()
 
     def refresh_courses(self, *, preserve_course_id: int | None = None) -> None:
+        motion.changing(self.content_stack)
         if preserve_course_id is None:
             current = self.get_selected_course()
             if current is not None:
@@ -1327,13 +1345,13 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
             return
         self._settings.drawer_visible = visible
         if visible != self.is_drawer_visible():
-            if visible:
-                self.drawer.show()
+            beside_sidebar = self.splitter.rect().adjusted(self.shelf.x(), 0, 0, 0)
+            with motion.sliding(self.splitter, motion.right_of(self.shelf), part=beside_sidebar):
+                self.drawer.setVisible(visible)
                 self._apply_pane_widths()
-                self._sync_drawer()
-            else:
-                self.drawer.hide()
-                self._apply_pane_widths()
+                if visible:
+                    self._sync_drawer()
+                self._sync_drawer_toggle_widgets()
         self._sync_drawer_toggle_widgets()
 
     def _open_overlay(self) -> None:
@@ -1407,7 +1425,11 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
     def set_sidebar_collapsed(self, collapsed: bool) -> None:
         self._remember_pane_widths()
         self._settings.sidebar_collapsed = collapsed
-        self._apply_breakpoints()
+        beside_drawer = self.splitter.rect()
+        if self._docked and not self.drawer.isHidden():
+            beside_drawer.setRight(self.drawer.x() - 1)
+        with motion.sliding(self.splitter, motion.left_of(self.shelf), part=beside_drawer):
+            self._apply_breakpoints()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -1451,8 +1473,10 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         current = self.drawer.course
         if course is None and current is None:
             return
-        self.drawer.set_course(course)
-        self._sync_upload_progress()
+        same = course is not None and current is not None and course.id == current.id
+        with motion.flow(self.drawer) if same else motion.swap(self.drawer, dy=8, inner=self.drawer.content_rect()):
+            self.drawer.set_course(course)
+            self._sync_upload_progress()
 
     def show_course_in_drawer(self, course_id: int) -> None:
         row = self.course_model.find_row_by_id(course_id)
@@ -1502,6 +1526,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self.btn_add.setIcon(make_icon("add", colors.accent_fg))
 
     def set_view_mode(self, mode: ViewMode) -> None:
+        motion.changing(self.content_stack)
         self._settings.view_mode = mode.value
         self.view_selector.setSelectedIndex(VIEW_MODES.index(mode))
         self.course_delegate.set_view_mode(mode)
@@ -1522,7 +1547,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
             view.setViewMode(QListView.ViewMode.ListMode)
             view.setFlow(QListView.Flow.TopToBottom)
             view.setWrapping(False)
-            view.setResizeMode(QListView.ResizeMode.Adjust)
+            view.setResizeMode(QListView.ResizeMode.Fixed)
             view.setMovement(QListView.Movement.Static)
             view.setUniformItemSizes(True)
             view.setSpacing(2)
@@ -1799,6 +1824,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
 
     def _on_checked_changed(self, count: int) -> None:
         has = count > 0
+        motion.changing(self.content_stack)
         self.batch_bar.set_count(count)
         self.act_check_all_visible.setEnabled(not has)
         if self.course_delegate is not None:
@@ -2451,10 +2477,12 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
             rclone_extra_args=self._settings.rclone_extra_args,
             language=self._settings.language,
             drive=self.drive,
+            animation_mode=self._settings.get_animation_mode(),
             page=page,
             parent=self,
         )
         dlg.exec()
+        self._settings.animation_mode = dlg.animation_mode.value
         self._settings.theme_mode = self.theme_manager.mode.value
         self._settings.auto_check_updates = dlg.auto_check_updates
         self._settings.folder_name_template = dlg.folder_name_template
@@ -2563,7 +2591,18 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         self.refresh_courses()
 
     def _on_thumbnail_ready(self, image_filename: str) -> None:
-        self.course_model.notify_thumbnail_loaded(image_filename)
+        """封面一張一張載入；很接近的幾張一起淡入，不必每張都重畫一次。"""
+        self._ready_covers.append(image_filename)
+        if not self._cover_timer.isActive():
+            self._cover_timer.start()
+
+    def _show_ready_covers(self) -> None:
+        if motion.is_arriving(self):  # 視窗還在淡入：封面等它出現後再一起換上，不在途中跳出來
+            self._cover_timer.start()
+            return
+        names, self._ready_covers = self._ready_covers, []
+        for name in names:
+            self.course_model.notify_thumbnail_loaded(name)
 
     def _on_theme_colors_changed(self, colors: ThemeColors) -> None:
         for delegate in (self.course_delegate, self.board_delegate):
@@ -2597,6 +2636,10 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         super().showEvent(event)
         self.corners.sync(reframe=True)
         self._sync_glass_chrome()
+        if not self._shown_once:
+            self._shown_once = True
+            motion.soften_bars(self)
+            motion.main_window_in(self, self.corners.fade)
 
     def _sync_glass_lit(self, *_args) -> None:
         """Windows 會把沒在使用的視窗玻璃換成實色；開著自己的視窗（例如設定）時仍要看得到玻璃。"""
@@ -2610,6 +2653,7 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
         if event.type() == QEvent.Type.ActivationChange:
             QTimer.singleShot(0, self, self._sync_glass_lit)
             if self.isActiveWindow():
+                motion.recheck()
                 self.corners.recheck()
                 self.drive.refresh(force=False)  # 在網頁上改過的資料夾，切回來就會更新
         elif event.type() == QEvent.Type.WindowStateChange:
@@ -2898,15 +2942,20 @@ class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
             pass
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self._closing:  # 正在淡出，又收到一次關閉
+            event.ignore()
+            return
         if self.upload_manager.is_busy():
             if not self._confirm_quit_during_upload():
                 event.ignore()
                 return
             self.upload_manager.kill_now()
-        if self._batch_check_dialog is not None:
-            self._batch_check_dialog.close()
-        if self._health_dialog is not None:
-            self._health_dialog.close()
+        self._closing = True
+        with motion.paused():
+            for dialog in (self._batch_check_dialog, self._health_dialog):
+                if dialog is not None:
+                    dialog.close()
+        motion.main_window_out(self, self.corners.fade)
         if self._scan_worker is not None and self._scan_worker.isRunning():
             self._scan_worker.cancel()
             self._scan_worker.wait(3000)

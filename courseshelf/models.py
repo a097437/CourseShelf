@@ -63,6 +63,14 @@ class WindowMaterial(str, Enum):
     ACRYLIC = "acrylic"  # 清透玻璃：透出視窗後面的畫面
 
 
+class AnimationMode(str, Enum):
+    """視窗、選單與面板要不要播放過場動畫。"""
+
+    ON = "on"
+    SYSTEM = "system"  # 照 Windows 的「動畫效果」
+    OFF = "off"
+
+
 class CopyListMode(str, Enum):
     URL_AND_TITLE = "url"
     CLOUD_AND_TITLE = "cloud"

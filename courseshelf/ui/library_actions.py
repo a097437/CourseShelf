@@ -32,6 +32,7 @@ from courseshelf.models import (
     CourseSnapshot,
     SortOrder,
 )
+from courseshelf.ui import motion
 from courseshelf.ui.background import CoverColorTask
 from courseshelf.ui.course_drag import start_course_drag
 from courseshelf.ui.error_dialog import run_safely
@@ -164,14 +165,25 @@ class LibraryActions(_Base):
         if first is not None and first.isValid():  # 原本在最上面的課程留在最上面
             view.scrollTo(first, view.ScrollHint.PositionAtTop)
 
+    def _on_card_slider_moved(self, size: int) -> None:
+        motion.stop(self, "card size")
+        self.set_card_size(size)
+
     def step_card_size(self, steps: int) -> None:
-        if self.shows_board():
-            self.set_board_scale(self._settings.board_scale + steps * BOARD_SCALE_STEP)
-        else:
-            self.set_card_size(self._settings.card_size + steps * CARD_SIZE_STEP)
+        self._glide_card_size(steps * (BOARD_SCALE_STEP if self.shows_board() else CARD_SIZE_STEP))
 
     def reset_card_size(self) -> None:
-        self.set_card_size(BOARD_SCALE_DEFAULT if self.shows_board() else CARD_SIZE_DEFAULT)
+        self._size_goal = BOARD_SCALE_DEFAULT if self.shows_board() else CARD_SIZE_DEFAULT
+        self._glide_card_size(0, from_goal=True)
+
+    def _glide_card_size(self, change: int, *, from_goal: bool = False) -> None:
+        """平順地變到新的大小；還在變的時候又按一次，會接著原本的目標往下加。"""
+        start = self.card_slider.value()
+        goal = (self._size_goal if from_goal or motion.is_running(self, "card size") else start) + change
+        self._size_goal = goal = max(self.card_slider.minimum(), min(self.card_slider.maximum(), goal))
+        motion.tween(
+            self, "card size", motion.SWAP, lambda t: self.set_card_size(round(start + (goal - start) * motion.ease(t)))
+        )
 
     # ---- 拖曳與手動排序 ----
     def is_in_trash(self) -> bool:
@@ -202,6 +214,7 @@ class LibraryActions(_Base):
             self.sidebar.set_dragging(False)
 
     def _dim_dragged(self, ids: list[int]) -> None:
+        motion.changing(self.content_stack)
         for delegate in (self.course_delegate, self.board_delegate):
             delegate.set_dragged(ids)
         self.repaint_courses()
@@ -443,6 +456,7 @@ class LibraryActions(_Base):
     def _sync_palettes(self) -> None:
         self._palettes = self.db.cover_palettes()
         self.course_delegate.set_palettes(self._palettes)
+        motion.changing(self.course_view, area=self.course_view.viewport())
         self.course_view.viewport().update()
 
     def _palette_of(self, filename: str) -> Palette:

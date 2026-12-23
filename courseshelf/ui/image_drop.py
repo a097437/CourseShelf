@@ -35,6 +35,7 @@ from courseshelf.image_store import (
 )
 from courseshelf.naming import sanitize_folder_name
 from courseshelf.ui.cover import paint_placeholder
+from courseshelf.ui import motion
 from courseshelf.ui.fluent import Role, button, label, menu, menu_button
 from courseshelf.ui.messages import inform
 from courseshelf.ui.theme import current_colors
@@ -116,18 +117,21 @@ class _ImagePreviewCanvas(QWidget):
         return PREVIEW_SIZE
 
     def set_pixmap(self, pixmap: QPixmap | None) -> None:
+        motion.changing(self)
         self._pixmap = pixmap
         self.update()
 
     def set_placeholder_context(self, instructor: str, title: str) -> None:
+        if self._pixmap is None and (instructor, title) != (self._instructor, self._title):
+            motion.blend(self, ms=motion.SWAP)
+            self.update()
         self._instructor = instructor
         self._title = title
-        if self._pixmap is None:
-            self.update()
 
     def set_drag_active(self, active: bool) -> None:
         self._drag_active = active
         self.update()
+        motion.soften(self)
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)

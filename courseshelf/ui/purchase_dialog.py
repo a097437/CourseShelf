@@ -65,8 +65,7 @@ class PurchaseDialog(WorkDialog):
         self.cloud_edit = line_edit(card, course.cloud_url, S.form_cloud_url_placeholder)
         self.cloud_edit.setAccessibleName(S.form_cloud_url_label.rstrip("：: "))
         self.cloud_edit.textChanged.connect(self._on_cloud_changed)
-        self.lbl_cloud_hint = label("", card, Role.Caption, secondary=True, wrap=True)
-        self.lbl_cloud_hint.hide()
+        self.lbl_cloud_hint = label(S.purchase_cloud_parsed, card, Role.Caption, secondary=True, wrap=True)
         card.row(S.form_cloud_url_label, vbox(self.cloud_edit, self.lbl_cloud_hint))
 
         self.passcode_edit = line_edit(card, course.cloud_passcode, S.form_cloud_passcode_placeholder)
@@ -79,6 +78,8 @@ class PurchaseDialog(WorkDialog):
         self.btn_confirm = button(S.purchase_dialog_confirm, self, style=ButtonStyle.Accent, on_click=self.accept)
         self.add_action(button(S.form_btn_cancel, self, on_click=self.reject))
         self.add_action(self.btn_confirm, default=True)
+        self.fit_to_screen(self.sizeHint())  # 先留好提示的位置，提示出現時視窗才不會突然變高
+        self.lbl_cloud_hint.hide()
         self.price_edit.setFocus()
 
     def _on_cloud_changed(self, raw: str) -> None:
@@ -102,7 +103,6 @@ class PurchaseDialog(WorkDialog):
             self.archive_pwd_edit.setText(parsed.archive_password)
             changed = True
         if changed:
-            self.lbl_cloud_hint.setText(S.purchase_cloud_parsed)
             self.lbl_cloud_hint.show()
 
     def info(self) -> PurchaseInfo:

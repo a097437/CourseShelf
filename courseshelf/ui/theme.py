@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from courseshelf.logging_setup import get_logger
 from courseshelf.models import ColorFamily, ThemeMode, WindowMaterial
+from courseshelf.ui import motion
 from courseshelf.ui.cover import set_muted_covers
 
 # ----------------------------------------------------------------------
@@ -559,10 +560,11 @@ class ThemeManager(QObject):
         global _current
         self._colors = _current = theme_colors(theme, self._family, self._available_material(), self._transparency)
         set_muted_covers(self._family != ColorFamily.DEFAULT and theme != Theme.HighContrast)
-        fluentqt.set_theme(theme)
-        self._app.setPalette(_build_palette(self._colors))
-        self._app.setStyleSheet(_build_stylesheet(self._colors))
-        self.theme_changed.emit(self._colors)
+        with motion.everywhere():
+            fluentqt.set_theme(theme)
+            self._app.setPalette(_build_palette(self._colors))
+            self._app.setStyleSheet(_build_stylesheet(self._colors))
+            self.theme_changed.emit(self._colors)
 
 
 def _build_palette(c: ThemeColors) -> QPalette:

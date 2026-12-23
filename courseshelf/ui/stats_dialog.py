@@ -8,9 +8,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import fluentqt as fluent
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QStackedWidget, QToolTip, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
 from courseshelf.db import CourseDatabase
 from courseshelf.i18n import S
@@ -20,7 +20,8 @@ from courseshelf.paths import DataPaths
 from courseshelf.ui.background import StorageSizeTask
 from courseshelf.ui.detail_drawer import download_status_label, watch_status_label
 from courseshelf.ui.filter_picker import rating_text
-from courseshelf.ui.fluent import ClearScroll, Role, button, label
+from courseshelf.ui import motion
+from courseshelf.ui.fluent import ClearScroll, Pages, Role, TabBar, button, label
 from courseshelf.ui.theme import current_colors
 from courseshelf.ui.work_dialog import WorkDialog
 
@@ -61,6 +62,9 @@ class BarChart(QWidget):
         row = int(y // self.ROW)
         return row if 0 <= row < len(self.bars) else -1
 
+    def _row_rect(self, row: int) -> QRect:
+        return QRect(0, row * self.ROW, self.width(), self.ROW)
+
     def tip(self, row: int) -> str:
         bar = self.bars[row]
         text = S.fmt_label_value.format(label=bar.name, value=bar.text)
@@ -83,8 +87,11 @@ class BarChart(QWidget):
 
     def _set_hover(self, row: int) -> None:
         if row != self._hover:
-            self._hover = row
-            self.update()
+            old, self._hover = self._hover, row
+            for changed in (old, row):
+                if changed >= 0:
+                    self.update(self._row_rect(changed))
+                    motion.soften(self, part=self._row_rect(changed))
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         c = current_colors()
@@ -146,9 +153,9 @@ class StatsDialog(WorkDialog):
             (S.stats_finished, f"{s.finished:,}"),
             (S.stats_average_rating, f"★{s.average_rating:.1f}" if s.average_rating else S.stats_none),
         )))
-        self.tabs = fluent.SelectorBar(self)
+        self.tabs = TabBar(self)
         self.tabs.setAccessibleName(S.stats_title)
-        self.pages = QStackedWidget(self)
+        self.pages = Pages(self)
         for title, build in (
             (S.stats_tab_overview, self._build_overview),
             (S.stats_tab_content, self._build_content),

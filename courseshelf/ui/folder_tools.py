@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from pathlib import Path
 import sys
 
-import fluentqt as fluent
 from PySide6.QtCore import QProcess, QSize, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QWidget
@@ -30,12 +29,15 @@ from courseshelf.hanzi import fold
 from courseshelf.i18n import S
 from courseshelf.models import Course, DownloadStatus, FolderScanResult, format_size_bytes
 from courseshelf.naming import DEFAULT_FOLDER_TEMPLATE, RenamePlan, RenameStatus, apply_rename, plan_renames
+from courseshelf.ui import motion
 from courseshelf.ui.fluent import (
     ButtonStyle,
     Grid,
     MonoText,
     Notice,
+    ProgressBar,
     ProgressLine,
+    RadioButton,
     Role,
     button,
     check,
@@ -140,7 +142,7 @@ class FolderScanWorker(QThread):
         self.progress.emit(total, total, "")
 
 
-class ScanProgressWidget(QWidget):
+class ScanProgressWidget(motion.Appears, QWidget):
     """狀態列上的掃描進度與取消按鈕。"""
 
     cancel_requested = Signal()
@@ -151,7 +153,7 @@ class ScanProgressWidget(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
         self.label = label("", self, secondary=True)
-        self.bar = fluent.ProgressBar(self)
+        self.bar = ProgressBar(self)
         self.bar.setFixedWidth(140)
         self.btn_cancel = button(S.scan_btn_cancel, self, small=True, on_click=self.cancel_requested.emit)
         layout.addWidget(self.label)
@@ -399,8 +401,8 @@ class ExtractDialog(WorkDialog):
         card.row(S.extract_tool_label, self.tool_combo)
         self.password_edit = line_edit(card, course.archive_password.strip())
         card.row(S.extract_password_label, self.password_edit)
-        self.radio_here = fluent.RadioButton(S.extract_dest_here, card)
-        self.radio_subfolder = fluent.RadioButton(S.extract_dest_subfolder, card)
+        self.radio_here = RadioButton(S.extract_dest_here, card)
+        self.radio_subfolder = RadioButton(S.extract_dest_subfolder, card)
         self.radio_here.setChecked(True)
         card.row(S.extract_dest_label, vbox(self.radio_here, self.radio_subfolder, spacing=2))
         self.body.addWidget(card)

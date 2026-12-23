@@ -19,7 +19,8 @@ from PySide6.QtWidgets import (
 
 from courseshelf.i18n import LANG_EN, LANG_ZH_CN, S, current_language
 from courseshelf.models import CourseResource, normalize_iso_date
-from courseshelf.ui.fluent import ButtonStyle, Grid, Role, button, label
+from courseshelf.ui import motion
+from courseshelf.ui.fluent import ButtonStyle, DatePicker, Grid, Role, button, label
 from courseshelf.url_parser import parse_cloud_share_text
 
 
@@ -104,7 +105,7 @@ class OptionalDateField(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        self.date_edit = fluent.CalendarDatePicker(self)
+        self.date_edit = DatePicker(self)
         self.date_edit.setLocale(_calendar_locale())
         self.date_edit.setDisplayFormat("yyyy-MM-dd")
         self.date_edit.setDateRange(QDate(2000, 1, 1), QDate(2100, 12, 31))
@@ -255,6 +256,7 @@ class ResourceTable(QWidget):
             self._splitting = False
 
     def _update_height(self) -> None:
+        motion.changing(self)
         # 沒有資源時只留「新增資源」，不要讓空的表格佔位置
         self.table.setVisible(self.table.rowCount() > 0)
         self.btn_remove.setVisible(self.table.rowCount() > 0)

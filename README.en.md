@@ -28,6 +28,7 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 - **Card, List & Board Views, Multi-Tag Filtering & Full `.zip` Backups**:
   - The board sorts courses into five columns: To download, To extract, To upload, In cloud and Archived. Drag a course to another column to change its status; moves can be undone. A coloured bar at the top shows how many courses are at each step.
   - Smooth scrolling with 480px asynchronous thumbnail caching and debounced search.
+  - Smooth transitions for windows, menus and the sidebar; turn them off in Settings → Appearance.
   - Export/import `.zip` backups (`data.json` + `images/`) with Merge (deduplicates by course URL and cloud URL) and Replace All modes, fully backward-compatible with v1 backups.
 
 - **v1.4 workflow**:

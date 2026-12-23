@@ -42,7 +42,10 @@ def test_every_setting_is_in_its_category(dialog) -> None:
     ]
     assert cards == [
         [S.settings_language_label, S.settings_data_title],
-        [S.settings_theme_label, S.settings_family_label, S.settings_material_label, S.settings_transparency_label],
+        [
+            S.settings_theme_label, S.settings_family_label, S.settings_material_label, S.settings_transparency_label,
+            S.settings_motion_label,
+        ],
         [S.settings_template_label, S.settings_extractor_label],
         [S.settings_rclone_path_label, S.settings_rclone_remote_label, S.settings_rclone_args_label],
         [

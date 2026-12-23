@@ -1102,6 +1102,9 @@ class CourseFormDialog(WorkDialog):
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         self.image_picker.dragEnterEvent(event)
 
+    def dragLeaveEvent(self, event) -> None:
+        self.image_picker.dragLeaveEvent(event)
+
     def dropEvent(self, event: QDropEvent) -> None:
         self._image_is_auto_fetched = False
         self.image_picker.dropEvent(event)

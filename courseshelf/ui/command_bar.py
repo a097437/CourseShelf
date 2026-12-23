@@ -7,11 +7,12 @@ from PySide6.QtCore import QEvent, QMargins, Qt, QTimer, Signal
 from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QWidget
 
-from courseshelf.ui.fluent import ButtonStyle, Role, label, menu, setup_button
+from courseshelf.ui import motion
+from courseshelf.ui.fluent import ButtonStyle, MenuButton, Role, label, menu, setup_button
 from courseshelf.ui.flow_layout import FlowLayout
 
 
-class FilterCombo(fluent.DropDownButton):
+class FilterCombo(MenuButton):
     """篩選與排序用的下拉按鈕，方法名稱沿用 QComboBox。
 
     第一個選項是「全部」：選它時整個按鈕不顯示，要從「篩選」選單（`options_menu`）挑條件；
@@ -120,7 +121,7 @@ class FilterCombo(fluent.DropDownButton):
         self.updateGeometry()
 
 
-class FlowBar(QFrame):
+class FlowBar(motion.Appears, QFrame):
     """放不下時自動換到下一行的工具列。"""
 
     def __init__(self, parent: QWidget | None) -> None:
@@ -155,6 +156,7 @@ class ViewRow(QWidget):
         """first 是固定顯示的「篩選」按鈕，bar 是目前選好的條件。"""
         self._first = first
         self._first_text = first.text()
+        self._first_width = 0
         first.setAccessibleName(self._first_text)
         self._filters = bar
         self._lay.addWidget(first, 0, 0, Qt.AlignmentFlag.AlignTop)
@@ -185,6 +187,12 @@ class ViewRow(QWidget):
             self._fit()
         return super().event(event)
 
+    def _first_full_width(self) -> int:
+        """「篩選」顯示文字時的寬度，不受目前是否只剩圖示影響。"""
+        if self._first.text():
+            self._first_width = self._first.sizeHint().width()
+        return self._first_width
+
     def _set_first_compact(self, compact: bool) -> None:
         text = "" if compact else self._first_text
         if self._first.text() != text:
@@ -192,28 +200,30 @@ class ViewRow(QWidget):
             self._first.setText(text)
             self._first.setFluentLayout(layouts.IconOnly if compact else layouts.IconBefore)
             self._first.setToolTip(self._first_text if compact else "")
+            self._lay.setHorizontalSpacing(1 if compact else self.GAP)
 
     @staticmethod
     def _width_of(widget: QWidget) -> int:
         """有固定寬度的元件（檢視切換、滑桿）以設定的寬度為準，它的 sizeHint 不可靠。"""
         return max(widget.minimumWidth(), min(widget.sizeHint().width(), widget.maximumWidth()))
 
+    @motion.paused()
     def _fit(self) -> None:
+        # 排版時會呼叫這裡，所以每一項都要「有變才設定」：設定間距或文字會要求再排一次，每次都設就永遠停不下來
         combos = [w for w in self._fixed if isinstance(w, FilterCombo)]
         others = [
             self._width_of(w) for w in self._fixed
             if w not in combos and w not in self._optional and not w.isHidden()
         ]
-        self._set_first_compact(False)
-        first = self._first.sizeHint().width()
+        first = self._first_full_width()
         gap = self.GAP
         spacing = gap * len(self._fixed)
         needed = first + sum(others) + sum(c.full_width() for c in combos) + spacing
+        tight = needed > self.width()
         for combo in combos:
-            combo.set_compact(needed > self.width())
-        if needed > self.width():
-            self._set_first_compact(first + sum(others) + sum(c.sizeHint().width() for c in combos) + spacing > self.width())
-        self._lay.setHorizontalSpacing(gap if self._first.text() else 1)
+            combo.set_compact(tight)
+        least = first + sum(others) + sum(c.sizeHint().width() for c in combos) + spacing
+        self._set_first_compact(tight and least > self.width())
         extra = sum(self._width_of(w) for w in self._optional)
         roomy = needed + extra <= self.width()
         for w in self._optional:
@@ -260,6 +270,7 @@ class CommandRow(QWidget):
             self._fit()
         return super().event(event)
 
+    @motion.paused()
     def _fit(self) -> None:
         gap = self._lay.spacing()
         # 文字被截短時 sizeHint 會跟著變小，要直接量整段文字
@@ -273,7 +284,7 @@ class CommandRow(QWidget):
                 room = -1_000_000  # 收起一個之後，右邊的也一起收，順序才固定
 
 
-class StatusStrip(QWidget):
+class StatusStrip(motion.Appears, QWidget):
     """內容區底部的訊息列：操作結果、掃描與上傳進度；沒有內容時整列隱藏。"""
 
     def __init__(self, parent: QWidget) -> None:

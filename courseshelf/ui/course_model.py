@@ -81,6 +81,7 @@ class CourseListModel(RowsModel):
         self._checked_ids: set[int] = set()
         self._courses: list[Course] = []
         self._site_labels: list[str] = []
+        self._label_by_url: dict[str, str] = {}
         self._notes_previews: list[list[str]] = []
         self._expiry: list[ExpiryState] = []
         self._info: list[tuple[str, list[str], bool]] = []
@@ -90,7 +91,7 @@ class CourseListModel(RowsModel):
     def set_courses(self, courses: list[Course], *, today: date | None = None) -> None:
         today = today or date.today()
         self._courses = list(courses)
-        self._site_labels = [extract_site_label(c.url) for c in self._courses]
+        self._site_labels = [self._label_of(c.url) for c in self._courses]
         self._notes_previews = [_make_notes_preview(c.notes) for c in self._courses]
         self._expiry = [c.expiry_state(today) for c in self._courses]
         self._info = [make_info_line(c) for c in self._courses]
@@ -100,6 +101,12 @@ class CourseListModel(RowsModel):
             if course.image_filename:
                 self._image_to_rows.setdefault(course.image_filename, []).append(row)
         self.reset_rows(len(self._courses))
+
+    def _label_of(self, url: str) -> str:
+        """網址解析一次之後記著，重新整理時不必每門課都再算一次。"""
+        if url not in self._label_by_url:
+            self._label_by_url[url] = extract_site_label(url)
+        return self._label_by_url[url]
 
     @property
     def courses(self) -> list[Course]:

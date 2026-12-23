@@ -10,6 +10,7 @@ import sys
 
 from courseshelf.i18n import DEFAULT_LANGUAGE, normalize_language
 from courseshelf.models import (
+    AnimationMode,
     BOARD_SCALE_DEFAULT,
     BOARD_SCALE_MAX,
     BOARD_SCALE_MIN,
@@ -53,6 +54,7 @@ class AppSettings:
     color_family: str = ColorFamily.DEFAULT.value
     window_material: str = WindowMaterial.SOLID.value
     glass_transparency: int = DEFAULT_GLASS_TRANSPARENCY  # 0～100，越大越透明
+    animation_mode: str = AnimationMode.ON.value
     view_mode: str = ViewMode.GRID.value
     card_size: int = CARD_SIZE_DEFAULT
     board_scale: int = BOARD_SCALE_DEFAULT
@@ -101,6 +103,12 @@ class AppSettings:
         except ValueError:
             return WindowMaterial.SOLID
 
+    def get_animation_mode(self) -> AnimationMode:
+        try:
+            return AnimationMode(self.animation_mode)
+        except ValueError:
+            return AnimationMode.ON
+
     def get_view_mode(self) -> ViewMode:
         try:
             return ViewMode(self.view_mode)
@@ -139,6 +147,7 @@ class SettingsStore:
                 color_family=str(raw.get("color_family", ColorFamily.DEFAULT.value)),
                 window_material=str(raw.get("window_material", WindowMaterial.SOLID.value)),
                 glass_transparency=_bounded(raw.get("glass_transparency"), DEFAULT_GLASS_TRANSPARENCY),
+                animation_mode=str(raw.get("animation_mode", AnimationMode.ON.value)),
                 view_mode=str(raw.get("view_mode", ViewMode.GRID.value)),
                 card_size=_bounded(raw.get("card_size"), CARD_SIZE_DEFAULT, CARD_SIZE_MIN, CARD_SIZE_MAX),
                 board_scale=_bounded(
