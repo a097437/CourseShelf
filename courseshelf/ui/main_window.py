@@ -1218,7 +1218,7 @@ class MainWindow(BoardActions, BrowserActions, GuideActions, LibraryActions, Clo
         return date.today()
 
     def refresh_courses(self, *, preserve_course_id: int | None = None) -> None:
-        motion.changing(self.content_stack)
+        self._before_courses_change()
         if preserve_course_id is None:
             current = self.get_selected_course()
             if current is not None:

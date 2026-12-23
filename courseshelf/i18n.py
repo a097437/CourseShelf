@@ -458,6 +458,8 @@ class Strings:
     browser_page: str = "網頁內容"
     browser_translate: str = "翻譯"
     browser_translate_tip: str = "用 Google 翻譯顯示這個網站，下次也會記得。網址和網頁內容會傳給 Google，翻譯時不能登入網站"
+    browser_translate_same: str = "這個網站本來就是中文，不需要翻譯"
+    browser_translate_search: str = "這個網站的搜尋結果翻譯後會是空的，請打開課程後再翻譯"
     browser_original_tip: str = "顯示原本的網頁"
     browser_add: str = "加入收藏"
     browser_add_tip: str = "用這一頁的網址新增課程"
@@ -1776,6 +1778,8 @@ ENGLISH: dict[str, str] = {
     "browser_page": "Web page",
     "browser_translate": "Translate",
     "browser_translate_tip": "Show this site through Google Translate and remember the choice. The address and page content are sent to Google, and you can’t sign in while translating",
+    "browser_translate_same": "This site is already in English",
+    "browser_translate_search": "This site’s search results come out empty when translated. Open a course, then translate it",
     "browser_original_tip": "Show the original page",
     "browser_add": "Save course",
     "browser_add_tip": "Add a course from this page",
@@ -3076,6 +3080,8 @@ SIMPLIFIED: dict[str, str] = {
     "browser_page": "网页内容",
     "browser_translate": "翻译",
     "browser_translate_tip": "用 Google 翻译显示这个网站，下次也会记住。网址和网页内容会发送给 Google，翻译时不能登录网站",
+    "browser_translate_same": "这个网站本来就是中文，不需要翻译",
+    "browser_translate_search": "这个网站的搜索结果翻译后会是空的，请打开课程后再翻译",
     "browser_original_tip": "显示原来的网页",
     "browser_add": "加入收藏",
     "browser_add_tip": "用这一页的网址新增课程",

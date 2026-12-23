@@ -332,6 +332,42 @@ def test_translation_is_remembered_for_that_site_only(win, browser):
     assert web.opened[-1] == COURSE and _saved_settings(win).browser_translated == []
 
 
+def test_empty_translations_cannot_be_chosen(win, browser):
+    """日本站的搜尋結果翻譯後會是空的：維持原文並說明原因，打開課程後才翻譯。"""
+    browser._settings.browser_translated = ["coloso.jp", "coloso.global"]
+    web = _open(browser, "https://coloso.jp/search?keyword=x")
+    assert web.opened[-1] == "https://coloso.jp/search?keyword=x"
+    assert not browser.btn_translate.isEnabled() and browser.btn_translate.toolTip() == S.browser_translate_search
+    browser.open("https://coloso.jp/products/a")
+    assert ".translate.goog/" in web.opened[-1]
+    web.show(web.opened[-1])
+    assert browser.btn_translate.isEnabled() and browser.btn_translate.toolTip() == S.browser_original_tip
+    browser.open("https://coloso.global/zh-TW/products/a")
+    assert ".translate.goog/" not in web.opened[-1]
+    web.show(web.opened[-1])
+    assert not browser.btn_translate.isEnabled() and browser.btn_translate.toolTip() == S.browser_translate_same
+    web.show(COURSE)
+    assert browser.btn_translate.isEnabled() and browser.btn_translate.toolTip() == S.browser_translate_tip
+
+
+def test_site_name_follows_the_back_button(win, browser):
+    """換了網站再按上一頁：看到的是原本那個網站的搜尋結果，上面的名稱也要換回來。"""
+    first, second = browser._sites["coloso_global"], browser._sites["coloso_kr"]
+    browser._pick_site(first.key)
+    browser.search("插畫")
+    web = FakeWeb.made[-1]
+    web.start()
+    web.show(web.opened[-1])
+    browser._switch_site(second.key)
+    web.show(web.opened[-1], back=True)
+    assert browser.btn_site.text() == second.label
+    web.show(first.address("插畫"), forward=True)
+    assert browser.btn_site.text() == first.label and browser.site_buttons[first.key].isChecked()
+    assert _saved_settings(win).browser_site == first.key
+    web.show(COURSE)  # 點連結到別的網站，不會改掉選好的搜尋網站
+    assert browser.btn_site.text() == first.label
+
+
 # ---- 加入收藏 ----
 @pytest.fixture
 def added(win, monkeypatch):
@@ -480,25 +516,185 @@ def test_closing_the_window_closes_the_browser(make_window):
 
 
 # ---- 過場動畫 ----
-def test_transitions_only_borrow_a_page_that_goes_away(win, browser, film, monkeypatch):
-    """網頁不是 Qt 畫的，離開時要補進淡出的畫面；留著的就不補，否則會留下舊位置的影子。"""
-    from PySide6.QtGui import QColor, QImage
+def test_page_that_crashes_during_a_transition(win, browser, film, page_on_windows):
+    """離開螢幕、等著內容的時候網頁突然中斷：不能出錯，之後還要能重新打開。"""
+    web = _open(browser)
+    film.show(win)
+    host = browser._host
+    film.play(win, lambda: win.set_sidebar_collapsed(True), frames=2)
+    assert host.is_aside()
+    web.crashed.emit()
+    film.tick(5)
+    assert web.closed and host.web is None
+    host.come_back()
+    host._wait_for_content()
+    assert host.picture() is None
+    film.tick(30)
+    browser.crash_page.findChild(QPushButton).click()
+    new = FakeWeb.made[-1]
+    new.start()
+    new.show(COURSE)
+    film.tick(120)
+    assert new is not web and browser.shows_page() and new.on_screen
 
+
+def test_transitions_use_a_picture_of_the_page(win, browser, film, page_on_windows, monkeypatch):
+    """網頁不是 Qt 畫的，過場時又先離開了：改變前後的畫面都要補上它的圖，那一塊才不會是空的。"""
     from courseshelf.ui import motion
 
-    web = _open(browser)
-    page = QImage(browser._host.size(), QImage.Format.Format_RGB32)
-    page.fill(QColor("#ff0000"))
-    monkeypatch.setattr(web, "picture", lambda: page)
+    _open(browser)
     used = []
     fill = motion._fill_in
     monkeypatch.setattr(motion, "_fill_in", lambda image, parts, *at: used.append(len(parts)) or fill(image, parts, *at))
     film.show(win)
     film.play(win, lambda: win.set_sidebar_collapsed(True))
-    assert used and not any(used)
+    assert used == [1, 1]
     used.clear()
     film.play(win, lambda: win.sidebar.set_quick_view(QUICK_VIEW_ALL))
-    assert max(used) == 1
+    assert max(used) == 1 and used[-1] == 0  # 離開前補上網頁，離開後就沒有了
+
+
+@pytest.fixture
+def page_on_windows(monkeypatch):
+    """網頁的畫面是一片紅色。離屏模式沒有 Windows 的通知，改成在 Qt 移動、顯示或隱藏網頁的容器時告訴它。"""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QColor, QGuiApplication, QImage
+
+    told = {QEvent.Type.Move: 0, QEvent.Type.Resize: 0, QEvent.Type.Show: 0x43, QEvent.Type.Hide: 0x83}
+
+    class Host(browser_view._WebHost):
+        def event(self, event):
+            if event.type() in told and QGuiApplication.platformName() != "windows":
+                self._before_change(told[event.type()])
+            return super().event(event)
+
+    monkeypatch.setattr(browser_view, "_WebHost", Host)
+
+    def picture(web):
+        image = QImage(web.size(), QImage.Format.Format_RGB32)
+        image.fill(QColor("#ff0000"))
+        return image
+
+    monkeypatch.setattr(FakeWeb, "picture", picture)
+
+
+@pytest.mark.parametrize(
+    "act",
+    [
+        lambda win: win.set_sidebar_collapsed(True),
+        lambda win: win.browser.hint.set_open(True),
+        lambda win: win.browser.show_start(),
+        lambda win: win.sidebar.set_quick_view(QUICK_VIEW_ALL),
+    ],
+    ids=["sidebar", "hint", "start page", "all courses"],
+)
+def test_page_steps_aside_during_transitions(win, browser, film, page_on_windows, act):
+    """網頁一變就馬上出現在螢幕上，其他地方卻還沒畫好：過場時先離開，播完再回來。"""
+    web = _open(browser)
+    film.show(win)
+    assert web.on_screen
+    film.play(win, lambda: act(win), frames=3)
+    assert not web.on_screen and "leave behind" in web.did
+    film.tick(120)
+    assert web.on_screen == browser._host.isVisible()
+
+
+def test_page_steps_aside_without_animations_too(win, browser, qapp, page_on_windows):
+    web = _open(browser)
+    QTest.qWait(60)
+    for collapsed in (True, False):
+        web.did.clear()
+        win.set_sidebar_collapsed(collapsed)
+        qapp.processEvents()
+        assert "leave behind" in web.did
+        QTest.qWait(250)
+        assert web.on_screen
+
+
+def test_new_page_waits_until_it_has_content(win, browser, film, page_on_windows, monkeypatch):
+    """新的網頁還是空白時先不顯示，否則會閃過一片白色或黑色；一直沒有內容也不會永遠不見。"""
+    browser.open(COURSE)
+    web = FakeWeb.made[-1]
+    web.start()
+    web.painted = False
+    film.show(win)
+    web.show(COURSE)
+    film.tick(20)
+    assert browser.shows_page() and not web.on_screen
+    web.painted = True
+    QTest.qWait(80)
+    film.tick(30)
+    assert web.on_screen
+    browser.show_start()
+    film.tick(30)
+    web.painted = False
+    monkeypatch.setattr(browser_view._WebHost, "LONGEST_BLANK", 150)
+    web.show(SEARCH)
+    film.tick(3)
+    assert not web.on_screen
+    QTest.qWait(400)
+    film.tick(30)
+    assert web.on_screen
+
+
+@pytest.mark.parametrize(("width", "height"), [(700, 480), (560, 520), (640, 400)])
+def test_old_picture_fits_the_new_size(qapp, width, height):
+    """網頁變寬時，捲軸仍在右邊，中間用旁邊的顏色補滿，不會露出縫隙。"""
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    outer = QWidget()
+    host = browser_view._WebHost(outer)
+    bar, page = QColor("#0000ff"), QColor("#00ff00")
+    still = QImage(640, 480, QImage.Format.Format_RGB32)
+    still.fill(page)
+    painter = QPainter(still)
+    painter.fillRect(QRect(640 - 15, 0, 15, 480), bar)
+    painter.end()
+    host._still = still
+    shown = QImage(width, height, QImage.Format.Format_RGB32)
+    shown.fill(QColor("#ff0000"))
+    painter = QPainter(shown)
+    host._draw_still(painter, width, height, 15)
+    painter.end()
+    for y in (0, height // 2, height - 1):
+        assert shown.pixelColor(width - 1, y) == bar and shown.pixelColor(width - 15, y) == bar, y
+        assert shown.pixelColor(0, y) == page and shown.pixelColor(width - 16, y) == page, y
+    outer.deleteLater()
+
+
+def test_choosing_from_a_menu_keeps_the_window_in_one_piece(win, browser, film, qapp, monkeypatch):
+    """從選單選了項目後，視窗裡的元件不可以變成一個個獨立的 Windows 視窗，否則按鈕收不到點擊，網頁也會跑掉。"""
+    from courseshelf.ui import motion
+
+    web = _open(browser)
+    film.show(win)
+    fades = []
+
+    class Fade:
+        def __init__(self, *_args, **_kwargs) -> None:
+            fades.append(self)
+
+        def leave(self, **_kwargs) -> None:
+            pass
+
+    monkeypatch.setattr(motion, "Ghost", Fade)
+    monkeypatch.setattr(motion.QGuiApplication, "platformName", staticmethod(lambda: "windows"))
+
+    def pieces() -> list[str]:
+        return [type(w).__name__ for w in win.findChildren(QWidget) if w.internalWinId() and not w.isWindow()]
+
+    assert pieces() == ["_WebHost"]
+    for count, key in enumerate(("coloso_kr", "coloso_jp"), 1):
+        site = browser._sites[key]
+        menu = browser.btn_site.menu()
+        menu.popup(browser.btn_site.mapToGlobal(QPoint(0, 40)))
+        film.tick(30)
+        assert qapp.activePopupWidget() is menu
+        action = next(a for a in menu.actions() if a.text() == site.label)
+        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(action).center())
+        film.tick(30)
+        assert qapp.activePopupWidget() is None and pieces() == ["_WebHost"], key
+        assert len(fades) == count and web.opened[-1].startswith(site.home)
 
 
 # ---- 版面 ----

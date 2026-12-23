@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 
 import fluentqt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from courseshelf import __app_name__, __version__
@@ -34,6 +35,8 @@ def main(argv: list[str] | None = None) -> int:
     initial_settings = settings_store.load()
     language = set_language(initial_settings.language)
 
+    # 有元件不小心變成獨立的 Windows 視窗時，不要連旁邊的也一起變：按鈕會收不到點擊，網頁會跑到別的位置
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
     app = QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName(__app_name__)
     app.setApplicationDisplayName(S.app_title)

@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import ctypes
 from ctypes import wintypes
 from pathlib import Path
 import shutil
 import threading
+import time
 
 import fluentqt as fluent
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QActionGroup, QDesktopServices, QGuiApplication, QImage, QPainter, QPainterPath
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QActionGroup, QColor, QDesktopServices, QGuiApplication, QImage, QPainter, QPainterPath
 from PySide6.QtWidgets import QApplication, QButtonGroup, QHBoxLayout, QVBoxLayout, QWidget
+import shiboken6
 
 from courseshelf.i18n import S, current_language
 from courseshelf.logging_setup import get_logger
@@ -26,8 +29,10 @@ from courseshelf.search_sites import (
     is_course_like,
     is_translated,
     language_name,
+    no_translation_reason,
     original_address,
     search_sites,
+    searched_site,
     translate_words,
     translated_address,
 )
@@ -86,13 +91,26 @@ class _AddressBox(LineEdit):
         super().keyPressEvent(event)
 
 
+class _WindowPos(ctypes.Structure):
+    _fields_ = [
+        ("hwnd", wintypes.HWND), ("after", wintypes.HWND), *[(name, ctypes.c_int) for name in ("x", "y", "cx", "cy")],
+        ("flags", wintypes.UINT),
+    ]
+
+
 class _WebHost(QWidget):
     """放網頁的地方。整個程式只有這一塊由 Windows 自己畫，所以其他元件不能蓋在它上面。
 
     一定要是上層元件唯一的子元件：Qt 會把旁邊的元件也都變成獨立的 Windows 元件，畫面會明顯變慢。
+
+    網頁一出現、消失或移動，螢幕上馬上就變了，不會等 Qt 把其他地方畫好，中間會閃一下。所以在那之前先離開螢幕、
+    原處留下一模一樣的圖，等過場播完再回來（見 `motion.drawn_outside`）。
     """
 
     RADIUS = 6
+    SCROLL_BAR = 15  # 網頁捲軸的寬度
+    LONGEST_BLANK = 1500  # 毫秒；網頁一直沒有內容時，等這麼久就直接顯示
+    LAYOUT = 80  # 毫秒；大小改變後，網頁重新排版大約要這麼久
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -101,33 +119,129 @@ class _WebHost(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setAccessibleName(S.browser_page)
         self.web: WebView | None = None
-        motion.draw_with(self, self.picture)
+        self.fill = QColor(Qt.GlobalColor.transparent)  # 網頁還沒有內容時的底色，和視窗相同才不會多出一個方塊
+        self._aside = False  # 暫時離開螢幕
+        self._still: QImage | None = None  # 最後一次拍到的網頁
+        self._taken = 0.0
+        self._unseen = False  # 新打開的網頁，還沒有顯示過
+        self._blank_until = 0.0  # 正在等新網頁畫出內容，最多等到這個時間
+        motion.drawn_outside(self)
 
+    # ---- 過場 ----
     def picture(self) -> QImage | None:
-        """過場動畫要用的網頁畫面，四個角和螢幕上一樣是圓的。"""
-        image = self.web.picture() if self.web is not None else None
-        if image is None:
+        """網頁目前的畫面，四個角和螢幕上一樣是圓的；離開螢幕時是離開前的畫面，配合現在的大小。"""
+        if not self._aside:
+            self._take()
+        if self._still is None or self.web is None:
             return None
-        radius = self.RADIUS * self.devicePixelRatioF()
-        shape = QPainterPath()
-        shape.addRoundedRect(QRectF(image.rect()), radius, radius)
-        rounded = QImage(image.size(), QImage.Format.Format_ARGB32_Premultiplied)
+        ratio = self.devicePixelRatioF()
+        rounded = QImage(self.web.size(), QImage.Format.Format_ARGB32_Premultiplied)
         rounded.fill(Qt.GlobalColor.transparent)
+        shape = QPainterPath()
+        shape.addRoundedRect(QRectF(rounded.rect()), self.RADIUS * ratio, self.RADIUS * ratio)
         painter = QPainter(rounded)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setClipPath(shape)
-        painter.drawImage(0, 0, image)
+        self._draw_still(painter, rounded.width(), rounded.height(), round(self.SCROLL_BAR * ratio))
         painter.end()
         return rounded
 
+    def _draw_still(self, painter: QPainter, width: int, height: int, bar: int) -> None:
+        """大小和拍的時候不同時，捲軸靠著右邊，中間多出來的用旁邊的顏色延伸；網頁重新排版後就會換成真正的樣子。"""
+        still = self._still
+        tall, body, old_body = still.height(), width - bar, still.width() - bar
+        same = min(body, old_body)
+        columns = [(0, same, 0, same), (body, bar, old_body, bar), (old_body, body - old_body, old_body - 1, 1)]
+        for top, rows, old_top, old_rows in ((0, tall, 0, tall), (tall, height - tall, tall - 1, 1)):
+            for left, wide, old_left, old_wide in columns:
+                if wide > 0 and rows > 0:
+                    source = QRect(old_left, old_top, old_wide, old_rows)
+                    painter.drawImage(QRect(left, top, wide, rows), still, source)
+
+    def _take(self) -> None:
+        self._still = self.web.picture() if self.web is not None else None
+        self._taken = time.perf_counter()
+
+    def expect_page(self) -> None:
+        """打開了別的網頁：之前拍到的不能再用，第一次顯示時要等它畫出內容，才不會先閃過一片白色或黑色。"""
+        self._still = None
+        self._unseen = True
+
+    def is_aside(self) -> bool:
+        return self._aside
+
+    def step_aside(self) -> None:
+        """離開螢幕，原處看起來沒有任何變化。"""
+        if self._aside or self.web is None:
+            return
+        if self.web.is_shown():
+            if self._still is None or time.perf_counter() - self._taken > 0.3:
+                self._take()
+            if self._still is not None:
+                self.web.leave_behind(self._still, self._radius())
+        self._aside = True
+        self.fit()
+        # 不管發生什麼事，例如網頁沒有回應，最後都要回來
+        QTimer.singleShot(self.LONGEST_BLANK + 100, self, lambda: motion.let_back(self.window()))
+
+    def come_back(self) -> None:
+        """回到螢幕上；新打開的網頁還沒有內容時，畫出來才回來。"""
+        if not self._aside or self.web is None or time.perf_counter() < self._blank_until:
+            return
+        if self.web.is_shown():
+            if self._still is None:  # 第一次出現
+                blank = QImage(self.web.size(), QImage.Format.Format_ARGB32_Premultiplied)
+                blank.fill(QColor(self.fill.rgb()))
+                motion.fade_over(self, blank)
+            elif self._still.size() != self.web.size():
+                if not motion.enabled():  # 沒有過場可以等，先看著 paintEvent 畫的圖
+                    self._still = self.picture()
+                    QTimer.singleShot(self.LAYOUT, self, lambda: motion.let_back(self.window()))
+                    return
+                motion.fade_over(self, self.picture())  # 網頁已經照新的大小重新排版
+        self._aside = False
+        self.fit()
+
+    def _wait_for_content(self) -> None:
+        def answer(painted: bool) -> None:
+            if not shiboken6.isValid(self):
+                return
+            if painted:
+                self._blank_until = 0.0
+                motion.let_back(self.window())
+            elif time.perf_counter() < self._blank_until:
+                QTimer.singleShot(30, self, self._wait_for_content)
+
+        if self.web is not None:  # 等的時候網頁可能突然中斷
+            self.web.has_painted(answer)
+
+    def _before_change(self, flags: int) -> None:
+        """馬上要出現、消失、移動或改變大小。"""
+        shows, hides, same_place = flags & 0x40, flags & 0x80, flags & 0x03 == 0x03
+        if shows and self._unseen:
+            self._unseen = False
+            self._blank_until = time.perf_counter() + self.LONGEST_BLANK / 1000
+            QTimer.singleShot(0, self, self._wait_for_content)
+        waiting = time.perf_counter() < self._blank_until
+        if hides or shows and waiting or motion.is_changing(self.window()) and (shows or not same_place):
+            self.step_aside()
+        elif shows:
+            self.come_back()
+
+    def _radius(self) -> int:
+        return round(self.RADIUS * self.devicePixelRatioF())
+
     def fit(self) -> None:
         if self.web is not None:
-            self.web.fit(round(self.RADIUS * self.devicePixelRatioF()))
+            self.web.fit(self._radius(), on_screen=not self._aside)
 
     def nativeEvent(self, _kind, message):  # noqa: N802
         # 藏著的時候改變大小，Qt 會先發 resizeEvent，等到顯示時才真的改，所以要聽 Windows 的
-        if wintypes.MSG.from_address(int(message)).message == 0x0005:  # WM_SIZE
+        msg = wintypes.MSG.from_address(int(message))
+        if msg.message == 0x0005:  # WM_SIZE
             self.fit()
+        elif msg.message == 0x0046:  # WM_WINDOWPOSCHANGING
+            self._before_change(_WindowPos.from_address(msg.lParam).flags)
         return False, 0
 
     def focusInEvent(self, event) -> None:  # noqa: N802
@@ -138,7 +252,13 @@ class _WebHost(QWidget):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
-        painter.fillRect(self.rect(), self.palette().window())
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)  # 玻璃是半透明的，不能疊兩層
+        painter.fillRect(self.rect(), self.fill)
+        # 關閉動畫時沒有過場可以遮住，離開的期間自己畫上網頁的圖，才會和其他地方一起出現
+        still = self.picture() if self._aside and not motion.enabled() else None
+        if still is not None:
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            painter.drawImage(QRectF(self.rect()), still)
         painter.end()
 
 
@@ -403,6 +523,12 @@ class BrowserView(QWidget):
         self._tint_add()
         if self._web is not None:
             self._web.set_dark(colors.is_dark)
+            self._fill_host()
+
+    def _fill_host(self) -> None:
+        if self._colors is not None:
+            self._host.fill = QColor(self._colors.glass_window if self._colors.is_glass else self._colors.bg_window)
+            self._host.update()
 
     def _tint_add(self) -> None:
         if self._colors is not None:
@@ -422,18 +548,25 @@ class BrowserView(QWidget):
 
     def _sync_visibility(self) -> None:
         if self._web is not None:
-            self._web.set_visible(self._active and self.shows_page())
+            visible = self._active and self.shows_page()
+            if not visible:
+                self._host.step_aside()  # 網頁一停止更新就會變成空白，要先離開螢幕
+            self._web.set_visible(visible)
 
     def _show(self, page: QWidget) -> None:
         before, focused = self.pages.currentWidget(), QApplication.focusWidget()
-        if before is not page:
+        if before is page:
+            self._sync_page()
+            return
+        later = self.pages.indexOf(page) > self.pages.indexOf(before)
+        with motion.swap(self, dy=12 if later else -12):  # 網址列也一起出現或消失
             typing_here = focused is not None and before.isAncestorOf(focused)
             if typing_here:
                 focused.clearFocus()  # 否則 Qt 會自己挑下一個元件
             self.pages.setCurrentIndex(self.pages.indexOf(page))
             if typing_here:
                 self._focus_page()
-        self._sync_page()
+            self._sync_page()
 
     def _focus_page(self) -> None:
         """把鍵盤交給網頁，馬上就能用方向鍵捲動。"""
@@ -452,9 +585,10 @@ class BrowserView(QWidget):
     def _sync_buttons(self) -> None:
         address = self.page_address()
         translated = is_translated(self._address)
+        useless = "" if translated else no_translation_reason(address, current_language())
         self.btn_translate.setChecked(translated)
-        self.btn_translate.setEnabled(translated or can_translate(address))
-        self.btn_translate.setToolTip(S.browser_original_tip if translated else S.browser_translate_tip)
+        self.btn_translate.setEnabled(translated or can_translate(address) and not useless)
+        self.btn_translate.setToolTip(S.browser_original_tip if translated else useless or S.browser_translate_tip)
         is_course = is_course_like(address)
         if self.btn_add.isEnabled() != is_course:
             self.btn_add.setEnabled(is_course)
@@ -545,8 +679,10 @@ class BrowserView(QWidget):
 
     def open(self, address: str) -> None:
         host = QUrl(address).host()
-        if host in self._settings.browser_translated and can_translate(address):
-            address = translated_address(address, current_language())
+        language = current_language()
+        wanted = host in self._settings.browser_translated and can_translate(address)
+        if wanted and not no_translation_reason(address, language):
+            address = translated_address(address, language)
         self._navigate(address)
 
     def _navigate(self, address: str) -> None:
@@ -580,6 +716,7 @@ class BrowserView(QWidget):
             return False
         self._web_page, self._web, host.web = page, web, web
         self._host = host
+        self._fill_host()
         web.on_shortcut = self._on_shortcut
         web.ready.connect(self._on_ready)
         web.failed.connect(self._on_failed)
@@ -621,6 +758,9 @@ class BrowserView(QWidget):
 
     def _on_address_changed(self, address: str) -> None:
         self._address = "" if address == "about:blank" else address
+        site = searched_site(self._address)
+        if site is not None and site.key != self.site().key:  # 例如按上一頁，回到剛才那個網站的搜尋結果
+            self._pick_site(site.key)
         self.address_box.show_address(self.page_address())
         self._sync_buttons()
 
@@ -629,8 +769,10 @@ class BrowserView(QWidget):
         self.btn_forward.setEnabled(forward)
 
     def _on_page_shown(self) -> None:
-        """網頁有內容了才切過去，中間不會閃一片空白。"""
+        """網頁開始有內容了才切過去，之前都留在搜尋頁。"""
         if self._address and self._web_page is not None:
+            if not self.shows_page():
+                self._host.expect_page()
             self._show(self._web_page)
 
     def _on_crashed(self) -> None:

@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from courseshelf import search_sites as sites
-from courseshelf.i18n import LANGUAGE_CHOICES, LANG_EN, LANG_ZH_CN, LANG_ZH_TW
+from courseshelf.i18n import LANGUAGE_CHOICES, LANG_EN, LANG_ZH_CN, LANG_ZH_TW, S
 
 LANGUAGES = [code for code, _name in LANGUAGE_CHOICES]
 
@@ -100,6 +100,45 @@ def test_google_itself_and_local_pages_are_not_translated():
     assert not sites.can_translate("https://www.google.com/search?q=x")
     assert not sites.can_translate("about:blank")
     assert sites.can_translate("https://fastcampus.co.kr/x")
+
+
+@pytest.mark.parametrize(
+    ("address", "language", "reason"),
+    [
+        ("https://coloso.global/zh-TW/search?keyword=x", LANG_ZH_TW, "same"),
+        ("https://coloso.global/zh-TW/products/a", LANG_ZH_TW, "same"),
+        ("https://hahow.in/courses/1", LANG_ZH_TW, "same"),
+        ("https://coloso.global/en/search?keyword=x", LANG_EN, "same"),
+        # 同一個網站的其他語言、簡體介面看繁體網站，都還是有用
+        ("https://coloso.global/en/products/a", LANG_ZH_TW, ""),
+        ("https://coloso.global/zh-TW/products/a", LANG_EN, ""),
+        ("https://hahow.in/courses/1", LANG_ZH_CN, ""),
+        ("https://hahow.in/search?query=x", LANG_ZH_CN, "search"),
+        ("https://coloso.jp/search?keyword=x", LANG_ZH_TW, "search"),
+        ("https://coloso.jp/products/a", LANG_ZH_TW, ""),
+        ("https://class101.net/ko/search?query=x", LANG_EN, "search"),
+        ("https://coloso.co.kr/search?keyword=x", LANG_ZH_TW, ""),
+        ("https://fastcampus.co.kr/search?keyword=x", LANG_ZH_TW, ""),
+        ("https://example.com/search?q=x", LANG_ZH_TW, ""),
+        ("https://coloso.global", LANG_ZH_TW, ""),
+        ("", LANG_ZH_TW, ""),
+    ],
+)
+def test_pages_that_come_out_empty_when_translated(address, language, reason):
+    """這些網站的搜尋結果經過 Google 翻譯後，會變成「查無搜尋結果」或一片空白。"""
+    reasons = {"same": S.browser_translate_same, "search": S.browser_translate_search, "": ""}
+    assert sites.no_translation_reason(address, language) == reasons[reason]
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_search_results_know_their_site(language):
+    for site in sites.search_sites(language):
+        address = site.address("插畫 入門")
+        assert sites.searched_site(address).key == site.key
+        assert sites.searched_site(sites.translated_address(address, LANG_ZH_TW)).key == site.key
+        assert sites.searched_site(site.home) is None
+    for other in ("https://coloso.global/zh-TW/products/a", "https://example.com/search?q=x", "about:blank", ""):
+        assert sites.searched_site(other) is None
 
 
 def test_saved_address_is_the_original_without_tracking():
