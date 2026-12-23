@@ -1,16 +1,13 @@
 """以實際 Qt 版面檢查介面健檢的回歸問題。"""
 
 from itertools import combinations
-import os
-from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
 
 from courseshelf.i18n import current_language, set_language
-from courseshelf.models import CourseInput, ThemeMode, ViewMode
+from courseshelf.models import CARD_SIZE_DEFAULT, CourseInput, ThemeMode, ViewMode
 from courseshelf.settings_store import SettingsStore
 from courseshelf.ui.command_bar import CommandRow, FlowBar, ViewRow
 from courseshelf.ui.course_form_dialog import CourseFormDialog
@@ -22,26 +19,6 @@ def _settle(app: QApplication) -> None:
     # 指令列切換方向後，外層版面會再收到 LayoutRequest。
     for _ in range(3):
         app.processEvents()
-
-
-@pytest.fixture
-def desktop_font(qapp):
-    # Windows 離屏模式可能以等寬方框代替所有字元。
-    original = qapp.font()
-    ids = []
-    try:
-        fonts = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
-        for filename in ("msjh.ttc", "msjhbd.ttc", "segoeui.ttf", "segoeuib.ttf"):
-            if (fonts / filename).is_file():
-                ids.append(QFontDatabase.addApplicationFont(str(fonts / filename)))
-        font = QFont("Microsoft JhengHei UI", 9) if (fonts / "msjh.ttc").is_file() else QFont(original)
-        font.setPointSize(9)
-        qapp.setFont(font)
-        yield
-    finally:
-        qapp.setFont(original)
-        for font_id in ids:
-            QFontDatabase.removeApplicationFont(font_id)
 
 
 @pytest.mark.parametrize("language", ["zh-TW", "en"])
@@ -92,9 +69,13 @@ def test_grid_fills_resized_view(qapp, temp_paths, db, image_store, desktop_font
     win.set_view_mode(ViewMode.GRID)
     view = win.course_view
     win.show_course_in_drawer(win.course_model.courses[0].id)
-    for width, columns in [(1184, 3), (920, 3), (1100, 2), (1440, 4), (800, 4), (1184, 3)]:
+    for width in (1184, 920, 1100, 1440, 800, 1184):
         win.resize(width, 760)
         _settle(qapp)
+        tops = [view.visualRect(view.model().index(i, 0)).y() for i in range(18)]
+        columns = tops.count(tops[0])
+        room = view.width() - 2 * view.verticalScrollBar().sizeHint().width()
+        assert columns == room // CARD_SIZE_DEFAULT  # 放得下幾張就排幾張
         rects = [view.visualRect(view.model().index(i, 0)) for i in range(columns + 1)]
         assert all(r.y() == rects[0].y() for r in rects[:-1])
         assert rects[-1].top() > rects[0].bottom()

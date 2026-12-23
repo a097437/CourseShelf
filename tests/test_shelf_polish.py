@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 
 import pytest
-from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QWheelEvent
+from PySide6.QtCore import QPoint, QPointF, QRect, Qt
+from PySide6.QtGui import QImage, QPainter, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -24,6 +24,8 @@ from courseshelf.models import (
     ViewMode,
 )
 from courseshelf.settings_store import SettingsStore
+from courseshelf.ui import course_delegate
+from courseshelf.ui.course_model import make_info_line
 from courseshelf.ui.filter_picker import Swatch
 from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.theme import ThemeManager
@@ -221,6 +223,52 @@ def test_slider_resizes_cards_and_rows(win, db):
             QApplication.processEvents()
             heights.append(_item_size(win).height())
         assert heights[0] < heights[1] < heights[2]
+
+
+@pytest.mark.parametrize("mode", [ViewMode.GRID, ViewMode.LIST])
+@pytest.mark.parametrize("width", [800, 1184, 1700])
+def test_cards_follow_the_slider_smoothly(win, db, mode, width):
+    """拉桿每動一段，卡片都要跟著變大，而且不可以突然跳很多。"""
+    for n in range(12):
+        db.add_course(CourseInput(title=f"課{n}"))
+    win.resize(width, 800)
+    win.set_view_mode(mode)
+    win.refresh_all()
+    covers = []
+    for size in range(CARD_SIZE_MIN, CARD_SIZE_MAX + 1, 5):
+        win.card_slider.setValue(size)
+        QApplication.processEvents()
+        rect = win.course_view.visualRect(win.course_model.index(0, 0))
+        covers.append(win.course_delegate.thumb_rect(rect).height())
+    steps = [b - a for a, b in zip(covers, covers[1:])]
+    assert min(steps) > 0 and max(steps) <= 5, covers
+
+
+@pytest.mark.parametrize("width", [420, 1300])
+@pytest.mark.parametrize("extra", [{}, {"tags": ["插畫", "色彩學", "光影構圖", "人物"]}, {"download_status": "uploaded_cloud"}])
+def test_list_row_keeps_folder_inside(win, monkeypatch, width, extra):
+    """清單縮到最小時，資料夾圖示與路徑仍在卡片裡，而且看得到。"""
+    delegate = win.course_delegate
+    delegate.set_view_mode(ViewMode.LIST)
+    course = win.db.add_course(CourseInput(title="課", local_folder=r"D:\courses\watercolor", **extra))
+    icons = []
+    monkeypatch.setattr(course_delegate, "draw_icon", lambda _p, name, rect, _c: icons.append((name, rect)))
+    for size in range(CARD_SIZE_MIN, CARD_SIZE_MAX + 1, 20):
+        delegate.set_card_size(size)
+        height = delegate.list_row_height()
+        image = QImage(width, height + 60, QImage.Format.Format_ARGB32)
+        image.fill(0)
+        for hovered in (False, True):
+            icons.clear()
+            painter = QPainter(image)
+            outer = QRect(0, 0, width, height)
+            delegate._paint_list_row(painter, outer, course, "", (False, hovered, False), None, make_info_line(course))
+            painter.end()
+            folders = [rect for name, rect in icons if name == "folder"]
+            if width > 1000:
+                assert len(folders) == 1, size
+            assert all(delegate._row_rect(outer).contains(rect) for rect in folders), (size, folders)
+        assert not any(image.pixel(x, y) for y in range(height, height + 60) for x in range(0, width, 3)), size
 
 
 def test_ctrl_wheel_and_menu_change_the_size(win):

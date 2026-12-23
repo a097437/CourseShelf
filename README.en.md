@@ -25,14 +25,17 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 - **Download Status, Watch Progress & Course Attributes**:
   - Download status is a processing pipeline: `Not downloaded` → `Downloading` → `To unpack` → `To upload` → `In my cloud` / `On archive drive` / `Cloud + drive backup`. Watch progress (`Not started`, `Watching`, `Finished`) and file integrity are tracked too.
   - Tag subtitle availability (Traditional Chinese, Simplified Chinese, AI/Machine Chinese, Foreign, None) and bundled assets (brushes/project files).
-- **Card Grid & List Views, Multi-Tag Filtering & Full `.zip` Backups**:
+- **Card, List & Board Views, Multi-Tag Filtering & Full `.zip` Backups**:
+  - The board sorts courses into five columns: To download, To extract, To upload, In cloud and Archived. Drag a course to another column to change its status; moves can be undone. A coloured bar at the top shows how many courses are at each step.
   - Smooth scrolling with 480px asynchronous thumbnail caching and debounced search.
+  - Smooth transitions for windows, menus and the sidebar; turn them off in Settings → Appearance.
   - Export/import `.zip` backups (`data.json` + `images/`) with Merge (deduplicates by course URL and cloud URL) and Replace All modes, fully backward-compatible with v1 backups.
 
 - **v1.4 workflow**:
   - **Detail panel and sidebar**: click a course to see its cover, every link and password (one-click copy), local folder and purchase details on the right. The sidebar has quick views (wishlist, links expiring, to organize, needs files…), archive drives and tags. Check several courses to change their status, rate them, add tags, put them in a folder or move them to the recycle bin at once.
   - **Several cloud resources and your own archive**: besides the seller's link, keep your own archive link, link expiry dates and extra resources (brush packs, subtitle patches, a second share link).
   - **Local folder tools**: scan folder size, video count and file tree in the background (browse it even when the drive is unplugged); follow external drives when their letter changes; rename folders from a template; unpack with 7-Zip or Bandizip in one click, with the archive password filled in.
+  - **Drag to Google Drive**: sign in to Google in the sidebar, then drag courses onto a Drive folder to upload them in the background. Interrupted uploads resume, and finished courses get their status and link updated. Signing in is optional.
   - **Upload with Rclone**: copy a ready `rclone copy` command, or upload in the background with progress and a log; finished courses get their status and archive path updated.
   - **Batch duplicate check and wishlist**: paste a seller's list to see what you already own, likely duplicates (matching across Traditional/Simplified Chinese, full/half width and URL variants), wishlist items and what you don't own yet. Mark a wishlist course as purchased in one step.
 - **Backup steps**: every course card shows five steps (download, extract, upload, archive, two copies), so you can see what isn't backed up yet.
@@ -47,6 +50,7 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 - **Library health check**: find missing folders, possible duplicate courses and unused images in the background, then fix them one by one or clean up in one step.
 - **Glass effect**: switch the window to soft glass (wallpaper tint) or clear glass (shows what is behind it), with a transparency slider. Needs Windows 11 22H2 or later.
 - **English, Traditional Chinese or Simplified Chinese UI**: switch the language in Settings → General; it applies after a restart.
+- **Start with Windows**: turn it on in Settings → General to open CourseShelf automatically after you sign in to Windows (off by default).
 
 ### Keyboard Shortcuts
 
@@ -56,6 +60,10 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 | `Ctrl+V` | Quick-add from a copied course URL, Baidu/Google Drive share text, or clipboard image |
 | `Ctrl+F` / `Ctrl+K` | Focus the search bar |
 | `Ctrl+E` | Edit the selected course |
+| `Ctrl+Shift+C` | Copy the selected course's cover image |
+| `Ctrl+Z` | Undo a move on the board |
+| `Ctrl+←` / `Ctrl+→` | Move the course to the next column on the board |
+| `Ctrl+B` | Collapse or expand the sidebar |
 | `Ctrl+I` | Show or hide the detail panel |
 | `Ctrl+Shift+D` | Open the batch duplicate check |
 | `Ctrl+A` | Select every course on the page |
@@ -135,6 +143,8 @@ CourseShelf stores user data in `%APPDATA%\CourseShelf` (`C:\Users\<Username>\Ap
 - `images/` — Resized cover images and `images/thumbs/` 480px cached thumbnails
 - `settings.json` — Theme, view mode, and window geometry preferences
 - `courseshelf.log` — Rotating application error log
+
+**Privacy**: the app has no server of its own and does not track usage. See the [privacy policy](https://a097437.github.io/CourseShelf/en/privacy.html) for what is used after you sign in to Google.
 
 ---
 

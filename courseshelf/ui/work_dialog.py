@@ -6,10 +6,11 @@
 from __future__ import annotations
 
 import fluentqt as fluent
-from PySide6.QtCore import QEvent, QSize, Qt
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
 
+from courseshelf.ui import motion
 from courseshelf.ui.fluent import tint_icons
 from courseshelf.ui.theme import current_colors, set_caption_color
 
@@ -23,6 +24,8 @@ class WorkDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(title)
         self._tinted = None
+        motion.animate_flyouts(self)
+        motion.stage(self)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -74,6 +77,18 @@ class WorkDialog(QDialog):
     def showEvent(self, event) -> None:  # noqa: N802
         self._sync_theme()
         super().showEvent(event)
+        if not event.spontaneous():  # 從工作列還原時也會收到
+            motion.soften_bars(self)
+            motion.window_in(self)
+
+    def done(self, result: int) -> None:
+        motion.window_out(self, lambda: QDialog.done(self, result))
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if motion.is_leaving(self):  # 正在淡出，等它播完就會關閉
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def changeEvent(self, event) -> None:  # noqa: N802
         super().changeEvent(event)
@@ -81,9 +96,22 @@ class WorkDialog(QDialog):
             self._sync_theme()
 
     def _sync_theme(self) -> None:
-        colors = current_colors()
-        if colors is self._tinted:
+        old, colors = self._tinted, current_colors()
+        if colors is old:
             return
         self._tinted = colors
         tint_icons(self, colors)
-        set_caption_color(self, colors.bg_window)
+        if old is None or not motion.can_show(self):
+            set_caption_color(self, colors.bg_window)
+            return
+
+        def step(t: float) -> None:
+            set_caption_color(self, _between(old.bg_window, colors.bg_window, motion.ease(t)))
+
+        # 標題列由 Windows 畫，不在內容的過場裡；等內容準備好，再和它一起漸漸換色
+        QTimer.singleShot(0, self, lambda: motion.tween(self, "caption", motion.OPEN, step))
+
+
+def _between(old: str, new: str, t: float) -> str:
+    pairs = zip(QColor(old).getRgbF(), QColor(new).getRgbF())
+    return QColor.fromRgbF(*(a + (b - a) * t for a, b in pairs)).name()

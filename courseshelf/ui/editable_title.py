@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-import fluentqt as fluent
 from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QWidget
 
 from courseshelf.i18n import S
-from courseshelf.ui.fluent import Role, TextRole, setup_line_edit
+from courseshelf.ui import motion
+from courseshelf.ui.fluent import Label, LineEdit, Role, TextRole, setup_line_edit
 from courseshelf.ui.icons import draw_icon
 from courseshelf.ui.theme import current_colors
 
 
-class EditableTitle(fluent.Label):
+class EditableTitle(Label):
     renamed = Signal(str)  # 按 Enter 或點到別處；內容可能是空白，代表恢復預設名稱
 
     MAX_LENGTH = 40
@@ -27,7 +27,7 @@ class EditableTitle(fluent.Label):
         self.setMouseTracking(True)
         self._name: str | None = None
         self._hover = False
-        self.editor = fluent.LineEdit(parent)
+        self.editor = LineEdit(parent)
         setup_line_edit(self.editor)
         self.editor.setMaxLength(self.MAX_LENGTH)
         self.editor.setAccessibleName(S.action_rename_title)
@@ -83,6 +83,7 @@ class EditableTitle(fluent.Label):
             self._hover = hover
             self.setCursor(Qt.CursorShape.PointingHandCursor if hover else Qt.CursorShape.ArrowCursor)
             self.update()
+            motion.soften(self)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
         self._set_hover(self._over_text(event.position().x()))

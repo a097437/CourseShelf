@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from courseshelf.logging_setup import get_logger
 from courseshelf.models import ColorFamily, ThemeMode, WindowMaterial
+from courseshelf.ui import motion
 from courseshelf.ui.cover import set_muted_covers
 
 # ----------------------------------------------------------------------
@@ -64,6 +65,19 @@ _MORANDI_STATUS = {
 }
 
 
+# 保存流程五個階段的顏色：待下載、待解壓、待上傳、已上雲、已歸檔。
+# 相鄰兩色（尤其是黃與紅）對色弱的人也分得開；改動後要重新檢查，每一段旁邊一定要有文字
+_STAGES = {
+    "light": ("#5B6B82", "#BF8400", "#C2384A", "#2855B8", "#1F8A5B"),
+    "dark": ("#8E9DB5", "#C49318", "#D9546A", "#5C8BE8", "#35A574"),
+    "contrast": ("#FFFFFF", "#FFD400", "#FF8FA0", "#4CC2FF", "#3FF23F"),
+}
+_MORANDI_STAGES = {
+    "light": ("#6E7B8C", "#B08A3E", "#A34A55", "#4A6FAE", "#4F8A62"),
+    "dark": ("#98A4B3", "#C4A05A", "#BF6A78", "#6C93CF", "#68AB79"),
+}
+
+
 def family_accent(family: ColorFamily) -> str:
     """色系的代表色（設定選單的色票）。"""
     return _FAMILIES[family].accent
@@ -90,8 +104,18 @@ _CLEAREST = {
     (WindowMaterial.MICA, Theme.Dark): _Tint(0.0, 0.30),
 }
 _LEAST_CLEAR = 0.92
-# 清透玻璃上的次要文字：淺色加深、深色加亮，玻璃才能更透明
+# 玻璃上的次要文字：淺色加深、深色加亮，玻璃才能更透明
 _GLASS_TEXT_SECONDARY = {"light": "#3A3A3A", "dark": "#E6E6E6"}
+
+
+# 玻璃底板疊在模糊畫面上的顏色（紅、綠、藍、不透明度）。後面是全黑或全白時，
+# 看到的顏色不會超出系統玻璃實測的範圍（清透玻璃：淺色最暗 #898989，深色最亮 #919191），文字對比才有保證
+_PLATE_TINT = {
+    (WindowMaterial.ACRYLIC, Theme.Light): (255, 255, 255, 0.54),
+    (WindowMaterial.ACRYLIC, Theme.Dark): (20, 20, 20, 0.47),
+    (WindowMaterial.MICA, Theme.Light): (243, 243, 243, 0.80),
+    (WindowMaterial.MICA, Theme.Dark): (32, 32, 32, 0.80),
+}
 
 
 def glass_supported() -> bool:
@@ -152,7 +176,7 @@ def token_overrides(
             "bgLayerAlt": _over("#14FFFFFF", layer),
             "bgSolid": _over("#1E000000", canvas),
         }
-    if material == WindowMaterial.ACRYLIC:
+    if material != WindowMaterial.SOLID:
         for key, color in _GLASS_TEXT_SECONDARY.items():
             overrides[key]["textSecondary"] = color
     return overrides
@@ -233,6 +257,8 @@ class ThemeColors:
     danger: str
     # 保存刻度還沒完成的段落
     step_rail: str
+    # 保存流程五個階段的顏色
+    stages: tuple[str, ...]
     # 主視窗的材質；玻璃材質時，視窗底與內容底改用這兩個半透明色
     material: WindowMaterial = WindowMaterial.SOLID
     glass_window: str = ""
@@ -249,6 +275,10 @@ class ThemeColors:
     @property
     def is_glass(self) -> bool:
         return self.material != WindowMaterial.SOLID
+
+    @property
+    def plate_tint(self) -> tuple[int, int, int, float]:
+        return _PLATE_TINT[self.material, self.theme]
 
     def with_transparency(self, percent: int) -> ThemeColors:
         """換算透明程度（0～100）的半透明底色；實色材質不變。"""
@@ -310,6 +340,8 @@ def theme_colors(
         material = WindowMaterial.SOLID
     else:
         t |= token_overrides(family, material)["dark" if theme == Theme.Dark else "light"]
+    key = {Theme.Light: "light", Theme.Dark: "dark"}.get(theme, "contrast")
+    stages = (_STAGES if family == ColorFamily.DEFAULT or key == "contrast" else _MORANDI_STAGES)[key]
     canvas, layer = t["bgCanvas"], t["bgLayer"]
     accent = t["accentDefault"]
     # 強調色疊在底色上的淡色塊；淺色主題再淡一點，上面的灰字才夠清楚
@@ -351,6 +383,7 @@ def theme_colors(
         danger_bg=_over(t["systemCriticalBg"], layer),
         danger=_over(t["systemCritical"], layer),
         step_rail=_over(_alpha(t["textPrimary"], 0.16 if theme == Theme.Dark else 0.10), layer),
+        stages=stages,
         material=material,
     )
     if colors.is_high_contrast:
@@ -527,10 +560,11 @@ class ThemeManager(QObject):
         global _current
         self._colors = _current = theme_colors(theme, self._family, self._available_material(), self._transparency)
         set_muted_covers(self._family != ColorFamily.DEFAULT and theme != Theme.HighContrast)
-        fluentqt.set_theme(theme)
-        self._app.setPalette(_build_palette(self._colors))
-        self._app.setStyleSheet(_build_stylesheet(self._colors))
-        self.theme_changed.emit(self._colors)
+        with motion.everywhere():
+            fluentqt.set_theme(theme)
+            self._app.setPalette(_build_palette(self._colors))
+            self._app.setStyleSheet(_build_stylesheet(self._colors))
+            self.theme_changed.emit(self._colors)
 
 
 def _build_palette(c: ThemeColors) -> QPalette:

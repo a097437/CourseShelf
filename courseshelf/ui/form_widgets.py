@@ -7,11 +7,20 @@ from datetime import date
 import fluentqt as fluent
 from PySide6.QtCore import QDate, QLocale, Qt
 from PySide6.QtGui import QStandardItem
-from PySide6.QtWidgets import QAbstractItemView, QFormLayout, QHBoxLayout, QLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QFormLayout,
+    QHBoxLayout,
+    QLayout,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 from courseshelf.i18n import LANG_EN, LANG_ZH_CN, S, current_language
 from courseshelf.models import CourseResource, normalize_iso_date
-from courseshelf.ui.fluent import ButtonStyle, Grid, Role, button, label
+from courseshelf.ui import motion
+from courseshelf.ui.fluent import ButtonStyle, DatePicker, Grid, Role, button, label
 from courseshelf.url_parser import parse_cloud_share_text
 
 
@@ -35,6 +44,11 @@ def hbox(*items: QWidget | tuple[QWidget, int], spacing: int = 8) -> QHBoxLayout
     if not any(isinstance(item, tuple) for item in items):
         lay.addStretch(1)
     return lay
+
+
+def half(item: QWidget) -> QHBoxLayout:
+    """內容很短的欄位只佔左半邊，上下幾列的右緣才會對齊。"""
+    return hbox((item, 1), (QWidget(), 1))
 
 
 def vbox(*widgets: QWidget, spacing: int = 6) -> QVBoxLayout:
@@ -91,20 +105,24 @@ class OptionalDateField(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        self.date_edit = fluent.CalendarDatePicker(self)
+        self.date_edit = DatePicker(self)
         self.date_edit.setLocale(_calendar_locale())
         self.date_edit.setDisplayFormat("yyyy-MM-dd")
         self.date_edit.setDateRange(QDate(2000, 1, 1), QDate(2100, 12, 31))
         self.date_edit.setPlaceholderText(S.form_date_unset)
         self.date_edit.setMinimumWidth(150)
+        self.date_edit.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.date_edit.setAutoDefault(False)
         self.date_edit.dateChanged.connect(self._sync_clear_button)
-        lay.addWidget(self.date_edit)
+        lay.addWidget(self.date_edit, 1)
         self.btn_clear = button(
-            S.form_btn_clear_date, self, style=ButtonStyle.Subtle, on_click=lambda: self.set_iso("")
+            S.form_btn_clear_date, self, style=ButtonStyle.Subtle, on_click=self._clear
         )
         lay.addWidget(self.btn_clear)
-        lay.addStretch(1)
+        self.set_iso("")
+
+    def _clear(self) -> None:
+        self.date_edit.setFocus()  # 「清除」馬上會隱藏，鍵盤焦點留在日期欄位
         self.set_iso("")
 
     def set_iso(self, value: str) -> None:
@@ -124,6 +142,7 @@ class OptionalDateField(QWidget):
 
     def _sync_clear_button(self, *_args) -> None:
         self.btn_clear.setEnabled(bool(self.iso()))
+        self.btn_clear.setVisible(bool(self.iso()))
 
 
 class ResourceTable(QWidget):
@@ -142,8 +161,11 @@ class ResourceTable(QWidget):
             stretch=(self.COL_URL,),
             empty=S.res_empty,
         )
-        for col, width in ((self.COL_LABEL, 110), (self.COL_PASSCODE, 90), (self.COL_ARCHIVE, 140)):
-            self.table.setColumnWidth(col, width)
+        # 連結欄用剩下的寬度，其他欄位只要放得下標題（英文較長）與常見的內容
+        header_font = self.table.horizontalHeader().fontMetrics()
+        for col, width in ((self.COL_LABEL, 100), (self.COL_PASSCODE, 84), (self.COL_ARCHIVE, 104)):
+            title_width = header_font.horizontalAdvance(self.table.cells.horizontalHeaderItem(col).text()) + 36
+            self.table.setColumnWidth(col, max(width, title_width))
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         QAbstractItemView.setSelectionMode(self.table, QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(
@@ -234,6 +256,10 @@ class ResourceTable(QWidget):
             self._splitting = False
 
     def _update_height(self) -> None:
+        motion.changing(self)
+        # 沒有資源時只留「新增資源」，不要讓空的表格佔位置
+        self.table.setVisible(self.table.rowCount() > 0)
+        self.btn_remove.setVisible(self.table.rowCount() > 0)
         rows = max(1, min(self.table.rowCount(), 4))
         row_h = self.table.verticalHeader().defaultSectionSize()
         header = self.table.horizontalHeader()

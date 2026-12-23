@@ -2,7 +2,7 @@
 ; 支援建立開始功能表與桌面捷徑，並於解除安裝時詢問使用者是否保留個人課程資料。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.9.5"
+  #define MyAppVersion "2.0.0"
 #endif
 
 ; 名稱跟著安裝語言走，內容在 [CustomMessages]
@@ -107,6 +107,9 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
+    // 使用者在程式裡打開「開機時自動啟動」時寫入的項目，名稱要和 courseshelf/autostart.py 相同
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'CourseShelf');
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'CourseShelf');
     DataDir := ExpandConstant('{userappdata}\CourseShelf');
     if DirExists(DataDir) and (not UninstallSilent) then
     begin

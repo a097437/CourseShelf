@@ -1,4 +1,4 @@
-"""主視窗模組：整合搜尋（Debounce）、排序、多選標籤篩選、卡片／清單檢視、快速貼上新增與備份管理。"""
+"""主視窗模組：整合搜尋（Debounce）、排序、多選標籤篩選、卡片／清單／看板檢視、快速貼上新增與備份管理。"""
 
 from __future__ import annotations
 
@@ -47,6 +47,7 @@ from courseshelf.db import (
     ADDED_YEAR,
     FOLDER_NONE,
     QUICK_VIEW_ALL,
+    QUICK_VIEW_BOARD,
     QUICK_VIEW_EXPIRING,
     QUICK_VIEW_TRASH,
     QUICK_VIEW_WISHLIST,
@@ -63,9 +64,6 @@ from courseshelf.i18n import S, language_display_name
 from courseshelf.image_store import ImageStore
 from courseshelf.clipboard_export import build_clipboard_payload
 from courseshelf.models import (
-    CARD_SIZE_DEFAULT,
-    CARD_SIZE_MAX,
-    CARD_SIZE_MIN,
     CopyImageMode,
     CopyListMode,
     Course,
@@ -80,9 +78,13 @@ from courseshelf.models import (
 )
 from courseshelf.paths import DataPaths, get_package_assets_dir
 from courseshelf.settings_store import AppSettings, SettingsStore
+from courseshelf.ui import motion
 from courseshelf.ui.batch_bar import BatchBar
 from courseshelf.ui.command_bar import CommandRow, FilterCombo, FlowBar, StatusStrip, ViewRow
+from courseshelf.ui.cloud_actions import CloudActions
+from courseshelf.ui.board_view import BoardDelegate, BoardView, lane_of
 from courseshelf.ui.course_delegate import (
+    ACTION_NEXT_STEP,
     ACTION_COPY_CODE,
     ACTION_EDIT,
     ACTION_OPEN_FOLDER,
@@ -140,7 +142,9 @@ from courseshelf.ui.fluent import (
     ButtonStyle,
     InfoStrip,
     Role,
-    Surface,
+    SearchBox,
+    SplitButton,
+    TabBar,
     button,
     check,
     label,
@@ -150,14 +154,17 @@ from courseshelf.ui.fluent import (
     tint_icons,
 )
 from courseshelf.ui.health_dialog import HealthDialog
-from courseshelf.ui.course_drag import MIME_COURSES, dragged_ids
 from courseshelf.ui.filter_picker import ColorFilter, RatingFilter
 from courseshelf.ui.icons import make_icon
-from courseshelf.ui.image_drop import extract_clipboard_image_bytes
+from courseshelf.ui.image_drop import copy_image_to_clipboard, extract_clipboard_image_bytes
+from courseshelf.ui.board_actions import BoardActions
+from courseshelf.ui.course_list import CourseListView
 from courseshelf.ui.library_actions import LibraryActions
 from courseshelf.ui.sidebar import SidebarPanel
-from courseshelf.ui.theme import ThemeColors, ThemeManager, current_colors, set_caption_color, set_window_lit
+from courseshelf.ui.theme import ThemeColors, ThemeManager, set_caption_color, set_window_lit
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
+from courseshelf.ui.title_bar import CIRCLE, EDGE, RoundButton, RoundCaptionButtons, TitleBarContent, TitleBarUnderlay
+from courseshelf.ui.window_corners import RoundCorners
 from courseshelf.updater import (
     GITHUB_RELEASES_PAGE_URL,
     check_latest_release,
@@ -178,6 +185,9 @@ _BACKDROPS = {
     WindowMaterial.MICA: BackdropEffect.Mica,
     WindowMaterial.ACRYLIC: BackdropEffect.Acrylic,
 }
+
+
+VIEW_MODES = (ViewMode.GRID, ViewMode.LIST)  # 和檢視切換的分頁順序相同
 
 
 class _UpdateCheckThread(QThread):
@@ -203,233 +213,11 @@ class _UpdateCheckThread(QThread):
         self.check_finished.emit(res, self._manual)
 
 
-class _ResponsiveCourseListView(QListView):
-    """在視窗寬度變動時自動重排清單列寬度或卡片網格；處理勾選框、懸停快捷按鈕與 Enter 編輯。"""
-
-    checkbox_toggled = Signal(int)
-    action_triggered = Signal(str, int)
-    edit_requested = Signal(int)
-    drag_started = Signal(object)  # Course
-    courses_dropped = Signal(list, int)  # 課程編號, 要放到第幾個位置之前
-    zoom_requested = Signal(int)  # Ctrl＋滾輪；正數放大
-
-    SCROLL_EDGE = 48  # 拖到離上下邊緣這麼近時自動捲動
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.can_reorder: Callable[[], bool] = lambda: False
-        self._drop_row = -1
-
-    # ---- 拖曳 ----
-    def startDrag(self, _actions) -> None:  # noqa: N802
-        course = self._course_at(self.currentIndex())
-        if course is not None and course.id is not None:
-            self.drag_started.emit(course)
-
-    def drop_row_at(self, pos: QPoint) -> int:
-        """滑鼠位置對應到第幾個位置之前；沒有對到課程時是最後面。"""
-        index = self.indexAt(pos)
-        if not index.isValid():
-            return self.model().rowCount()
-        rect = self.visualRect(index)
-        if self.viewMode() == QListView.ViewMode.IconMode:
-            return index.row() + (pos.x() > rect.center().x())
-        return index.row() + (pos.y() > rect.center().y())
-
-    def _set_drop_row(self, row: int) -> None:
-        if row != self._drop_row:
-            self._drop_row = row
-            self.viewport().update()
-
-    def dragEnterEvent(self, event) -> None:  # noqa: N802
-        if event.mimeData().hasFormat(MIME_COURSES) and self.can_reorder():
-            event.acceptProposedAction()
-        else:
-            event.ignore()
-
-    def dragMoveEvent(self, event) -> None:  # noqa: N802
-        pos = event.position().toPoint()
-        bar, step = self.verticalScrollBar(), 24
-        if pos.y() < self.SCROLL_EDGE:
-            bar.setValue(bar.value() - step)
-        elif pos.y() > self.viewport().height() - self.SCROLL_EDGE:
-            bar.setValue(bar.value() + step)
-        self._set_drop_row(self.drop_row_at(pos))
-        event.acceptProposedAction()
-
-    def dragLeaveEvent(self, _event) -> None:  # noqa: N802
-        self._set_drop_row(-1)
-
-    def dropEvent(self, event) -> None:  # noqa: N802
-        row = self.drop_row_at(event.position().toPoint())
-        self._set_drop_row(-1)
-        event.acceptProposedAction()
-        self.courses_dropped.emit(dragged_ids(event.mimeData()), row)
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        super().paintEvent(event)
-        if self._drop_row < 0 or not self.model().rowCount():
-            return
-        # 插入位置的指示線：卡片畫在左緣，清單畫在上緣；最後面則畫在前一項的另一側
-        last = self._drop_row >= self.model().rowCount()
-        rect = self.visualRect(self.model().index(self._drop_row - last, 0))
-        painter = QPainter(self.viewport())
-        color = QColor(current_colors().accent)
-        if self.viewMode() == QListView.ViewMode.IconMode:
-            painter.fillRect(rect.right() - 2 if last else rect.left(), rect.top() + 8, 3, rect.height() - 16, color)
-        else:
-            painter.fillRect(rect.left() + 8, rect.bottom() - 2 if last else rect.top(), rect.width() - 16, 3, color)
-        painter.end()
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        self.scheduleDelayedItemsLayout()
-
-    def wheelEvent(self, event) -> None:  # noqa: N802
-        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            if event.angleDelta().y():
-                self.zoom_requested.emit(1 if event.angleDelta().y() > 0 else -1)
-            event.accept()
-            return
-        super().wheelEvent(event)
-
-    def _course_at(self, index: QModelIndex):
-        model = self.model()
-        return model.course_at(index) if hasattr(model, "course_at") else None
-
-    def _checkbox_index_at(self, pos) -> QModelIndex | None:
-        index = self.indexAt(pos)
-        if not index.isValid():
-            return None
-        hit_fn = getattr(self.itemDelegate(), "checkbox_hit_rect", None)
-        if hit_fn is None:
-            return None
-        if hit_fn(self.visualRect(index)).contains(pos):
-            return index
-        return None
-
-    def _action_at(self, pos) -> tuple[str, int] | None:
-        index = self.indexAt(pos)
-        if not index.isValid():
-            return None
-        course = self._course_at(index)
-        hit_fn = getattr(self.itemDelegate(), "hover_action_at", None)
-        if course is None or course.id is None or hit_fn is None:
-            return None
-        action = hit_fn(self.visualRect(index), course, pos)
-        return (action, int(course.id)) if action else None
-
-    def _toggle_index(self, index: QModelIndex) -> None:
-        course = self._course_at(index)
-        if course is None or course.id is None:
-            return
-        self.model().toggle_checked(course.id)
-        self.checkbox_toggled.emit(int(course.id))
-
-    def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            pos = event.position().toPoint()
-            index = self._checkbox_index_at(pos)
-            if index is not None:
-                self._toggle_index(index)
-                event.accept()
-                return
-            hit = self._action_at(pos)
-            if hit is not None:
-                # 先選取這門課，讓右側面板同步顯示
-                self.setCurrentIndex(self.indexAt(pos))
-                self.action_triggered.emit(*hit)
-                event.accept()
-                return
-        super().mousePressEvent(event)
-
-    def mouseDoubleClickEvent(self, event) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            pos = event.position().toPoint()
-            # 快速連點勾選框時不要誤開編輯，視為再切換一次
-            index = self._checkbox_index_at(pos)
-            if index is not None:
-                self._toggle_index(index)
-                event.accept()
-                return
-            if self._action_at(pos) is not None:
-                event.accept()
-                return
-        super().mouseDoubleClickEvent(event)
-
-    def mouseMoveEvent(self, event) -> None:
-        super().mouseMoveEvent(event)
-        delegate = self.itemDelegate()
-        if hasattr(delegate, "set_hover_pos"):
-            pos = event.position().toPoint()
-            delegate.set_hover_pos(pos)
-            index = self.indexAt(pos)
-            if index.isValid():
-                self.viewport().update(self.visualRect(index))
-
-    def leaveEvent(self, event) -> None:
-        delegate = self.itemDelegate()
-        if hasattr(delegate, "set_hover_pos"):
-            delegate.set_hover_pos(None)
-        super().leaveEvent(event)
-
-    def keyPressEvent(self, event) -> None:
-        mods = event.modifiers()
-        if event.key() == Qt.Key.Key_Space and mods == Qt.KeyboardModifier.NoModifier:
-            index = self.currentIndex()
-            if index.isValid():
-                self._toggle_index(index)
-                event.accept()
-                return
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and mods == Qt.KeyboardModifier.NoModifier:
-            course = self._course_at(self.currentIndex())
-            if course is not None and course.id is not None:
-                self.edit_requested.emit(int(course.id))
-                event.accept()
-                return
-        super().keyPressEvent(event)
-
-
-class _TitleBarContent(QWidget):
-    """標題列內容：左邊是程式圖示與名稱，搜尋框對齊整個視窗的正中央。"""
-
-    SEARCH_WIDTH = 400
-
-    def __init__(self, icon: QIcon, title: str, search: QWidget) -> None:
-        super().__init__()
-        self._icon = QLabel(self)
-        self._icon.setPixmap(icon.pixmap(18, 18))
-        self._title = label(title, self, Role.Caption)
-        self._search = search
-        search.setParent(self)
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self._place()
-
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        self._place()
-
-    def _place(self) -> None:
-        h = self.height()
-        self._icon.setGeometry(20, (h - 18) // 2, 18, 18)
-        title = self._title.sizeHint()
-        self._title.setGeometry(48, (h - title.height()) // 2, title.width(), title.height())
-        left = 48 + title.width() + 16
-        width = max(120, min(self.SEARCH_WIDTH, self.width() - left - 12))
-        height = self._search.sizeHint().height()
-        # 以整個視窗的中線為準；右邊的視窗按鈕會讓標題列內容偏左，放不下時往左讓
-        middle = self.window().width() // 2 - self.mapTo(self.window(), QPoint(0, 0)).x()
-        x = max(left, min(middle - width // 2, self.width() - width - 12))
-        self._search.setGeometry(x, (h - height) // 2, width, height)
-
-
-class MainWindow(LibraryActions, Window):
+class MainWindow(BoardActions, LibraryActions, CloudActions, Window):
     """課程收藏簿主視窗。
 
-    左側導覽直接放在視窗底層，中間是封面書架，右側是課程詳細面板。
-    寬度小於 `DOCK_MIN_WIDTH` 時詳細面板改為滑出的抽屜，小於 `COMPACT_BELOW` 時導覽收成圖示窄列。
+    頂部、左側導覽與中間的封面書架共用視窗底色，右側是課程詳細面板。
+    寬度小於 `DOCK_MIN_WIDTH` 時詳細面板改為滑出的抽屜，小於 `COMPACT_BELOW` 或使用者收合時，導覽是圖示窄列。
     """
 
     SEARCH_DEBOUNCE_MS = 180
@@ -438,12 +226,13 @@ class MainWindow(LibraryActions, Window):
     MIN_DRAWER_WIDTH = 300
     DEFAULT_SIDEBAR_WIDTH = 240
     DOCK_MIN_WIDTH = 1100
+    SHELF_PADDING = 40  # 內容區左右的留白
     COMPACT_BELOW = 900
     _glass_tint: QColor | None = None  # 玻璃材質時，疊在整個視窗底層的半透明主題色
     MIN_WINDOW_WIDTH = 760
     SUBTLE_PADDING = 11  # 沒有外框的按鈕，文字前的留白；扣掉後文字才會和標題對齊
-    TITLE_BAR_HEIGHT = 48
-    GAP = 12
+    GAP = 8  # 導覽、課程與詳細面板之間
+    TITLE_BAR_HEIGHT = CIRCLE + 2 * EDGE
 
     def __init__(
         self,
@@ -460,6 +249,7 @@ class MainWindow(LibraryActions, Window):
         parent=None,
     ) -> None:
         super().__init__(parent)
+        self.corners = RoundCorners(self)
         self.paths = paths
         self.db = db
         self.image_store = image_store
@@ -480,10 +270,13 @@ class MainWindow(LibraryActions, Window):
         self._health_dialog: HealthDialog | None = None
         self._pending_update: UpdateCheckResult | None = None  # 啟動時查到、還沒跳出視窗的新版本
         self._expiring_dismissed = False
+        self._shown_once = False
+        self._closing = False
         self._settings: AppSettings = self.settings_store.load()
 
         self._handle_version_transition_safety_backup()
         self._init_library()
+        self._init_cloud()
 
         self.setWindowTitle(S.app_title)
         self._fit_screen(self.screen().availableGeometry(), 1440, 900)
@@ -497,7 +290,15 @@ class MainWindow(LibraryActions, Window):
             colors=self.theme_manager.colors,
             parent=self,
         )
+        self.board_delegate = BoardDelegate(self.thumb_loader, colors=self.theme_manager.colors, parent=self)
+        for delegate in (self.course_delegate, self.board_delegate):
+            self.course_model.modelReset.connect(delegate.forget_cards)
         self.thumb_loader.thumbnail_ready.connect(self._on_thumbnail_ready)
+        self._ready_covers: list[str] = []
+        self._cover_timer = QTimer(self)
+        self._cover_timer.setSingleShot(True)
+        self._cover_timer.setInterval(30)
+        self._cover_timer.timeout.connect(self._show_ready_covers)
         self.theme_manager.theme_changed.connect(self._on_theme_colors_changed)
         self.theme_manager.glass_changed.connect(self._apply_glass)
         QGuiApplication.instance().applicationStateChanged.connect(self._sync_glass_lit)
@@ -515,7 +316,10 @@ class MainWindow(LibraryActions, Window):
 
         self.refresh_all()
         # 預設焦點放在課程清單區，讓剛開啟程式時直接按 Ctrl+V 即可觸發快速新增
-        self.course_view.setFocus()
+        if self.shows_board():
+            self.board.focus_list()
+        else:
+            self.course_view.setFocus()
 
         if enable_startup_update_check and self._settings.auto_check_updates:
             QTimer.singleShot(800, self, lambda: self.start_update_check(manual=False))
@@ -617,9 +421,20 @@ class MainWindow(LibraryActions, Window):
 
         edit_menu.addSeparator()
 
+        self.act_copy_cover = QAction(S.action_copy_cover, self)
+        self.act_copy_cover.setShortcut(QKeySequence("Ctrl+Shift+C"))
+        self.act_copy_cover.triggered.connect(self.action_copy_cover)
+        edit_menu.addAction(self.act_copy_cover)
+
         self.act_quick_paste = QAction(S.action_quick_paste, self)
         self.act_quick_paste.triggered.connect(self.action_quick_paste)
         edit_menu.addAction(self.act_quick_paste)
+
+        self.act_undo_move = QAction(S.board_undo, self)
+        self.act_undo_move.setShortcut(QKeySequence("Ctrl+Z"))
+        self.act_undo_move.setEnabled(False)
+        self.act_undo_move.triggered.connect(self.undo_board_move)
+        edit_menu.addAction(self.act_undo_move)
 
         edit_menu.addSeparator()
         self.act_add_folder = QAction(S.folder_new, self)
@@ -632,20 +447,23 @@ class MainWindow(LibraryActions, Window):
         view_group = QActionGroup(self)
         self.act_view_grid = QAction(S.action_view_grid, self, checkable=True)
         self.act_view_list = QAction(S.action_view_list, self, checkable=True)
+        self.act_view_board = QAction(S.action_view_board, self, checkable=True)
         self.act_view_grid.setChecked(True)
-        view_group.addAction(self.act_view_grid)
-        view_group.addAction(self.act_view_list)
-        self.act_view_grid.triggered.connect(lambda: self.set_view_mode(ViewMode.GRID))
-        self.act_view_list.triggered.connect(lambda: self.set_view_mode(ViewMode.LIST))
+        for act in (self.act_view_grid, self.act_view_list, self.act_view_board):
+            view_group.addAction(act)
+        self.act_view_board.triggered.connect(lambda: self.sidebar.set_quick_view(QUICK_VIEW_BOARD))
+        self.act_view_grid.triggered.connect(lambda: self.use_view_mode(ViewMode.GRID))
+        self.act_view_list.triggered.connect(lambda: self.use_view_mode(ViewMode.LIST))
         view_menu.addAction(self.act_view_grid)
         view_menu.addAction(self.act_view_list)
+        view_menu.addAction(self.act_view_board)
 
         view_menu.addSeparator()
 
         for text, keys, run in (
             (S.action_cards_larger, ("Ctrl++", "Ctrl+="), lambda: self.step_card_size(1)),
             (S.action_cards_smaller, ("Ctrl+-",), lambda: self.step_card_size(-1)),
-            (S.action_cards_reset, ("Ctrl+0",), lambda: self.set_card_size(CARD_SIZE_DEFAULT)),
+            (S.action_cards_reset, ("Ctrl+0",), self.reset_card_size),
         ):
             act = QAction(text, self)
             act.setShortcuts([QKeySequence(k) for k in keys])
@@ -657,6 +475,11 @@ class MainWindow(LibraryActions, Window):
         view_menu.addAction(self.act_rename_title)
 
         view_menu.addSeparator()
+
+        self.act_collapse_sidebar = QAction(S.action_collapse_sidebar, self, checkable=True)
+        self.act_collapse_sidebar.setShortcut(QKeySequence("Ctrl+B"))
+        self.act_collapse_sidebar.triggered.connect(lambda checked: self.set_sidebar_collapsed(checked))
+        view_menu.addAction(self.act_collapse_sidebar)
 
         self.act_toggle_drawer = QAction(S.action_toggle_drawer, self, checkable=True)
         self.act_toggle_drawer.setChecked(True)
@@ -712,6 +535,7 @@ class MainWindow(LibraryActions, Window):
         self.act_extract_archives.triggered.connect(self._action_extract_selected)
         tools_menu.addAction(self.act_extract_archives)
         tools_menu.addSeparator()
+        self.cloud_upload_menu = submenu(tools_menu, S.cloud_upload_to)
         self.act_upload_rclone = QAction(S.action_upload_rclone, self)
         self.act_upload_rclone.triggered.connect(lambda: self.action_upload_courses())
         tools_menu.addAction(self.act_upload_rclone)
@@ -741,7 +565,7 @@ class MainWindow(LibraryActions, Window):
 
         root = QWidget(self)
         root_layout = QVBoxLayout(root)
-        root_layout.setContentsMargins(0, 0, self.GAP, self.GAP)
+        root_layout.setContentsMargins(0, 0, EDGE, EDGE)  # 右邊會隨詳細面板調整，見 _apply_pane_widths
         root_layout.setSpacing(0)
 
         # 左側導覽 ＋ 課程內容 ＋ 右側詳細面板
@@ -755,6 +579,7 @@ class MainWindow(LibraryActions, Window):
         self.sidebar.quick_view_changed.connect(self._on_nav_filter_changed)
         self.sidebar.media_label_changed.connect(self._on_nav_filter_changed)
         self.sidebar.tags_changed.connect(self._on_tag_selection_changed)
+        self.sidebar.collapse_requested.connect(self.set_sidebar_collapsed)
         self.sidebar.settings_requested.connect(self.action_open_settings)
         self.sidebar.stats_requested.connect(lambda: self.action_show_stats())
         self.sidebar.folder_changed.connect(self._on_nav_filter_changed)
@@ -764,6 +589,7 @@ class MainWindow(LibraryActions, Window):
         self.sidebar.folder_move_requested.connect(self.action_move_folder)
         self.sidebar.courses_filed.connect(self.put_in_folder)
         self.sidebar.courses_trashed.connect(self.move_to_trash)
+        self._connect_cloud()
         self.tag_list = self.sidebar.tag_list
         self.btn_clear_tags = self.sidebar.btn_clear_tags
         self.btn_settings = self.sidebar.btn_settings
@@ -776,12 +602,14 @@ class MainWindow(LibraryActions, Window):
         self.drawer.load_snapshot = self.db.get_course_snapshot
         self.drawer.load_folders = self._course_folder_names
         self.drawer.load_palette = self._palette_of
+        self.drawer.load_thumb = self.thumb_loader.request_pixmap
         self.drawer.color_requested.connect(self.color_filter.set_custom_color)
         self.drawer.rating_changed.connect(lambda cid, value: self.rate_courses([cid], value))
         self.drawer.restore_requested.connect(lambda cid: self.restore_courses([cid]))
         self.drawer.edit_requested.connect(self._on_drawer_edit)
         self.drawer.folder_action_requested.connect(self._on_folder_action)
         self.drawer.delete_requested.connect(self._on_drawer_delete)
+        self.drawer.copy_cover_requested.connect(lambda cid: self.copy_cover(self.db.get_course(cid)))
         self.drawer.purchase_requested.connect(lambda cid: self.action_mark_purchased(cid))
         self.drawer.collapse_requested.connect(lambda: self.set_drawer_visible(False))
         self.drawer.status_message.connect(lambda msg: self.statusBar().showMessage(msg, 2500))
@@ -795,6 +623,10 @@ class MainWindow(LibraryActions, Window):
         self._sidebar_width = self.DEFAULT_SIDEBAR_WIDTH
         self._drawer_width = self.DEFAULT_DRAWER_WIDTH
         self.setContentWidget(root)
+        motion.animate_flyouts(self)
+        motion.stage(self)
+        motion.stage(self.shelf)
+        motion.stage(self.drawer)
 
         # 窄視窗：詳細面板改放進從右側滑出的抽屜，不擋住左邊的卡片
         self._docked = True
@@ -810,6 +642,9 @@ class MainWindow(LibraryActions, Window):
         self.drawer_view.setDrawerLength(self.DEFAULT_DRAWER_WIDTH + 16)
         self.drawer_view.setAvailableMargins(QMargins(0, self.TITLE_BAR_HEIGHT, 0, 0))
         self.drawer_view.setOwnedContentWidget(self._overlay_host)
+        self.corners.stay_above(self.drawer_view)
+        self.corners.keep_still(self.sidebar.scroll, self.drawer.scroll, *self.board.lanes)
+        self.corners.on_drag = self.board.set_rolling
         # 等按兩下的時間過了才滑出，否則第二下會點到抽屜而不是課程卡片
         self._overlay_timer = QTimer(self)
         self._overlay_timer.setSingleShot(True)
@@ -834,7 +669,7 @@ class MainWindow(LibraryActions, Window):
         return self.status_strip
 
     def _build_title_bar(self) -> None:
-        self.search_edit = fluent.AutoSuggestBox()
+        self.search_edit = SearchBox()
         self.search_edit.setPlaceholderText(S.search_short_hint)
         self.search_edit.setToolTip(S.search_placeholder)
         self.search_edit.setAccessibleName(S.search_short_hint)
@@ -845,19 +680,46 @@ class MainWindow(LibraryActions, Window):
         self.search_edit.installEventFilter(self)
         self.search_edit.textChanged.connect(self._on_search_text_changed)
         self.search_edit.returnPressed.connect(self.flush_search)
+        folder_menu, backup_menu, help_menu = menu(self), menu(self), menu(self)
+        folder_menu.addActions([self.act_scan_all_folders, self.act_scan_checked_folders, self.act_relocate_folders])
+        folder_menu.addSeparator()
+        folder_menu.addActions([self.act_rename_folders, self.act_extract_archives])
+        backup_menu.addActions([self.act_export, self.act_import])
+        help_menu.addActions([self.act_check_update, self.act_about])
+        # 對整個資料庫做事的功能放在頂部；全部選項仍在「更多」裡，按鈕收起來時也找得到
+        self.btn_folder_tools = self._title_menu_button("scan", S.title_folder_tools, folder_menu)
+        self.btn_health = RoundButton("health", S.title_health, self.act_health_check.trigger)
+        self.btn_reload = RoundButton("reload", S.title_reload, self.act_reload.trigger)
+        self.btn_backup = self._title_menu_button("backup", S.title_backup, backup_menu)
+        self.btn_help = self._title_menu_button("help", S.title_help, help_menu)
+        self.btn_more = self._title_menu_button("more", S.btn_more, self.more_menu)
+        self.title_buttons = [
+            self.btn_folder_tools, self.btn_health, self.btn_reload, self.btn_backup, self.btn_help, self.btn_more
+        ]
         bar = self.titleBar()
         bar.setTitleBarHeight(self.TITLE_BAR_HEIGHT)
-        bar.setContentWidget(_TitleBarContent(self.windowIcon(), S.app_title, self.search_edit))
+        bar.setContentWidget(TitleBarContent(self.windowIcon(), S.app_title, self.search_edit, self.title_buttons))
+        self.title_underlay = TitleBarUnderlay(bar)
+        self.caption_buttons = RoundCaptionButtons(self)
         names = (S.btn_window_minimize, S.btn_window_maximize, S.btn_window_close, S.btn_window_restore)
         self.setCaptionButtonToolTips(*names)
         self.setCaptionButtonAccessibleNames(*names)
 
+    @staticmethod
+    def _title_menu_button(icon: str, tip: str, options: QMenu) -> RoundButton:
+        """按下後在正下方打開選單，右緣對齊按鈕，才不會超出視窗。"""
+        btn = RoundButton(
+            icon, tip,
+            lambda: options.popup(btn.mapToGlobal(QPoint(btn.width() - options.sizeHint().width(), btn.height() + 4))),
+        )
+        return btn
+
     def _build_shelf(self) -> QWidget:
-        """中間的內容表面：標題、指令、篩選、提示列、課程卡片與底部訊息。"""
-        shelf = Surface(self.splitter)
+        """中間的內容：標題、指令、篩選、提示列、課程卡片與底部訊息；沒有自己的底色，和頂部、導覽連成一片。"""
+        shelf = QWidget(self.splitter)
         shelf.setMinimumWidth(420)
         outer = QVBoxLayout(shelf)
-        outer.setContentsMargins(1, 16, 1, 1)
+        outer.setContentsMargins(0, 4, 0, 0)
         outer.setSpacing(0)
 
         top = QVBoxLayout()
@@ -887,6 +749,9 @@ class MainWindow(LibraryActions, Window):
         self.batch_bar.restore_requested.connect(lambda: self.restore_courses(self._checked_id_list()))
         self.batch_bar.delete_forever_requested.connect(lambda: self.delete_forever(self._checked_id_list()))
         self.batch_bar.folders_menu.aboutToShow.connect(self._refill_batch_folder_menu)
+        for cloud_menu in (self.batch_bar.cloud_menu, self.cloud_upload_menu):
+            cloud_menu.menuAction().setVisible(self.drive.available)
+            cloud_menu.aboutToShow.connect(lambda m=cloud_menu: self._refill_cloud_menu(m))
         self.batch_bar.folder_scan_requested.connect(self.action_scan_checked_folders)
         self.batch_bar.folder_rename_requested.connect(lambda: self.action_rename_folders())
         self.batch_bar.folder_upload_requested.connect(lambda: self.action_upload_courses())
@@ -926,8 +791,9 @@ class MainWindow(LibraryActions, Window):
         self.empty_page = self._create_empty_welcome_page()
         self.no_match_page = self._create_no_match_page()
         self.course_view = self._create_course_list_view()
+        self.board = self._create_board_view()
         self.trash_page = self._message_page(S.trash_page_title, S.trash_page_body, [])
-        for page in (self.empty_page, self.no_match_page, self.trash_page, self.course_view):
+        for page in (self.empty_page, self.no_match_page, self.trash_page, self.course_view, self.board):
             self.content_stack.addWidget(page)
         middle = QHBoxLayout()
         # 卡片自己留了外距，這裡扣掉，左緣才會對齊上方的文字與按鈕
@@ -975,19 +841,11 @@ class MainWindow(LibraryActions, Window):
         )
         bar.add_command(self.btn_copy_list)
 
-        backup_menu = menu(self)
-        backup_menu.addActions([self.act_export, self.act_import])
-        self.btn_backup = menu_button(S.btn_backup_menu, bar, backup_menu, icon="backup", style=subtle)
-        bar.add_command(self.btn_backup)
-
-        self.btn_more = button("", bar, icon="more", style=subtle, tip=S.btn_more, on_click=self._popup_more_menu)
-        bar.add_fixed(self.btn_more)
-
         add_menu = menu(self)
         add_menu.addActions([self.act_add, self.act_quick_paste])
         add_menu.addSeparator()
         add_menu.addAction(self.act_import)
-        self.btn_add = fluent.SplitButton(S.action_add_course, bar)
+        self.btn_add = SplitButton(S.action_add_course, bar)
         self.btn_add.setFluentStyle(ButtonStyle.Accent)
         self.btn_add.setIcon(make_icon("add", self.theme_manager.colors.accent_fg))
         self.btn_add.setFluentLayout(fluent.Button.ButtonLayout.IconBefore)
@@ -1027,17 +885,15 @@ class MainWindow(LibraryActions, Window):
         row.add_fixed(self.btn_sort_direction)
 
         self.card_slider = fluent.Slider(Qt.Orientation.Horizontal, row)
-        self.card_slider.setRange(CARD_SIZE_MIN, CARD_SIZE_MAX)
         self.card_slider.setSingleStep(10)
         self.card_slider.setPageStep(40)
-        self.card_slider.setValue(self._settings.card_size)
         self.card_slider.setFixedSize(112, self.sort_combo.sizeHint().height())
         self.card_slider.setAccessibleName(S.card_size_name)
         self.card_slider.setToolTip(S.card_size_tip)
-        self.card_slider.valueChanged.connect(self.set_card_size)
+        self.card_slider.valueChanged.connect(self._on_card_slider_moved)
         row.add_optional(self.card_slider)
 
-        self.view_selector = fluent.SelectorBar(row)
+        self.view_selector = TabBar(row)
         self.view_selector.setAccessibleName(S.view_mode_name)
         for text in (S.seg_view_grid, S.seg_view_list):
             self.view_selector.addItem(text)
@@ -1047,11 +903,9 @@ class MainWindow(LibraryActions, Window):
         self.view_selector.resize(self.view_selector.sizeHint())
         last = self.view_selector.itemGeometry(self.view_selector.itemCount() - 1)
         self.view_selector.setFixedWidth(last.right() + 9)
-        self.view_selector.selectedIndexChanged.connect(
-            lambda index: self.set_view_mode(ViewMode.LIST if index == 1 else ViewMode.GRID)
-        )
+        self.view_selector.selectedIndexChanged.connect(lambda index: self.set_view_mode(VIEW_MODES[max(0, index)]))
         # SelectorBar 比按鈕高，往上移到文字和按鈕對齊，底線仍要露出來
-        host = QWidget(row)
+        host = self.view_switch = QWidget(row)
         self.view_selector.setParent(host)
         shift = (self.view_selector.sizeHint().height() - self.sort_combo.sizeHint().height()) // 2
         self.view_selector.move(0, -shift)
@@ -1132,9 +986,6 @@ class MainWindow(LibraryActions, Window):
         bar.flow.addWidget(self.btn_reset_quick_filters)
         return bar
 
-    def _popup_more_menu(self) -> None:
-        self.more_menu.popup(self.btn_more.mapToGlobal(self.btn_more.rect().bottomLeft()))
-
     def _message_page(self, title: str, body: str, buttons: list[QWidget], icon: QWidget | None = None) -> QWidget:
         """置中的說明頁：圖示、標題、說明與按鈕。"""
         page = QWidget(self)
@@ -1177,7 +1028,7 @@ class MainWindow(LibraryActions, Window):
         )
 
     def _create_course_list_view(self) -> QListView:
-        view = _ResponsiveCourseListView(self)
+        view = CourseListView(self)
         view.setObjectName("CourseListView")
         view.setModel(self.course_model)
         view.setItemDelegate(self.course_delegate)
@@ -1185,25 +1036,37 @@ class MainWindow(LibraryActions, Window):
         view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         view.setMouseTracking(True)
-        view.setDragEnabled(True)
-        view.setAcceptDrops(True)
         view.setDropIndicatorShown(False)
         view.can_reorder = self._can_reorder
-        view.drag_started.connect(self._start_course_drag)
         view.courses_dropped.connect(self.reorder_courses)
-        view.zoom_requested.connect(self.step_card_size)
         view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-
-        view.clicked.connect(lambda _index: self._on_course_clicked())
-        view.doubleClicked.connect(self._on_course_double_clicked)
-        view.customContextMenuRequested.connect(self._on_course_context_menu)
-        view.action_triggered.connect(self._on_hover_action)
-        view.edit_requested.connect(self._edit_course_by_id)
+        self._connect_course_list(view)
         # 用 selectionChanged（currentChanged 會在選取更新前就觸發）
-        view.selectionModel().selectionChanged.connect(lambda *_: self._sync_drawer())
+        view.selectionModel().selectionChanged.connect(lambda *_: self._on_selection_changed())
         self.course_model.checked_changed.connect(self._on_checked_changed)
         self._apply_list_view_mode(view, ViewMode.GRID)
         return view
+
+    def _connect_course_list(self, view: CourseListView) -> None:
+        """課程清單與看板每一欄共用的操作。"""
+        view.drag_started.connect(self._start_course_drag)
+        view.zoom_requested.connect(self.step_card_size)
+        view.clicked.connect(lambda _index: self._on_course_clicked())
+        view.doubleClicked.connect(self._on_course_double_clicked)
+        view.customContextMenuRequested.connect(lambda pos: self._on_course_context_menu(pos, view))
+        view.action_triggered.connect(self._on_hover_action)
+        view.edit_requested.connect(self._edit_course_by_id)
+
+    def _create_board_view(self) -> BoardView:
+        board = BoardView(self.course_model, self.board_delegate, self)
+        board.set_colors(self.theme_manager.colors)
+        for lane in board.lanes:
+            self._connect_course_list(lane.list)
+        board.course_selected.connect(self._select_in_model)
+        board.move_requested.connect(self.move_to_lane)
+        board.lane_menu_requested.connect(self._popup_lane_menu)
+        board.undo_requested.connect(self.undo_board_move)
+        return board
 
     def _setup_shortcuts(self) -> None:
         # 主視窗 Ctrl+V 快速新增（當焦點不在搜尋框，或搜尋框聚焦但剪貼簿為圖片時皆可觸發）
@@ -1249,6 +1112,7 @@ class MainWindow(LibraryActions, Window):
         self.sidebar.update_quick_counts(self.db.count_quick_views(today=self._today()))
         total = self.db.count_courses()
         self.sidebar.update_folders(self.db.list_folders(), total, self.db.count_unfiled())
+        self._refresh_cloud()
         self.sidebar.update_media_labels(self.db.list_media_label_counts(), total)
         self.sidebar.update_tags(self.db.list_tag_counts())
         self.sidebar.update_stats(self.db.quick_stats())
@@ -1269,6 +1133,9 @@ class MainWindow(LibraryActions, Window):
             editable = name if folder_id != FOLDER_NONE else None
             plain = quick_view == QUICK_VIEW_ALL and not media_label
             title = name if plain else S.fmt_paren.format(text=name, note=title)
+        if cloud_name := self.cloud_folder_name():
+            plain = quick_view == QUICK_VIEW_ALL and not media_label and folder_id is None
+            title, editable = cloud_name if plain else S.fmt_paren.format(text=cloud_name, note=title), None
         self.lbl_view_title.setText(title)
         self.lbl_view_title.set_name(editable)
         self.act_rename_title.setEnabled(editable is not None)
@@ -1316,6 +1183,7 @@ class MainWindow(LibraryActions, Window):
         return date.today()
 
     def refresh_courses(self, *, preserve_course_id: int | None = None) -> None:
+        motion.changing(self.content_stack)
         if preserve_course_id is None:
             current = self.get_selected_course()
             if current is not None:
@@ -1329,6 +1197,7 @@ class MainWindow(LibraryActions, Window):
         added = str(self.added_filter_combo.currentData() or "all")
         size = str(self.size_filter_combo.currentData() or "all")
         folder_id = self.sidebar.current_folder()
+        cloud_ids = self.cloud_filter_ids()
         selected_tags = self.get_selected_tags()
         dl_filter = str(self.download_filter_combo.currentData() or "all")
         watch_filter = str(self.watch_filter_combo.currentData() or "all")
@@ -1351,7 +1220,8 @@ class MainWindow(LibraryActions, Window):
             or added != "all"
             or size != "all"
             or folder_id is not None
-            or quick_view != QUICK_VIEW_ALL
+            or cloud_ids is not None
+            or quick_view not in (QUICK_VIEW_ALL, QUICK_VIEW_BOARD)
             or bool(media_label)
         )
 
@@ -1378,6 +1248,7 @@ class MainWindow(LibraryActions, Window):
             added=None if added == "all" else added,
             size=None if size == "all" else size,
             folder_id=folder_id,
+            only_ids=cloud_ids,
             # 自己排的順序與隨機順序不插隊
             pin_expiring=not in_trash and self.get_current_sort_order() not in UNDIRECTED_SORTS,
             today=today,
@@ -1402,17 +1273,19 @@ class MainWindow(LibraryActions, Window):
         self.status_count_label.setToolTip(stats)
         self._sync_heading(quick_view, media_label)
 
+        self._sync_view_controls()
         if total_count == 0:
             self.content_stack.setCurrentWidget(self.trash_page if in_trash else self.empty_page)
         elif len(courses) == 0:
             self.content_stack.setCurrentWidget(self.no_match_page)
         else:
-            self.content_stack.setCurrentWidget(self.course_view)
+            self._show_course_page()
             if preserve_course_id is not None:
                 row = self.course_model.find_row_by_id(preserve_course_id)
                 if row >= 0:
                     idx = self.course_model.index(row, 0)
                     self.course_view.setCurrentIndex(idx)
+        self._sync_board_selection()
         self._sync_drawer()
         self._color_timer.start()
 
@@ -1446,9 +1319,11 @@ class MainWindow(LibraryActions, Window):
             combo.setCurrentIndex(0)
             combo.blockSignals(False)
             combo.refresh_width()
-        self.sidebar.set_quick_view(QUICK_VIEW_ALL, emit=False)
+        if not self.shows_board():
+            self.sidebar.set_quick_view(QUICK_VIEW_ALL, emit=False)
         self.sidebar.set_media_label("", emit=False)
         self.sidebar.set_folder(None, emit=False)
+        self.sidebar.set_cloud_folder("", emit=False)
         self.clear_tag_selection()
 
     # ------------------------------------------------------------------
@@ -1470,13 +1345,13 @@ class MainWindow(LibraryActions, Window):
             return
         self._settings.drawer_visible = visible
         if visible != self.is_drawer_visible():
-            if visible:
-                self.drawer.show()
+            beside_sidebar = self.splitter.rect().adjusted(self.shelf.x(), 0, 0, 0)
+            with motion.sliding(self.splitter, motion.right_of(self.shelf), part=beside_sidebar):
+                self.drawer.setVisible(visible)
                 self._apply_pane_widths()
-                self._sync_drawer()
-            else:
-                self.drawer.hide()
-                self._apply_pane_widths()
+                if visible:
+                    self._sync_drawer()
+                self._sync_drawer_toggle_widgets()
         self._sync_drawer_toggle_widgets()
 
     def _open_overlay(self) -> None:
@@ -1506,13 +1381,23 @@ class MainWindow(LibraryActions, Window):
         left = SidebarPanel.COMPACT_WIDTH if self.sidebar.is_compact() else self._sidebar_width
         right = max(self.MIN_DRAWER_WIDTH, self._drawer_width) if self._docked and not self.drawer.isHidden() else 0
         gaps = self.GAP * (2 if right else 1)
-        middle = max(self.shelf.minimumWidth(), self.width() - self.GAP - left - right - gaps)
+        # 右緣對齊頂部最右邊的按鈕：有面板時是面板，沒有時是「新增課程」，課程區自己已經留了一半的 SHELF_PADDING
+        edge = EDGE if right else EDGE - self.SHELF_PADDING // 2
+        root_layout = self.contentWidget().layout()
+        if root_layout.contentsMargins().right() != edge:
+            root_layout.setContentsMargins(0, 0, edge, EDGE)
+            root_layout.activate()  # 分隔器要先變成新的寬度，下面分配的欄寬才會準
+        middle = max(self.shelf.minimumWidth(), self.width() - edge - left - right - gaps)
         self.splitter.setSizes([left, middle, right][: self.splitter.count()])
 
     def _apply_breakpoints(self) -> None:
         """依視窗寬度決定詳細面板固定或滑出，以及導覽是否收成圖示窄列。"""
-        docked = self.width() >= self.DOCK_MIN_WIDTH
-        compact = self.width() < self.COMPACT_BELOW
+        narrow = self.width() < self.COMPACT_BELOW
+        compact = narrow or self._settings.sidebar_collapsed
+        self.sidebar.set_can_expand(not narrow)
+        self.act_collapse_sidebar.setEnabled(not narrow)
+        self.act_collapse_sidebar.setChecked(compact)
+        docked = self.width() >= (self._board_dock_width() if self.shows_board() else self.DOCK_MIN_WIDTH)
         if docked == self._docked and compact == self.sidebar.is_compact():
             return
         self.sidebar.set_compact(compact)
@@ -1530,9 +1415,26 @@ class MainWindow(LibraryActions, Window):
         self._sync_drawer()
         self._sync_drawer_toggle_widgets()
 
+    def _board_dock_width(self) -> int:
+        """視窗至少要這麼寬，看板的五欄和固定的詳細面板才都放得下。
+
+        側欄一律以展開計算：收合是為了讓看板變寬，不可以因此把詳細面板固定進來。
+        """
+        return self._sidebar_width + BoardView.full_width() + self.SHELF_PADDING + self._drawer_width + 2 * self.GAP + EDGE
+
+    def set_sidebar_collapsed(self, collapsed: bool) -> None:
+        self._remember_pane_widths()
+        self._settings.sidebar_collapsed = collapsed
+        beside_drawer = self.splitter.rect()
+        if self._docked and not self.drawer.isHidden():
+            beside_drawer.setRight(self.drawer.x() - 1)
+        with motion.sliding(self.splitter, motion.left_of(self.shelf), part=beside_drawer):
+            self._apply_breakpoints()
+
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         if hasattr(self, "drawer_view"):  # 建構途中也會收到
+            self.corners.sync()
             self._apply_breakpoints()
             self._apply_pane_widths()
 
@@ -1551,8 +1453,10 @@ class MainWindow(LibraryActions, Window):
         """把目前上傳的進度送到課程卡片與詳細面板。"""
         job = self.upload_manager.current
         active = job is not None and not job.dry_run
-        self.course_delegate.set_uploads({job.course_id: job.percent} if active else {})
-        self.course_view.viewport().update()
+        uploads = {job.course_id: job.percent} if active else {}
+        self.course_delegate.set_uploads(uploads)
+        self.board.set_uploads(uploads)
+        self.repaint_courses()
         if active:
             detail = " · ".join(t for t in (S.step_upload, stats_detail(job.stats)) if t)
             self.drawer.set_upload(job.course_id, job.percent, detail)
@@ -1569,8 +1473,10 @@ class MainWindow(LibraryActions, Window):
         current = self.drawer.course
         if course is None and current is None:
             return
-        self.drawer.set_course(course)
-        self._sync_upload_progress()
+        same = course is not None and current is not None and course.id == current.id
+        with motion.flow(self.drawer) if same else motion.swap(self.drawer, dy=8, inner=self.drawer.content_rect()):
+            self.drawer.set_course(course)
+            self._sync_upload_progress()
 
     def show_course_in_drawer(self, course_id: int) -> None:
         row = self.course_model.find_row_by_id(course_id)
@@ -1611,6 +1517,8 @@ class MainWindow(LibraryActions, Window):
             self.statusBar().showMessage(S.status_copied_text, 2500)
         elif action == ACTION_EDIT:
             self.edit_course(course)
+        elif action == ACTION_NEXT_STEP:
+            self.move_to_next_lane(course)
 
     def _apply_icons(self, colors: ThemeColors) -> None:
         self.welcome_icon.setPixmap(make_icon("library", colors.accent, 40).pixmap(40, 40))
@@ -1618,14 +1526,12 @@ class MainWindow(LibraryActions, Window):
         self.btn_add.setIcon(make_icon("add", colors.accent_fg))
 
     def set_view_mode(self, mode: ViewMode) -> None:
+        motion.changing(self.content_stack)
         self._settings.view_mode = mode.value
-        is_grid = mode == ViewMode.GRID
-        self.view_selector.setSelectedIndex(0 if is_grid else 1)
-        self.act_view_grid.setChecked(is_grid)
-        self.act_view_list.setChecked(not is_grid)
-
+        self.view_selector.setSelectedIndex(VIEW_MODES.index(mode))
         self.course_delegate.set_view_mode(mode)
         self._apply_list_view_mode(self.course_view, mode)
+        self._sync_view_controls()
 
     @staticmethod
     def _apply_list_view_mode(view: QListView, mode: ViewMode) -> None:
@@ -1641,10 +1547,13 @@ class MainWindow(LibraryActions, Window):
             view.setViewMode(QListView.ViewMode.ListMode)
             view.setFlow(QListView.Flow.TopToBottom)
             view.setWrapping(False)
-            view.setResizeMode(QListView.ResizeMode.Adjust)
+            view.setResizeMode(QListView.ResizeMode.Fixed)
             view.setMovement(QListView.Movement.Static)
             view.setUniformItemSizes(True)
             view.setSpacing(2)
+        # setMovement(Static) 會連同拖曳與放下一起關掉，每次都要在它後面重新打開
+        view.setDragEnabled(True)
+        view.viewport().setAcceptDrops(True)
         view.scheduleDelayedItemsLayout()
         view.viewport().update()
 
@@ -1706,6 +1615,24 @@ class MainWindow(LibraryActions, Window):
         course = self.get_selected_course()
         if course is not None:
             self.edit_course(course)
+
+    def action_copy_cover(self) -> None:
+        course = self.get_selected_course()
+        if course is not None:
+            self.copy_cover(course)
+
+    def _cover_path(self, course: Course) -> Path | None:
+        return self.image_store.get_image_path(course.image_filename) if course.image_filename else None
+
+    def copy_cover(self, course: Course | None) -> bool:
+        """把封面圖片放進剪貼簿，貼到聊天、文件或繪圖軟體都會是圖片。"""
+        path = self._cover_path(course) if course is not None else None
+        try:
+            copied = path is not None and copy_image_to_clipboard(path.read_bytes())
+        except OSError:
+            copied = False
+        self.statusBar().showMessage(S.status_copied_cover if copied else S.status_no_cover, 4000)
+        return copied
 
     def edit_course(self, course: Course) -> Course | None:
         fresh = self.db.get_course(course.id)
@@ -1897,12 +1824,14 @@ class MainWindow(LibraryActions, Window):
 
     def _on_checked_changed(self, count: int) -> None:
         has = count > 0
+        motion.changing(self.content_stack)
         self.batch_bar.set_count(count)
         self.act_check_all_visible.setEnabled(not has)
         if self.course_delegate is not None:
-            self.course_delegate.set_check_mode(has)
-            if hasattr(self, "course_view"):
-                self.course_view.viewport().update()
+            for delegate in (self.course_delegate, self.board_delegate):
+                delegate.set_check_mode(has)
+            if hasattr(self, "board"):
+                self.repaint_courses()
         self.btn_copy_list.setText(
             S.action_copy_selected_btn.format(count=count) if has else S.action_copy_list_btn
         )
@@ -1971,7 +1900,10 @@ class MainWindow(LibraryActions, Window):
         elif action == FOLDER_ACTION_TREE:
             FolderTreeDialog(course, self.db.get_folder_snapshot(course_id), self).exec()
         elif action == FOLDER_ACTION_UPLOAD:
-            self.action_upload_courses([course])
+            if self.drive.available:
+                self._popup_upload_menu(course)
+            else:
+                self.action_upload_courses([course])
         elif action == FOLDER_ACTION_RCLONE_CMD:
             self.action_copy_rclone_commands([course])
 
@@ -2293,6 +2225,7 @@ class MainWindow(LibraryActions, Window):
         row = self.course_model.find_row_by_id(course_id)
         if row >= 0:
             self.course_view.scrollTo(self.course_model.index(row, 0))
+            self.board.reveal(course_id)
 
     def action_mark_purchased(self, course_id: int, *, exec_dialog: bool = True) -> PurchaseDialog | None:
         """願望清單 →「轉為已購買」：彈出確認視窗補填價格與雲端連結。exec_dialog=False 供測試取得視窗。"""
@@ -2326,6 +2259,9 @@ class MainWindow(LibraryActions, Window):
 
     def _on_upload_job_finished(self, job: UploadJob) -> None:
         if job.state != UploadOutcome.OK.value or job.dry_run:
+            return
+        if job.drive is not None:
+            self._on_cloud_job_finished(job)
             return
         if not job.update_status and not job.backfill:
             return
@@ -2540,10 +2476,13 @@ class MainWindow(LibraryActions, Window):
             rclone_remote=self._settings.rclone_remote,
             rclone_extra_args=self._settings.rclone_extra_args,
             language=self._settings.language,
+            drive=self.drive,
+            animation_mode=self._settings.get_animation_mode(),
             page=page,
             parent=self,
         )
         dlg.exec()
+        self._settings.animation_mode = dlg.animation_mode.value
         self._settings.theme_mode = self.theme_manager.mode.value
         self._settings.auto_check_updates = dlg.auto_check_updates
         self._settings.folder_name_template = dlg.folder_name_template
@@ -2652,11 +2591,24 @@ class MainWindow(LibraryActions, Window):
         self.refresh_courses()
 
     def _on_thumbnail_ready(self, image_filename: str) -> None:
-        self.course_model.notify_thumbnail_loaded(image_filename)
+        """封面一張一張載入；很接近的幾張一起淡入，不必每張都重畫一次。"""
+        self._ready_covers.append(image_filename)
+        if not self._cover_timer.isActive():
+            self._cover_timer.start()
+
+    def _show_ready_covers(self) -> None:
+        if motion.is_arriving(self):  # 視窗還在淡入：封面等它出現後再一起換上，不在途中跳出來
+            self._cover_timer.start()
+            return
+        names, self._ready_covers = self._ready_covers, []
+        for name in names:
+            self.course_model.notify_thumbnail_loaded(name)
 
     def _on_theme_colors_changed(self, colors: ThemeColors) -> None:
-        self.course_delegate.set_colors(colors)
+        for delegate in (self.course_delegate, self.board_delegate):
+            delegate.set_colors(colors)
         self.course_view.viewport().update()
+        self.board.set_colors(colors)
         self.sidebar.set_colors(colors)
         self.drawer.set_colors(colors)
         self._apply_icons(colors)
@@ -2669,8 +2621,9 @@ class MainWindow(LibraryActions, Window):
         if self.backdropEffect() != effect:
             self.setBackdropEffect(effect)
         self.sidebar.set_glass(colors)
-        self.shelf.set_glass(colors)
         self.drawer.set_glass(colors)
+        self.title_underlay.set_tint(self._glass_tint)
+        self.corners.set_look(colors)
         self.update()
         self._sync_glass_chrome()
 
@@ -2681,10 +2634,17 @@ class MainWindow(LibraryActions, Window):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        self.corners.sync(reframe=True)
         self._sync_glass_chrome()
+        if not self._shown_once:
+            self._shown_once = True
+            motion.soften_bars(self)
+            motion.main_window_in(self, self.corners.fade)
 
     def _sync_glass_lit(self, *_args) -> None:
         """Windows 會把沒在使用的視窗玻璃換成實色；開著自己的視窗（例如設定）時仍要看得到玻璃。"""
+        if self.corners.has_plate():
+            return  # 自己的玻璃底板不受影響
         if self._glass_tint is not None and self.isVisible() and not self.isActiveWindow():
             set_window_lit(self, QApplication.activeWindow() is not None)
 
@@ -2692,6 +2652,13 @@ class MainWindow(LibraryActions, Window):
         super().changeEvent(event)
         if event.type() == QEvent.Type.ActivationChange:
             QTimer.singleShot(0, self, self._sync_glass_lit)
+            if self.isActiveWindow():
+                motion.recheck()
+                self.corners.recheck()
+                self.drive.refresh(force=False)  # 在網頁上改過的資料夾，切回來就會更新
+        elif event.type() == QEvent.Type.WindowStateChange:
+            self.corners.sync()
+            self.caption_buttons.sync()
 
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)
@@ -2703,16 +2670,16 @@ class MainWindow(LibraryActions, Window):
     def _on_course_double_clicked(self, index: QModelIndex) -> None:
         """按兩下＝編輯（單擊只會在右側面板顯示詳細資料）。"""
         self._overlay_timer.stop()
-        course = self.course_model.course_at(index)
+        course = index.model().course_at(index) if index.isValid() else None
         if course is not None and course.id is not None:
             self._edit_course_by_id(int(course.id))
 
-    def _on_course_context_menu(self, pos: QPoint) -> None:
-        index = self.course_view.indexAt(pos)
-        course = self.course_model.course_at(index)
+    def _on_course_context_menu(self, pos: QPoint, view: QListView | None = None) -> None:
+        view = view or self.course_view
+        course = view.model().course_at(view.indexAt(pos))
         context = menu(self)
         context.aboutToHide.connect(lambda: QTimer.singleShot(0, context, context.deleteLater))
-        where = self.course_view.viewport().mapToGlobal(pos)
+        where = view.viewport().mapToGlobal(pos)
         if course is None or course.is_trashed:
             if course is not None:
                 self._show_trash_menu(context, course)
@@ -2725,6 +2692,8 @@ class MainWindow(LibraryActions, Window):
         act_toggle_check = context.addAction(
             S.context_uncheck_course if is_checked else S.context_check_course
         )
+        if self.shows_board():
+            self._add_lane_actions(context, lane_of(course))
         context.addSeparator()
         act_detail = context.addAction(S.context_open_detail)
         act_open_url = context.addAction(S.context_open_url)
@@ -2756,6 +2725,8 @@ class MainWindow(LibraryActions, Window):
                 elif key == FOLDER_ACTION_UPLOAD:
                     a.setEnabled(not self.upload_manager.is_queued_or_running(int(course.id)))
                 folder_actions[a] = key
+        if self.drive.available:  # 還沒指定資料夾也能選，會當場請使用者選
+            self.fill_cloud_menu(submenu(context, S.cloud_upload_to), self._acting_ids(course))
 
         act_copy_passcode = None
         if course.cloud_passcode.strip():
@@ -2768,6 +2739,9 @@ class MainWindow(LibraryActions, Window):
 
         act_copy_single_url = context.addAction(S.context_copy_single_url_title)
         act_copy_single_cloud = context.addAction(S.context_copy_single_cloud_title)
+        act_copy_cover = context.addAction(S.action_copy_cover)
+        act_copy_cover.setEnabled(self._cover_path(course) is not None)
+        act_copy_cover.triggered.connect(lambda: self.copy_cover(course))
 
         context.addSeparator()
 
@@ -2817,6 +2791,8 @@ class MainWindow(LibraryActions, Window):
             open_course_url_safely(self, course.cloud_url)
         elif chosen == act_open_folder:
             self.open_course_folder(course)
+        elif folder_actions.get(chosen) == FOLDER_ACTION_UPLOAD:
+            self.action_upload_courses([course])
         elif chosen in folder_actions:
             self._on_folder_action(folder_actions[chosen], int(course.id))
         elif act_copy_passcode is not None and chosen == act_copy_passcode:
@@ -2895,6 +2871,7 @@ class MainWindow(LibraryActions, Window):
 
         # 2. 檢視模式、卡片大小與自己取的檢視名稱
         self.course_delegate.set_card_size(self._settings.card_size)
+        self.board.set_scale(self._settings.board_scale)
         self.sidebar.set_quick_names(self._settings.view_names)
         self.set_view_mode(self._settings.get_view_mode())
 
@@ -2965,15 +2942,20 @@ class MainWindow(LibraryActions, Window):
             pass
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self._closing:  # 正在淡出，又收到一次關閉
+            event.ignore()
+            return
         if self.upload_manager.is_busy():
             if not self._confirm_quit_during_upload():
                 event.ignore()
                 return
             self.upload_manager.kill_now()
-        if self._batch_check_dialog is not None:
-            self._batch_check_dialog.close()
-        if self._health_dialog is not None:
-            self._health_dialog.close()
+        self._closing = True
+        with motion.paused():
+            for dialog in (self._batch_check_dialog, self._health_dialog):
+                if dialog is not None:
+                    dialog.close()
+        motion.main_window_out(self, self.corners.fade)
         if self._scan_worker is not None and self._scan_worker.isRunning():
             self._scan_worker.cancel()
             self._scan_worker.wait(3000)
@@ -2984,7 +2966,9 @@ class MainWindow(LibraryActions, Window):
                 pass
             self._update_thread.wait(1200)
         self._stop_library()
+        self.drive.shutdown()
         self._save_current_state()
         self.thumb_loader.shutdown()
         self.db.close()
+        self.corners.release()
         super().closeEvent(event)

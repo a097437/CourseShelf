@@ -18,6 +18,7 @@ from courseshelf.i18n import S
 from courseshelf.models import CourseInput, ThemeMode
 from courseshelf.settings_store import SettingsStore
 from courseshelf.ui import health_dialog
+from courseshelf.ui.fluent import Label
 from courseshelf.ui.main_window import MainWindow
 from courseshelf.ui.theme import ThemeManager
 from courseshelf.volumes import VolumeInfo
@@ -232,7 +233,7 @@ def test_group_is_compared_side_by_side(win, db) -> None:
     db.add_course(CourseInput(title="<b>光影課</b> 完整版", url="https://a.example/x"))
     dlg = _open(win)
     cards = dlg.compare.widget().findChildren(health_dialog.FormCard)
-    texts = [[w.text() for w in card.findChildren(health_dialog.fluent.Label)] for card in cards]
+    texts = [[w.text() for w in card.findChildren(Label)] for card in cards]
     assert not any(b.icon().isNull() for b in dlg.compare.findChildren(QAbstractButton) if b.text())
     assert len(cards) == 2 and dlg.group_grid.item(0, 2).text() == S.health_reason_exact
     assert {"光影課", "Kim", "NT$ 1,200", "百度網盤"} <= set(texts[0]) and "a.example/x" in texts[0]

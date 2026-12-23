@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QAbstractButton, QVBoxLayout, QWidget
 
 from courseshelf.i18n import S
+from courseshelf.ui import motion
 from courseshelf.ui.fluent import MonoText, label, line_edit, text_box
 
 PRIMARY = "primary"
@@ -89,6 +90,7 @@ class MessageDialog(fluent.ContentDialog):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        motion.soften_inside(self)
         self._center_on_owner()
         QTimer.singleShot(0, self, self._focus_default)
 

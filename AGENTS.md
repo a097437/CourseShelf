@@ -32,10 +32,17 @@
 | `courseshelf/library_stats.py`、`ui/stats_dialog.py` | 資料庫統計：前者只計算數字，後者是視窗與橫條圖 `BarChart` |
 | `courseshelf/ui/library_actions.py` | `MainWindow` 的一部分（mixin）：排序、資料夾、評分、回收桶、統計與重新載入 |
 | `courseshelf/ui/filter_picker.py`、`ui/star_rating.py`、`ui/course_drag.py`、`ui/background.py` | 可複選的篩選與自訂顏色、評分星星、拖曳課程、背景工作的共用基底 |
+| `courseshelf/ui/course_list.py`、`ui/board_view.py`、`ui/board_actions.py` | 卡片、清單與看板共用的清單元件；流程看板的五欄；`MainWindow` 的一部分（mixin）：看板的切換、選取同步、移動與復原 |
 | `courseshelf/ui/editable_title.py`、`ui/stats_summary.py` | 點一下就能改名稱的標題、側欄的統計摘要 |
+| `courseshelf/ui/title_bar.py` | 主視窗頂部：置中的搜尋框、右上角的圓形按鈕，以及把視窗按鈕畫成圓形的 `RoundCaptionButtons` |
+| `courseshelf/ui/window_corners.py`、`ui/glass_plate.py` | 主視窗的大圓角：前者擦掉四角、畫細邊框、讓圓弧邊緣仍可拖曳改變大小；後者是玻璃材質用的圓角底板 |
+| `courseshelf/ui/motion.py`、`ui/ghost.py` | **所有過場動畫**：前者是時間、淡入淡出、平順捲動與各種元件共用的做法；後者是關閉或縮小視窗後留在螢幕上、漸漸消失的那張圖 |
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
 | `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
 | `courseshelf/rclone.py` | Rclone 上傳 |
+| `courseshelf/autostart.py` | 開機時自動啟動：讀寫 Windows 目前使用者的啟動清單。狀態只看 Windows 的記錄，不存進 `settings.json` |
+| `courseshelf/gdrive.py` | Google 雲端硬碟：瀏覽器登入、加密保存憑證、列資料夾、可續傳的上傳（只用標準函式庫，不碰介面） |
+| `courseshelf/ui/cloud_drive.py`、`ui/cloud_actions.py` | 前者是登入狀態與背景連線 `DriveController`，後者是 `MainWindow` 的一部分（mixin）：左側欄的雲端資料夾、拖曳上傳與選單 |
 | `courseshelf/url_parser.py`、`web_fetcher.py`、`image_ocr.py` | 網址辨識、網頁擷取、Windows 離線 OCR |
 | `courseshelf/updater.py` | 檢查 GitHub 新版與下載安裝檔 |
 | `courseshelf/settings_store.py` | `settings.json`（`AppSettings`） |
@@ -61,11 +68,13 @@
 5. **備份完全向下相容**：舊版備份要能合併與還原。
 6. **不可碰使用者的真實資料夾** `%APPDATA%\CourseShelf`。手動啟動程式測試時，用環境變數 `COURSESHELF_DATA_DIR` 指到暫存資料夾。
 7. **不可覆寫使用者的系統剪貼簿**。測試若一定要用，先存起來、結束後還原；截圖腳本不可呼叫會寫入剪貼簿的功能。
-8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。
+8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。也不可寫入真正的開機啟動清單，`conftest.py` 會自動換成測試專用的位置。
 
 9. **刪除課程一律走回收桶**（`MainWindow.move_to_trash`）。`db.delete_course` 是永久刪除，只給 `delete_forever` 使用，它會先詢問並備份。
    - 新增查詢課程的 SQL 時，要排除 `deleted_at` 不是空白的課程；只有孤兒圖片檢查與備份需要包含回收桶。
 10. **「我的資料夾」只是程式裡的分類**，和本機資料夾（`folder_path`）無關，不可因此移動或刪除使用者的檔案。
+11. **Google 登入代碼不可提交**：`courseshelf/assets/google_client.json` 已列入 `.gitignore`，正式版由發布流程從 GitHub 的加密設定 `GOOGLE_CLIENT_JSON` 寫入。申請步驟見 [docs/google-login-setup.md](docs/google-login-setup.md)。測試一律用 `tests/fake_google.py`，不可連到真正的 Google。
+12. **隱私權政策要和程式一致**：存取、保存或使用 Google 資料的方式有改變時，`site/` 裡三種語言的政策都要改，並先在程式裡告知使用者、取得同意（政策裡這樣承諾）。
 
 ## FluentQt 與 PySide6 6.9 注意事項
 
@@ -81,12 +90,35 @@
 - **`SettingCard` 的說明會換行**：高度預設固定成單行，要把卡片的尺寸政策改成依寬度決定高度（見 `SettingsDialog._card`）。
 - **換主題時不會自己更新的顏色**：`Label` 的 `Default` 角色只在建立時取色，文字一律用 `fluent.label()` 建立（會指定 `Primary` 或 `Secondary`）；`SettingCard` 的圖示由 `tint_icons` 重新上色。
 - **新增設定項目**：放進 `SettingsDialog` 五個分類的其中一頁（一般、外觀、課程資料夾、雲端上傳、關於與更新），並更新 `tests/test_settings_pages.py`；預設大小下每頁都不需要捲動。
+- **分類頁共用 `CategoryPages`**（`ui/category_pages.py`）：設定與編輯課程視窗都用它，左邊是 `nav`、右邊一次一頁。
+  - 編輯課程有四頁（基本資料、檔案與備份、購買與狀態、筆記與大綱），新增欄位要放進其中一頁；預設大小下空白表單不需要捲動，提示文字三種語言都要放得下（`tests/test_course_form.py` 會檢查）。
+  - 內容很短的欄位用 `form_widgets.half` 佔左半邊，右緣才會對齊。
+  - `CourseFormDialog.reject` 會先問要不要放棄修改；測試裡要直接關閉改過的視窗，用 `done(0)`，否則會停在詢問視窗。
 - **不要對 FluentQt 內部子元件呼叫 `metaObject()`**：會隨機當掉，只用 `findChildren`。
 - **`PropertyPanel` 會受樣式表影響**：只要程式設了任何樣式表，它就會畫上視窗底色，蓋住後面的卡片。目前沒有用到。
-- **主視窗是 FluentQt 的 `Window`，不是 `QMainWindow`**：沒有選單列，全部功能收在指令列的「更多」選單。新增動作時要放進其中一個子選單，快捷鍵才會自動掛到視窗上（`tests/test_fluent_main_window.py` 會檢查）。`statusBar()` 回傳自製的 `StatusStrip`。
+- **主視窗是 FluentQt 的 `Window`，不是 `QMainWindow`**：沒有選單列，全部功能收在頂部的「更多」選單。新增動作時要放進其中一個子選單，快捷鍵才會自動掛到視窗上（`tests/test_fluent_main_window.py` 會檢查）。`statusBar()` 回傳自製的 `StatusStrip`。
+- **頂部沒有自己的底色**：頂部、導覽與課程區共用視窗底色，只有詳細面板是 `Surface`，不要在課程區再加底色或外框。
+- **頂部的圓形按鈕**：對整個資料庫做事的功能放頂部（`MainWindow.title_buttons`，由左往右收起，最後一個一定是「更多」），對課程清單做事的放 `CommandRow`。拆出來的功能在「更多」裡也要保留。
+- **視窗按鈕只換畫面**：FluentQt 會把縮小、放大、關閉的位置與大小改回原樣，所以用事件篩選器重畫，不要改它們的尺寸。放大按鈕的滑鼠狀態要讀 `interactionState()`。
+- **頂部的間距**：圓形按鈕離視窗上緣、右緣與下方內容都是 `EDGE`（24，照使用者參考圖的比例），圓形之間是 `SPACE`（14）。
+  - 右緣要和關閉按鈕對齊：有詳細面板時是面板，沒有時是「新增課程」，由 `_apply_pane_widths` 調整右邊距。
+  - 導覽、課程與面板之間是 `GAP`（8），改大會讓 1280 像素寬的視窗少一欄卡片。
+  - 視窗按鈕往內移是靠標題列的右邊距。最大化時，按鈕右邊的空隙由 `_CloseCorner` 補上，滑鼠推到螢幕角落才能關閉。
+- **檢查滑鼠範圍要用真的開啟的視窗**：`WA_DontShowOnScreen` 的視窗，Windows 回報的大小會多 16 像素。用 `DwmSetWindowAttribute(hwnd, 13, 1)` 讓視窗隱形，就不會蓋住使用者的畫面，最大化也能測。
+- **主視窗的大圓角**：Windows 內建的圓角固定 8 像素。`RoundCorners` 關掉系統外框與陰影（保留陰影時，角落會露出使用者的系統強調色），再把四角擦成透明。新增會移到最上層的元件時，要呼叫 `corners.stay_above()`。
+- **玻璃的圓角底板**：系統的玻璃一律畫滿方形，`SetWindowRgn` 也裁不動，所以 `GlassPlate` 用 Windows.UI.Composition 畫一片圓角玻璃，放在主視窗正後方。不能畫在主視窗裡，會蓋住 Qt 的內容。
+  - 底板靠主視窗的 `WM_WINDOWPOSCHANGED` 馬上跟上位置、大小與前後順序；切換虛擬桌面沒有訊息，另外聽 `EVENT_OBJECT_CLOAKED`。不要改用計時器或 `moveEvent`，拖曳時會慢半拍。
+  - 「透明效果」關閉、省電模式、遠端桌面或建立失敗時，`RoundCorners` 會退回系統的玻璃與小圓角（`plate_supported`、`recheck`）。
+  - 底板的顏色 `_PLATE_TINT` 不可調得更透明，否則文字對比不夠（`PLATE_OVER` 是實測值）。
+  - 改動後要設 `QT_QPA_PLATFORM=windows` 跑 `tests/test_window_corners.py`，離屏模式不會建立真正的底板。
 - **窄視窗的詳細面板**：小於 1100 像素時移進 `DrawerView`。它的 `isOpen()` 要等動畫結束才會變，判斷開關要用 `is_drawer_visible()`。
 - **PySide6 綁定的缺口**：`ListView`、`DataGrid` 的 `setSelectionMode` 會出現 `NameError`，要寫成 `QAbstractItemView.setSelectionMode(清單, 模式)`；`FluentMenu.addMenu("文字")` 會得到一般 `QMenu`，子選單一律用 `fluent.submenu()`。
 - **課程清單上方固定兩排**：`CommandRow` 是標題與指令，`ViewRow` 是篩選與檢視方式。新增篩選用 `FilterCombo`（可複選的用 `MultiFilter`）並加進 `filter_menu`，沒有選條件時不顯示，不要再把每個篩選都攤在畫面上。`FilterCombo` 是下拉按鈕，方法名稱沿用 `QComboBox`。
+- **階段顏色在 `theme.py` 的 `_STAGES`**：進度條與欄名共用。原圖的黃與紅對色弱的人分不開，所以調整過；要改就用 `dataviz` 技能的 `validate_palette.js` 重新檢查相鄰兩色，而且顏色旁邊一定要有文字。
+- **看板的卡片大小是百分比**（`board_scale`），和卡片檢視的 `card_size` 分開；拉桿共用同一個，由 `_sync_card_slider` 切換範圍。
+- **改卡片、清單或看板的畫法後，要跑 `tests/test_card_layout.py`**：它用塞滿內容的課程，檢查各種大小、寬度與三種語言下，文字和圖示有沒有跑出卡片、重疊或被切掉。再設 `QT_QPA_PLATFORM=windows` 跑一次，才會用到真正的中文字寬。
+- **拖動大小拉桿時要連續變化**：卡片寬度就是拉桿的數值，不可以為了填滿整排而撐大，也不可以在某個大小突然換版面；剩下的空間平均留在卡片之間（`tests` 的 `test_cards_follow_the_slider_smoothly` 會檢查）。
+- **流程看板不另外保存資料**：分欄只看 `download_status`，目前選取的課程以 `course_view`（隱藏時也一樣）為準，看板只是跟著標示。新增會影響卡片外觀的狀態時，`course_delegate` 與 `board_delegate` 都要更新。
 - **不使用 FluentQt 的 `CommandBar`**：它會留下重複的隱藏按鈕與英文名稱，改用自製的 `CommandRow`。
 - **FluentQt 自帶英文文字**（視窗按鈕、清除搜尋、關閉提示等）：新增元件時要把提示與朗讀名稱換成 `S` 裡的文字，測試會檢查。
 - **快速檢視的名稱用 `sidebar.quick_name()` 取得**：使用者可以自己改名（存在 `settings.json` 的 `view_names`），不要直接讀 `S.nav_*` 當標題。
@@ -94,16 +126,24 @@
 - **側欄統計用 `db.quick_stats()`**：每次重新整理都會執行，只用 SQL 加總；算法要和 `library_stats.collect_stats` 一致（測試會比對）。
 - **`RatingControl` 以半顆星為單位**，未評分是 -1；一律用 `StarRating`，它只給整顆星，也能用鍵盤操作。
 - **`InfoBar` 的說明圖示會畫成星號**（FluentQt 1.13.5），所以 `InfoStrip.set_informational` 把圖示隱藏。
+- **Google 雲端硬碟**：
+  - 沒有登入代碼時 `DriveController.available` 是 False，左側欄、選單與設定的相關項目都要隱藏。
+  - 權限只能用 `drive.file`。改成更大的範圍要每年付費做安全性評估，所以列不出使用者整個雲端硬碟。
+  - 登出只清掉這台電腦的憑證，**不可向 Google 撤銷授權**：撤銷後會看不到程式以前建立的資料夾。
+  - 上傳只新增與更新，不刪除。課程資料夾用課程記錄的連結或 `MARK_SOURCE` 辨認，不能只看名稱，否則同名的不同課程會互相覆蓋。
+  - 雲端資料夾裡有哪些課程，是用「個人雲端歸檔連結」與額外資源的網址比對，資料庫沒有另外的欄位。
 - **圖表**：每張圖只用一個強調色，數值直接標在橫條末端；只有一項時列出數字，不畫圖。
 - **背景工作的結果可能在視窗關閉後才回來**：在 `_stop_library` 取消並中斷連線，資料庫關閉後不可再讀寫。
+- **`QListView.setMovement` 會關掉拖曳**：設成 `Static` 時，`dragEnabled` 與檢視區的 `acceptDrops` 都會變成 False，要在它後面重新打開（見 `_apply_list_view_mode`）。拖曳要用滑鼠事件測，只呼叫 `startDrag` 或 `dropEvent` 測不出來。
 - **計時器一律指定綁定物件**：寫成 `QTimer.singleShot(毫秒, self, 函式)`。PySide6 6.9 不會在物件刪除後自動取消排程，觸發時會出現 `RuntimeError`。
 - **不要對 Qt 內部建立的選單呼叫 `QAction.menu()`**（例如選單列的「更多」按鈕）。PySide6 6.9 在暫時物件被回收時，會連帶刪掉真正的選單。
 - **簡體中文的字型**：正黑體的逗號與句號在字的正中間，所以簡體介面改用微軟雅黑（`fluent.apply_language_font`）。FluentQt 載入主題時會把系統字型排進替代清單，一定要在建立 `ThemeManager` 之前呼叫。
 - **離屏模式的中文會變方框**：FluentQt 自帶的字型不含中文，桌面版靠 Windows 補字。測試與健檢截圖用的離屏模式沒有補字，判斷畫面時要用真正的 Windows 視窗。
-- **玻璃材質**：`ThemeColors.material` 是實際套用的材質，高對比或系統不支援時一定是實色。主視窗底層由 `MainWindow.paintEvent` 疊上 `glass_window`，內容區與詳細面板用 `Surface` 疊上 `glass_surface`；課程卡片與工作視窗維持實色。
+- **玻璃材質**：`ThemeColors.material` 是實際套用的材質，高對比或系統不支援時一定是實色。主視窗底層由 `MainWindow.paintEvent` 疊上 `glass_window`，詳細面板用 `Surface` 再疊上 `glass_surface`；課程卡片與工作視窗維持實色。
   - 透明程度的上限（`_CLEAREST`）是實測出來的，保證最差的背景下文字仍有 4.5:1。要改就要重新量測，並更新 `tests/test_window_glass.py` 的實測值。
   - FluentQt 的 `ListView` 在半透明視窗上會把自己的範圍清成全透明，`NavList.paintEvent` 會把底色補回去。新增清單放在主視窗時也要這樣處理。
-  - Windows 會把沒在使用的視窗玻璃換成實色，所以開著自己的對話框時用 `set_window_lit` 維持玻璃。
+  - 標題列也會把自己擦成全透明，由 `TitleBarUnderlay` 補回底色，否則頂部會變成獨立的一條。
+  - 用系統的玻璃時，Windows 會把沒在使用的視窗換成實色，所以開著自己的對話框時用 `set_window_lit` 維持玻璃。
   - 玻璃是 Windows 合成的，`grab()` 與離屏模式都看不到，要用真正的視窗檢查。
 - **`ClearScroll`**：FluentQt 的捲動區每次換主題都會把底色加回來，要在 `onThemeUpdated` 再清一次。
 - **圖示**：不要自己畫。在 `icons.py` 的 `ICONS` 加一筆「用途: Fluent 圖示名稱」，再用 `icon="用途"` 或 `make_icon` 取用。完整名稱在 FluentQt 內嵌的 `:/res/icons/FluentQtIcons.json`（約 2,860 種，只有線條款）。
@@ -113,7 +153,32 @@
   - 安裝語言有繁體中文、簡體中文與英文，文字放在 `[CustomMessages]`，三種都要有。選好的語言寫進 `{app}\install.ini`，程式只在還沒有 `settings.json` 時讀取（`settings_store.installed_language`）。
   - 捷徑名稱會跟著安裝語言變，改名時 `[InstallDelete]` 裡要刪的舊名稱也要一起改。
   - `scripts/check_installer.ps1` 會在 GitHub Actions 上實際安裝、換語言升級、啟動與解除安裝；不要在自己的電腦執行。
+  - 解除安裝時會刪除「開機時自動啟動」的項目，名稱與位置要和 `autostart.py` 相同（測試會檢查）。
 - **打包**：`_fluentqt.pyd` 直接連結 Qt6Qml、Qt6Quick 等 DLL（FluentQt 選用的 QML 橋接功能，不是網頁元件，本程式不使用）。`CourseShelf.spec` 裡的執行期掛鉤 `packaging/pyi_rth_fluentqt_dlls.py` 和 `collect_data_files("fluentqt")` 缺一不可，少了任一項，打包後的程式都無法啟動。
+
+## 過場動畫與順暢度
+
+- **做法**：`ui/motion.py` 拍下改變前後的畫面，蓋上一層 `Veil` 漸漸換過去，底下的元件已經是最後的樣子。不要逐格改變寬高或重新排版。
+- **一律用 `ui/fluent.py` 的元件**，不要直接建立 FluentQt 或一般 Qt 的元件，否則滑鼠移過時會突然變色。漏掉的元件會被 `tests/test_motion_window.py` 與 `tests/test_fluent_dialogs.py` 列出來；新的工作視窗要加進 `DIALOGS`。
+- **什麼時候用哪一個**（設定關閉動畫時，每個函式都直接變成最後的樣子，不必另外判斷）：
+  - 元件出現、消失、換文字：元件自己會處理。換掉一整塊時，改之前先呼叫 `changing`，同一輪一起改的會合併成一次。
+  - 一小塊外觀改變（按鈕、清單的一列）：`blend`。已經改完才知道：`soften`。
+  - 換內容：`swap`；位置會移動：`flow`；左右兩塊的分界移動：`sliding`；程式捲動：`glide`。
+  - 自己寫的清單繼承 `SoftRows`，表格與樹狀繼承 `SoftTable`。FluentQt 自己建立的零件用 `soften_inside`，捲軸用 `soften_bars`（`WorkDialog` 已內建）。
+- **要螢幕上的畫面，一律用 `_on_screen` 或 `_picture_of`**：視窗還沒畫過時，直接向 `backingStore()` 要圖會當掉。帶有特效的 `DrawerView` 用 `render` 拍會是空白，要用 `grab`。
+- **FluentQt 自己建立的下拉清單，用 `findChildren(fluent.Popup)` 找不到**，要用 `motion._flyouts`；視窗裡一多了元件，它還會把自己移回最上層。
+- **視窗的不透明度停在 0.999**：設成 1.0 時 Windows 會換一種畫法，那一刻會閃一下。
+- **排版時會呼叫的函式（例如 `_fit`）只能設定真的變了的值**，否則會一直重新排版，把一個處理器核心用滿。
+- **拖動視窗邊緣**：內容沒變的區塊貼著原本的畫面（`corners.keep_still`、`motion.Still`），看板每一步只改一兩欄，放開才平分（`_LaneRow`）。
+  - `Still` 不用時大小是零，不要改成藏起來，否則每一步會多畫一次。`LaneWidget.FOOT` 要等於欄位的下邊距，並蓋住圓角。
+  - Qt 收不到 `WM_SIZING`，要用 `WM_WINDOWPOSCHANGING`；同一張畫面重複的重畫要求會略過（`_sent_already`）。
+- **卡片會快取**：影響卡片外觀的狀態要放進 `_paint_cached` 的 key，或呼叫 `forget_cards()`，否則會看到舊的樣子。
+- **清單資料繼承 `RowsModel`**，不要自己寫 `rowCount`，整批換掉時呼叫 `reset_rows`。詳細面板用 `_put` 重複使用元件，不要每次重建。
+- **換算像素用 `icons.nearest_pixel`**：Python 的 `round` 遇到 .5 會忽上忽下，畫面會抖動一個像素。
+- **計時器要呼叫的函式若屬於一般 Python 物件，要包在 lambda 裡**，否則物件會提早消失。
+- **不要安裝整個程式的 Python 事件篩選器**：每個事件都會經過，會明顯變慢。
+- **Qt 自己的介面動畫全部關掉**（`UI_General`），提示文字的淡入淡出由 `motion._Tips` 處理。
+- **測試裡動畫預設是關的**。要測動畫時用 `film`（`tests/film.py`），時間由測試控制；不要用 `QTest.mouseMove`，它會移動使用者的滑鼠。
 
 ## 測試
 
@@ -122,7 +187,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 514 個測試，必須全部通過才能提交。
+- 目前共 801 個測試（離屏模式會另外略過 2 個需要真正視窗的），必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -145,6 +210,42 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-23 · Claude Code → Codex（開機時自動啟動，推送並開 PR）
+
+- **已完成**：設定的「一般」頁新增「開機時自動啟動」，預設關閉，按下就馬上生效。使用者在工作管理員停用時，開關會顯示關閉；在程式裡重新打開會取消那個停用。
+- **從原始碼執行時不能打開**：登入後會用未發布的版本開啟使用者的真實資料，所以開關是灰色的，旁邊寫明安裝版才能使用。
+- **目前狀態**：分支 `feat/google-drive` 包含下面兩筆的全部內容，已開 PR #15 並打開自動修正。版本號已改成 v2.0.0；GitHub 上的打包、安裝與解除安裝檢查都通過。
+- **發布前還缺**（使用者已要求發布，但要先完成這些）：
+  1. 使用者自己把 Google 登入代碼加到 GitHub 的加密設定 `GOOGLE_CLIENT_JSON`，沒有它，安裝檔不會有雲端硬碟功能。
+  2. 取得同意後，把「Settings → Pages」的來源改成 GitHub Actions，再合併 PR，網站才會公開。
+  3. 使用者在 Google 的「品牌」頁填入網址並發布應用程式，其他人才能登入。
+  4. 推送 `v2.0.0` 標籤；日期不同的話，兩份更新紀錄要一起改。
+- **尚未驗證**：真的重新登入 Windows 後的啟動；只確認過寫入的內容正確，以及用同樣的指令可以打開程式。
+
+### 2026-12-23 · Claude Code → Codex（過場動畫與每秒 60 格）
+
+- **已完成**：應使用者要求，全部視窗、選單、側邊欄與元件加上過場動畫，並把操作加快到約每秒 60 格。設定的「外觀」頁新增「動畫效果」（`settings.json` 的 `animation_mode`），預設開啟；使用者的 Windows 把動畫關掉了，所以沒有預設成跟隨 Windows。
+- **順便修好**：這個分支的頂部篩選列會一直重新排版，閒置時用滿一個處理器核心。只有這個未發布的分支有，v1.9.5 沒有。
+- **目前狀態**：和下一筆在同一個分支 `feat/google-drive`，已推送。
+- **實測**（使用者的電腦、玻璃材質）：捲動、調整卡片大小與拖動視窗左右邊緣約 60 格，拖動視窗四角約 46～54 格，換課程約 55 格。
+- **已知限制**：切換主題前約有 0.2 秒停頓（Qt 重新套用樣式）；Windows 自己的選檔視窗不在控制範圍內。
+- **尚未驗證**：只看過這一台電腦（125% 縮放、144Hz）；其他縮放比例只用隱藏的視窗測過。
+
+### 2026-12-22 · Claude Code → Codex（登入 Google，拖曳上傳到雲端硬碟）
+
+- **已完成**：左側新增「Google 雲端硬碟」，在瀏覽器登入後列出雲端資料夾，把課程拖過去就在背景上傳。也能從右鍵、批次列、「更多 → 工具」與詳細面板上傳；設定的「雲端上傳」頁可以登入與登出。資料庫結構與備份格式沒有更動。
+- **使用者的決定**：看不懂 rclone，選擇在程式裡線上登入。rclone 保留為進階選項。百度網盤這次不做：官方介面只能傳到固定的資料夾，還要實名審核。
+- **目前狀態**：分支 `feat/google-drive`，已推送。726 個測試通過，打包後的程式能啟動並顯示登入按鈕。使用者已在 Google Cloud 建立專案與登入代碼，並用真實帳號登入、拖曳上傳成功（含 40 MB 的檔案）。
+- **拖曳修正**：使用者實測時發現卡片拖不動，從 v1.9.0 就有，已發布的版本也受影響；已在這個分支修好。
+- **編輯課程視窗**：應使用者要求改成分類顯示，並依 `ui-ux-pro-max` 的表單檢查項目，把必填提醒放到欄位旁、關閉前先問要不要放棄修改。
+- **流程看板**：應使用者要求，把方案 B 做成左側「快速檢視」的一項（`QUICK_VIEW_BOARD`，`ui/board_view.py` 與 `ui/board_actions.py`）。使用者看過後要求移到快速檢視、放大卡片、加回概念稿的彩色進度條，並讓側欄可以收合（Ctrl+B）。沒有做概念稿的傳輸佇列，傳輸進度沿用原本的進度列。
+- **頂部與大圓角**：應使用者要求，頂部融入背景、「更多」移上去並拆出五個按鈕，視窗四角改成大圓角。使用者看過實色版後，要求玻璃也要有，所以加了圓角底板 `GlassPlate`；已知限制是工作列縮圖裡的玻璃會比較暗。
+- **複製封面圖片**：應使用者要求加入，課程右鍵、詳細面板、編輯視窗與 Ctrl+Shift+C 都走 `image_drop.copy_image_to_clipboard`。讀不出圖片時不可動到剪貼簿。
+- **沒有本機資料夾的課程**：應使用者要求，上傳時會請使用者當場選，記到課程裡再接著上傳（`CloudActions._pick_folders`）。外接硬碟沒接上的課程只提醒接上，不可改選，以免蓋掉原本的位置。
+- **尚未驗證**：挑選現有的雲端資料夾，以及上傳中斷後接著傳，目前只用本機的模擬伺服器測過。
+- **網站**：`site/` 是首頁與隱私權政策（三種語言，純 HTML 與 CSS），由 `.github/workflows/pages.yml` 發布到 GitHub Pages。**目前還沒公開**：要先取得使用者同意，再到 GitHub 的「Settings → Pages」把來源改成 GitHub Actions，然後合併。
+- **下一步**：公開網站 → 在 Google 的「品牌」頁填入兩個網址與已授權網域 → 發布應用程式。沒發布前只有測試名單上的帳號能登入，而且每 7 天失效。Google 是否接受 `github.io` 的網域還沒驗證，不接受時要買一個網域。
 
 ### 2026-12-22 · Claude Code → Codex（GitHub 頁面加入簡體中文）
 

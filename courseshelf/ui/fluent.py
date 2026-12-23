@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 
 import fluentqt as fluent
-from PySide6.QtCore import QRectF, QSize, Qt, QUrl
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QPainter, QPen, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -17,14 +17,17 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QListView,
     QMenu,
     QPlainTextEdit,
     QScrollBar,
     QSizePolicy,
+    QStackedWidget,
     QWidget,
 )
 
 from courseshelf.i18n import LANG_ZH_CN, S, current_language
+from courseshelf.ui import motion
 from courseshelf.ui.icons import draw_icon, make_icon
 from courseshelf.ui.theme import ThemeColors, Tone, current_colors
 
@@ -53,6 +56,13 @@ def apply_language_font(app: QApplication) -> None:
     app.setFont(font)
 
 
+class Label(motion.Rewords, fluent.Label):
+    """一般文字。"""
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        motion.context_menu(event, super().contextMenuEvent)
+
+
 def label(
     text: str,
     parent: QWidget,
@@ -61,8 +71,8 @@ def label(
     secondary: bool = False,
     wrap: bool = False,
     selectable: bool = False,
-) -> fluent.Label:
-    lbl = fluent.Label(text, parent)
+) -> Label:
+    lbl = Label(text, parent)
     lbl.setFluentTypography(role)
     # 一定要指定角色：FluentQt 預設的 Default 只在建立時取色，切換主題後不會跟著換
     lbl.setTextColorRole(TextRole.Secondary if secondary else TextRole.Primary)
@@ -119,6 +129,105 @@ def setup_button(
         btn.clicked.connect(lambda _checked=False: on_click())
 
 
+class Button(motion.Soft, motion.Rewords, fluent.Button):
+    """滑鼠移過時漸漸變色的按鈕。"""
+
+
+class MenuButton(motion.Soft, motion.Rewords, fluent.DropDownButton):
+    """按下會打開選單的按鈕。"""
+
+    def setMenu(self, menu: QMenu) -> None:  # noqa: N802
+        super().setMenu(menu)
+        menu.aboutToHide.connect(lambda: motion.blend(self))
+
+
+class CheckBox(motion.Soft, motion.Rewords, fluent.CheckBox):
+    """勾選與取消時漸漸變化。"""
+
+
+class RadioButton(motion.Soft, fluent.RadioButton):
+    """單選。"""
+
+
+class LineEdit(motion.Hovers, fluent.LineEdit):
+    """單行輸入框。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.textChanged.connect(lambda text: None if text else motion.blend(self))  # 按 × 清空
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        """程式自動填入的文字漸漸出現；使用者自己打的字不會經過這裡。"""
+        if text != self.text():
+            motion.blend(self, ms=motion.SWAP)
+        super().setText(text)
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        motion.context_menu(event, super().contextMenuEvent)
+
+
+class ComboBox(motion.Soft, fluent.ComboBox):
+    """下拉選單。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.currentIndexChanged.connect(lambda _index: motion.blend(self, ms=motion.SWAP))
+
+
+class SplitButton(motion.Zones, motion.Rewords, fluent.SplitButton):
+    """左邊直接執行、右邊打開選單的按鈕。"""
+
+    def setMenu(self, menu: QMenu) -> None:  # noqa: N802
+        super().setMenu(menu)
+        menu.aboutToHide.connect(lambda: motion.blend(self))
+
+    def zone(self, _pos: QPoint) -> object:
+        return self.m_hoverPart
+
+
+class ToggleButton(motion.Soft, motion.Rewords, fluent.ToggleButton):
+    """按下去會維持按住的按鈕。"""
+
+
+class ToggleSwitch(motion.Soft, fluent.ToggleSwitch):
+    """開關。"""
+
+
+class TabBar(motion.Zones, fluent.SelectorBar):
+    """分頁標籤；底線的移動是 FluentQt 自己的動畫。"""
+
+    def zone(self, pos: QPoint) -> object:  # FluentQt 1.13.5 的 itemAt 會出現 NameError
+        return next((i for i in range(self.itemCount()) if self.itemGeometry(i).contains(pos)), -1)
+
+
+class SearchBox(motion.Hovers, fluent.AutoSuggestBox):
+    """有建議清單的搜尋框。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.textChanged.connect(lambda text: None if text else motion.blend(self))
+
+
+class DatePicker(motion.Soft, motion.Rewords, fluent.CalendarDatePicker):
+    """日期欄位。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.dateChanged.connect(lambda _date: motion.blend(self, ms=motion.SWAP))
+
+
+class TextEdit(motion.Hovers, fluent.TextEdit):
+    """多行輸入框。"""
+
+    def setPlainText(self, text: str) -> None:  # noqa: N802
+        if text != self.toPlainText():
+            motion.changing(self)  # 高度會跟著內容變
+        super().setPlainText(text)
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        motion.wheel(self, event, super().wheelEvent)
+
+
 def button(
     text: str,
     parent: QWidget,
@@ -128,9 +237,9 @@ def button(
     small: bool = False,
     tip: str = "",
     on_click: Callable | None = None,
-) -> fluent.Button:
+) -> Button:
     """一般按鈕；`text` 留空就是只有圖示的按鈕，這時一定要給 `tip` 當作無障礙名稱。"""
-    btn = fluent.Button(text, parent)
+    btn = Button(text, parent)
     setup_button(btn, icon, style, small, tip, on_click)
     return btn
 
@@ -143,20 +252,38 @@ def menu_button(
     icon: str = "",
     style: ButtonStyle = ButtonStyle.Standard,
     tip: str = "",
-) -> fluent.DropDownButton:
-    btn = fluent.DropDownButton(text, parent)
+) -> MenuButton:
+    btn = MenuButton(text, parent)
     setup_button(btn, icon, style, False, tip, None)
     btn.setMenu(menu)
     return btn
 
 
-def menu(parent: QWidget, title: str = "") -> fluent.FluentMenu:
-    m = fluent.FluentMenu(title, parent)
+class FadingMenu(fluent.FluentMenu):
+    """關閉時會淡出的選單；打開的動畫是 FluentQt 自己的。"""
+
+    def __init__(self, title: str, parent: QWidget) -> None:
+        super().__init__(title, parent)
+        motion.soften_items(self)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        if self.activeAction() is not None:
+            motion.blend(self, part=self.actionGeometry(self.activeAction()))
+        super().leaveEvent(event)
+
+    def setVisible(self, visible: bool) -> None:  # noqa: N802
+        if not visible:
+            motion.popup_out(self)
+        super().setVisible(visible)
+
+
+def menu(parent: QWidget, title: str = "") -> FadingMenu:
+    m = FadingMenu(title, parent)
     m.setToolTipsVisible(True)
     return m
 
 
-def submenu(parent_menu: QMenu, title: str) -> fluent.FluentMenu:
+def submenu(parent_menu: QMenu, title: str) -> FadingMenu:
     """`QMenu.addMenu(文字)` 建立的是一般選單，外觀會不一致，所以自己建立再加進去。"""
     m = menu(parent_menu, title)
     parent_menu.addMenu(m)
@@ -170,24 +297,46 @@ def setup_line_edit(edit: fluent.LineEdit, placeholder: str = "", clear: bool = 
     edit.setClearButtonEnabled(clear)
 
 
-def line_edit(parent: QWidget, text: str = "", placeholder: str = "", *, clear: bool = False) -> fluent.LineEdit:
-    edit = fluent.LineEdit(parent)  # 建構子直接帶文字會出現 NameError
+def line_edit(parent: QWidget, text: str = "", placeholder: str = "", *, clear: bool = False) -> LineEdit:
+    edit = LineEdit(parent)  # 建構子直接帶文字會出現 NameError
     setup_line_edit(edit, placeholder, clear)
     edit.setText(text)
     return edit
+
+
+class SuggestionList(motion.SoftRows, QListView):
+    """輸入時跳出的建議清單。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("SuggestionList")
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        motion.soften_bars(self)
+        motion.popup_in(self)
+
+    def setVisible(self, visible: bool) -> None:  # noqa: N802
+        if not visible:
+            motion.popup_out(self)
+        super().setVisible(visible)
 
 
 def completer(words: Iterable[str], edit: QWidget) -> QCompleter:
     comp = QCompleter(list(words), edit)
     comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
     comp.setFilterMode(Qt.MatchFlag.MatchContains)
-    comp.popup().setObjectName("SuggestionList")
+    comp.setPopup(SuggestionList())
     return comp
 
 
-def combo(parent: QWidget, options: Iterable[tuple[str, object]] = (), *, editable: bool = False, placeholder: str = "") -> fluent.ComboBox:
+def combo(parent: QWidget, options: Iterable[tuple[str, object]] = (), *, editable: bool = False, placeholder: str = "") -> ComboBox:
     """`options` 是（顯示文字, 資料）。寬度交給版面分配，不會被最長的選項撐開。"""
-    box = fluent.ComboBox(parent)
+    box = ComboBox(parent)
     if editable:
         box.setEditable(True)
         box.setInsertPolicy(fluent.ComboBox.InsertPolicy.NoInsert)
@@ -199,8 +348,8 @@ def combo(parent: QWidget, options: Iterable[tuple[str, object]] = (), *, editab
     return box
 
 
-def check(text: str, parent: QWidget, checked: bool = False, tip: str = "") -> fluent.CheckBox:
-    box = fluent.CheckBox(text, parent)
+def check(text: str, parent: QWidget, checked: bool = False, tip: str = "") -> CheckBox:
+    box = CheckBox(text, parent)
     box.setChecked(checked)
     box.setToolTip(tip)
     return box
@@ -208,12 +357,12 @@ def check(text: str, parent: QWidget, checked: bool = False, tip: str = "") -> f
 
 def text_box(
     parent: QWidget, placeholder: str = "", *, read_only: bool = False, lines: tuple[int, int] | None = None
-) -> fluent.TextEdit:
+) -> TextEdit:
     """多行文字。`lines` 是（最少, 最多）顯示幾行，高度跟著內容變；不指定就填滿版面。
 
     大量或等寬文字改用 MonoText，FluentQt 的文字框載入兩萬行要一秒以上。
     """
-    box = fluent.TextEdit(parent)
+    box = TextEdit(parent)
     box.setLineHeight(20)  # 預設行距是給單行用的，多行中文會太鬆
     box.setPlaceholderText(placeholder)
     box.setReadOnly(read_only)
@@ -242,8 +391,12 @@ class ClearScroll(fluent.ScrollView):
         super().onThemeUpdated()  # 換主題時 FluentQt 會把底色加回來
         self.clear_fill()
 
+    def scrollContentsBy(self, dx: int, dy: int) -> None:  # noqa: N802
+        motion.drop(self.viewport())
+        super().scrollContentsBy(dx, dy)
 
-class MonoText(QPlainTextEdit):
+
+class MonoText(motion.Hovers, QPlainTextEdit):
     """等寬、不自動換行的文字區：目錄樹、指令、上傳日誌與貼上的清單。"""
 
     def __init__(self, parent: QWidget | None = None, *, read_only: bool = False, max_lines: int = 0) -> None:
@@ -259,6 +412,30 @@ class MonoText(QPlainTextEdit):
         self.setTabChangesFocus(True)
         if max_lines:
             self.setMaximumBlockCount(max_lines)
+
+    def setPlainText(self, text: str) -> None:  # noqa: N802
+        if text != self.toPlainText():
+            motion.changing(self, area=self.viewport())
+        super().setPlainText(text)
+
+    def clear(self) -> None:
+        self.setPlainText("")
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        """選項是 Qt 內建的，換成和其他選單一樣的外觀。"""
+        built_in = self.createStandardContextMenu(event.pos())
+        shown = menu(self)
+        built_in.setParent(shown)  # 選項屬於它，要活到選單關閉
+        shown.addActions(built_in.actions())
+        shown.aboutToHide.connect(shown.deleteLater)
+        shown.popup(event.globalPos())
+
+    def scrollContentsBy(self, dx: int, dy: int) -> None:  # noqa: N802
+        motion.drop(self.viewport())
+        super().scrollContentsBy(dx, dy)
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        motion.wheel(self, event, super().wheelEvent)
 
 
 class MarkdownText(fluent.MarkdownView):
@@ -299,7 +476,23 @@ class MarkdownText(fluent.MarkdownView):
         event.accept()
 
 
-class ProgressLine(fluent.ProgressBar):
+class ProgressBar(motion.Appears, fluent.ProgressBar):
+    """往前走時平順移動的進度條。"""
+
+    def setValue(self, value: int) -> None:  # noqa: N802
+        """`value()` 會跟著畫面慢慢走到這個數字。"""
+        start = self.value()
+        if value <= start or not motion.can_show(self):  # 重新開始時直接歸零
+            motion.stop(self, "value")
+            super().setValue(value)
+            return
+        put = super().setValue
+        motion.tween(
+            self, "value", motion.MOVE, lambda t: put(value if t >= 1 else start + (value - start) * motion.ease(t))
+        )
+
+
+class ProgressLine(ProgressBar):
     """寬度跟著版面走的進度條（FluentQt 預設固定寬度）。"""
 
     def __init__(self, parent: QWidget) -> None:
@@ -319,7 +512,33 @@ class ProgressLine(fluent.ProgressBar):
             self.setBarWidth(self.width())
 
 
-class Grid(fluent.DataGrid):
+class Tree(motion.SoftTable, fluent.TreeView):
+    """可以展開與收合的樹狀清單。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        # FluentQt 只有展開時有動畫
+        self.collapsed.connect(lambda _index: motion.changing(self, area=self.viewport()))
+
+
+class Box(motion.Appears, QWidget):
+    """會平順地出現與消失的一組元件。"""
+
+
+class Pages(QStackedWidget):
+    """分頁：換頁時，新的一頁從所在的方向滑進來。`vertical` 是分頁標籤直的排列。"""
+
+    def __init__(self, parent: QWidget, *, vertical: bool = False) -> None:
+        super().__init__(parent)
+        self._vertical = vertical
+
+    def setCurrentIndex(self, index: int) -> None:  # noqa: N802
+        side = 12 if index > self.currentIndex() else -12
+        with motion.swap(self, dx=0 if self._vertical else side, dy=side if self._vertical else 0):
+            super().setCurrentIndex(index)
+
+
+class Grid(motion.SoftTable, motion.Appears, fluent.DataGrid):
     """表格與勾選清單。儲存格用 `item(列, 欄)` 讀寫；`stretch` 是跟著視窗變寬的欄。"""
 
     def __init__(self, parent: QWidget, headers: list[str], *, stretch: tuple[int, ...] = (0,), empty: str = "") -> None:
@@ -358,7 +577,7 @@ class Grid(fluent.DataGrid):
         return cell
 
 
-class Notice(QWidget):
+class Notice(motion.Appears, QWidget):
     """有底色的提醒區塊，文字會自動換行。FluentQt 的 InfoBar 沒有標題時會多出一行空白，所以自己畫。"""
 
     _ICONS = {Tone.ACCENT: "check", Tone.SUCCESS: "check"}
@@ -414,7 +633,7 @@ def tint_icons(root: QWidget, colors: ThemeColors) -> None:
             btn.setIcon(make_icon(name, colors.accent_fg if accent else colors.text_primary))
 
 
-class Chip(QLabel):
+class Chip(motion.Rewords, QLabel):
     """圓角小膠囊。顏色依語意取自目前主題；標籤一律用中性色。"""
 
     def __init__(self, text: str, parent: QWidget, colors: ThemeColors, tone: Tone = Tone.NEUTRAL, icon: str = "") -> None:
@@ -459,7 +678,7 @@ def paint_chip(
     painter.drawText(area, align, fm.elidedText(text, Qt.TextElideMode.ElideRight, int(area.width()) + 1))
 
 
-class InfoStrip(fluent.InfoBar):
+class InfoStrip(motion.Appears, fluent.InfoBar):
     """寬度跟著版面走的黃色提示列（FluentQt 預設固定 600 像素）。"""
 
     def __init__(self, parent: QWidget, close_name: str) -> None:
@@ -471,6 +690,7 @@ class InfoStrip(fluent.InfoBar):
         policy = self.sizePolicy()
         policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
         self.setSizePolicy(policy)
+        motion.soften_inside(self)
         self.setIsOpen(False)
         self.hide()
 

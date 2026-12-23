@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import fluentqt as fluent
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, Qt, Signal
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QWidget
 
 from courseshelf.i18n import S
 from courseshelf.models import MAX_RATING, normalize_rating
+from courseshelf.ui import motion
 
 
-class StarRating(fluent.RatingControl):
+class StarRating(motion.Zones, fluent.RatingControl):
     rated = Signal(int)  # 使用者改了評分；0 = 清除
 
     def __init__(self, parent: QWidget, rating: int = 0) -> None:
@@ -29,6 +30,7 @@ class StarRating(fluent.RatingControl):
 
     def set_rating(self, rating: int) -> None:
         """由程式設定，不發出 rated。"""
+        motion.blend(self)
         self._rating = normalize_rating(rating)
         self.blockSignals(True)
         self.setValue(self._rating or -1)  # RatingControl 用 -1 表示沒有評分
@@ -46,12 +48,19 @@ class StarRating(fluent.RatingControl):
     def _on_value_changed(self, value: float) -> None:
         self._choose(round(value) if value > 0 else 0)
 
+    def _pitch(self) -> float:
+        star = self.starSize()
+        return star + (self.width() - star * MAX_RATING) / (MAX_RATING - 1)
+
+    def zone(self, pos: QPoint) -> object:
+        """滑鼠在第幾顆星上。"""
+        return max(0, min(MAX_RATING - 1, int(pos.x() // self._pitch())))
+
     def _whole_star(self, event: QMouseEvent) -> QMouseEvent:
         """把滑鼠位置移到那顆星的右半邊，畫面與結果都會是整顆。"""
-        star = self.starSize()
-        pitch = star + (self.width() - star * MAX_RATING) / (MAX_RATING - 1)
-        index = max(0, min(MAX_RATING - 1, int(event.position().x() // pitch)))
-        pos = QPointF(index * pitch + star * 0.8, event.position().y())
+        pos = QPointF(
+            self.zone(event.position().toPoint()) * self._pitch() + self.starSize() * 0.8, event.position().y()
+        )
         return QMouseEvent(
             event.type(), pos, self.mapToGlobal(pos), event.button(), event.buttons(), event.modifiers()
         )

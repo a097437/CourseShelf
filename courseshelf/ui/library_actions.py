@@ -19,6 +19,10 @@ from courseshelf.db import QUICK_VIEW_ALL, QUICK_VIEW_TRASH
 from courseshelf.i18n import S
 from courseshelf.logging_setup import get_logger
 from courseshelf.models import (
+    BOARD_SCALE_DEFAULT,
+    BOARD_SCALE_MAX,
+    BOARD_SCALE_MIN,
+    CARD_SIZE_DEFAULT,
     CARD_SIZE_MAX,
     CARD_SIZE_MIN,
     DESCENDING_SORTS,
@@ -28,6 +32,7 @@ from courseshelf.models import (
     CourseSnapshot,
     SortOrder,
 )
+from courseshelf.ui import motion
 from courseshelf.ui.background import CoverColorTask
 from courseshelf.ui.course_drag import start_course_drag
 from courseshelf.ui.error_dialog import run_safely
@@ -43,6 +48,7 @@ else:
 
 
 CARD_SIZE_STEP = 20
+BOARD_SCALE_STEP = 10
 
 
 class LibraryActions(_Base):
@@ -52,6 +58,7 @@ class LibraryActions(_Base):
         self._sort_descending: bool | None = self._settings.sort_descending
         self._shuffle_seed = random.getrandbits(32)
         self._color_task: CoverColorTask | None = None
+        self._library_stopped = False
         self._palettes: dict[str, str] = {}
         self._color_timer = QTimer(self)
         self._color_timer.setSingleShot(True)
@@ -134,12 +141,23 @@ class LibraryActions(_Base):
         self._sync_heading(view, self.sidebar.current_media_label())
         self._save_settings()
 
+    def _sync_card_slider(self) -> None:
+        """拉桿的範圍與位置：看板用百分比，卡片與清單用卡片寬度。"""
+        board = self.shows_board()
+        low, high = (BOARD_SCALE_MIN, BOARD_SCALE_MAX) if board else (CARD_SIZE_MIN, CARD_SIZE_MAX)
+        slider = self.card_slider
+        slider.blockSignals(True)
+        slider.setRange(low, high)
+        slider.setValue(self._settings.board_scale if board else self._settings.card_size)
+        slider.blockSignals(False)
+
     def set_card_size(self, size: int) -> None:
+        if self.shows_board():
+            self.set_board_scale(size)
+            return
         size = max(CARD_SIZE_MIN, min(CARD_SIZE_MAX, size))
         self._settings.card_size = size
-        self.card_slider.blockSignals(True)
-        self.card_slider.setValue(size)
-        self.card_slider.blockSignals(False)
+        self._sync_card_slider()
         view = self.course_view
         first = view.indexAt(QPoint(view.viewport().width() // 4, 12)) if view.verticalScrollBar().value() else None
         self.course_delegate.set_card_size(size)
@@ -147,8 +165,25 @@ class LibraryActions(_Base):
         if first is not None and first.isValid():  # 原本在最上面的課程留在最上面
             view.scrollTo(first, view.ScrollHint.PositionAtTop)
 
+    def _on_card_slider_moved(self, size: int) -> None:
+        motion.stop(self, "card size")
+        self.set_card_size(size)
+
     def step_card_size(self, steps: int) -> None:
-        self.set_card_size(self._settings.card_size + steps * CARD_SIZE_STEP)
+        self._glide_card_size(steps * (BOARD_SCALE_STEP if self.shows_board() else CARD_SIZE_STEP))
+
+    def reset_card_size(self) -> None:
+        self._size_goal = BOARD_SCALE_DEFAULT if self.shows_board() else CARD_SIZE_DEFAULT
+        self._glide_card_size(0, from_goal=True)
+
+    def _glide_card_size(self, change: int, *, from_goal: bool = False) -> None:
+        """平順地變到新的大小；還在變的時候又按一次，會接著原本的目標往下加。"""
+        start = self.card_slider.value()
+        goal = (self._size_goal if from_goal or motion.is_running(self, "card size") else start) + change
+        self._size_goal = goal = max(self.card_slider.minimum(), min(self.card_slider.maximum(), goal))
+        motion.tween(
+            self, "card size", motion.SWAP, lambda t: self.set_card_size(round(start + (goal - start) * motion.ease(t)))
+        )
 
     # ---- 拖曳與手動排序 ----
     def is_in_trash(self) -> bool:
@@ -167,7 +202,22 @@ class LibraryActions(_Base):
     def _start_course_drag(self, course: Course) -> None:
         ids = self._acting_ids(course)
         text = course.title if len(ids) == 1 else S.drag_courses.format(count=len(ids))
-        start_course_drag(self.course_view, ids, text)
+        self.sidebar.set_dragging(True)
+        self._dim_dragged(ids)
+        try:
+            start_course_drag(
+                self.content_stack.currentWidget(), ids, text,
+                lambda painter, rect: self.course_delegate.paint_cover(painter, rect, course, font_pt=8),
+            )
+        finally:
+            self._dim_dragged([])
+            self.sidebar.set_dragging(False)
+
+    def _dim_dragged(self, ids: list[int]) -> None:
+        motion.changing(self.content_stack)
+        for delegate in (self.course_delegate, self.board_delegate):
+            delegate.set_dragged(ids)
+        self.repaint_courses()
 
     def reorder_courses(self, ids: list[int], row: int) -> None:
         """手動排序：把課程放到目前畫面第 row 個位置之前（等於總數時是最後面）。"""
@@ -385,6 +435,7 @@ class LibraryActions(_Base):
 
     def _stop_library(self) -> None:
         """關閉視窗時呼叫；之後資料庫也會關閉，背景結果不能再寫入。"""
+        self._library_stopped = True
         self._color_timer.stop()
         self.drawer.load_folders = lambda _course_id: []
         self.drawer.load_snapshot = lambda _course_id: CourseSnapshot()
@@ -394,6 +445,8 @@ class LibraryActions(_Base):
             self._color_task = None
 
     def _on_cover_colors(self, palettes: dict[str, str]) -> None:
+        if self._library_stopped:  # 關閉視窗前就送出的結果，這時資料庫已經關了
+            return
         self.db.save_cover_colors(palettes)
         self._sync_palettes()
         self.drawer.refresh_colors()
@@ -403,6 +456,7 @@ class LibraryActions(_Base):
     def _sync_palettes(self) -> None:
         self._palettes = self.db.cover_palettes()
         self.course_delegate.set_palettes(self._palettes)
+        motion.changing(self.course_view, area=self.course_view.viewport())
         self.course_view.viewport().update()
 
     def _palette_of(self, filename: str) -> Palette:

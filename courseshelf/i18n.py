@@ -92,6 +92,8 @@ class Strings:
     action_quit: str = "結束(&Q)"
     action_view_grid: str = "卡片檢視"
     action_view_list: str = "清單檢視"
+    action_view_board: str = "流程看板檢視"
+    action_collapse_sidebar: str = "收合側邊欄"
     action_focus_search: str = "搜尋課程(&F)"
     action_check_update: str = "檢查最新版本(&U)..."
     action_about: str = "關於課程收藏簿(&A)"
@@ -109,7 +111,11 @@ class Strings:
     filter_attr_all: str = "全部字幕／素材"
     filter_attr_any_zh: str = "有中文字幕"
     filter_attr_has_assets: str = "附筆刷／工程檔"
-    btn_backup_menu: str = "備份"
+    title_folder_tools: str = "本機資料夾工具"
+    title_health: str = "資料庫健檢與清理"
+    title_reload: str = "重新載入（F5）"
+    title_backup: str = "備份與還原"
+    title_help: str = "說明與更新"
     btn_settings: str = "設定"
     tooltip_copy_list: str = "選擇一鍵複製「網址與標題」或「百度網盤與標題」清單"
     tooltip_add_course: str = "新增一門課程（Ctrl+N），或直接按 Ctrl+V 貼上網址／圖片快速新增"
@@ -184,7 +190,7 @@ class Strings:
     form_add_title: str = "新增課程"
     form_edit_title: str = "編輯課程"
     form_url_label: str = "課程網址："
-    form_url_placeholder: str = "貼上課程網頁網址，將自動辨識標題、繪師與封面..."
+    form_url_placeholder: str = "貼上課程網頁網址，自動帶入名稱與封面"
     form_btn_fetch_web: str = "自動辨識"
     form_btn_fetch_web_busy: str = "辨識中..."
     form_instructor_label: str = "繪師／講師："
@@ -197,7 +203,7 @@ class Strings:
     form_tags_label: str = "分類標籤："
     form_tags_placeholder: str = "以逗號分隔多個標籤，例如：插畫, 角色設計, 光影"
     form_cloud_url_label: str = "雲端連結："
-    form_cloud_url_placeholder: str = "貼上百度網盤／Google 雲端連結（可直接貼上含提取碼的整段分享文自動拆解）"
+    form_cloud_url_placeholder: str = "貼上連結，或含提取碼的整段分享文字"
     form_cloud_passcode_label: str = "提取碼："
     form_cloud_passcode_placeholder: str = "如百度 4 碼"
     form_archive_pwd_label: str = "解壓密碼："
@@ -205,7 +211,7 @@ class Strings:
     form_status_row_label: str = "下載與進度："
     form_attr_row_label: str = "字幕與素材："
     form_local_folder_label: str = "本機資料夾："
-    form_local_folder_placeholder: str = "選填：已下載課程在本機或外接硬碟的資料夾路徑"
+    form_local_folder_placeholder: str = "選填，已下載課程的資料夾位置"
     form_btn_browse_folder: str = "選擇資料夾..."
     form_notes_label: str = "筆記："
     form_notes_placeholder: str = "記錄學習進度、重點摘要、購買帳號或備註..."
@@ -236,7 +242,8 @@ class Strings:
     duplicate_url_item_no_instructor: str = "• {title}"
 
     # 圖片拖放／選擇元件
-    img_drop_hint: str = "將圖片拖曳至此處，或使用下方按鈕\n（支援 JPG、PNG、WebP、GIF）"
+    img_drop_hint: str = "可以把圖片拖到這裡"
+    img_btn_options: str = "更換與下載封面"
     img_btn_choose: str = "選擇圖片..."
     img_btn_paste: str = "從剪貼簿貼上"
     img_btn_web_screenshot: str = "擷取網頁截圖"
@@ -259,8 +266,11 @@ class Strings:
     url_invalid_scheme_msg: str = "為了保護系統安全，「開啟課程頁」只接受以 https:// 開頭的網址。"
 
     # 表單驗證與確認對話框
-    validation_title_required_title: str = "請填寫課程名稱"
-    validation_title_required_msg: str = "「課程名稱」為必填欄位，請輸入名稱後再儲存。"
+    validation_title_required: str = "請先填寫課程名稱，再按「儲存」。"
+    form_discard_title: str = "修改還沒有儲存"
+    form_discard_msg: str = "現在關閉，剛才修改的內容不會保留。"
+    form_discard_action: str = "不儲存"
+    form_discard_cancel: str = "繼續編輯"
     confirm_delete_title: str = "永久刪除課程"
     confirm_delete_msg: str = "確定要永久刪除「{title}」嗎？\n收藏紀錄與封面圖片會一起刪除，硬碟和雲端上的課程檔案不會更動。此動作無法復原。"
 
@@ -280,6 +290,10 @@ class Strings:
     status_copied_url_list: str = "已將 {count} 門課程（網址與標題）複製到剪貼簿"
     status_copied_cloud_list: str = "已將 {count} 門課程（百度網盤與標題）複製到剪貼簿"
     status_copied_text: str = "已複製至剪貼簿"
+    action_copy_cover: str = "複製封面圖片"
+    status_copied_cover: str = "✓ 已複製封面圖片，可以貼到其他程式"
+    status_no_cover: str = "這門課沒有可以複製的封面圖片"
+    cover_copy_tip: str = "按右鍵可以複製圖片"
     status_copy_empty: str = "目前篩選結果沒有可複製的課程"
     status_quick_paste_nothing: str = "剪貼簿中沒有可辨識的網址、雲端分享文或圖片"
     status_added: str = "已新增課程：{title}"
@@ -346,15 +360,24 @@ class Strings:
     settings_material_solid: str = "實色（預設）"
     settings_material_mica: str = "柔和玻璃"
     settings_material_acrylic: str = "清透玻璃"
-    settings_material_desc: str = "「柔和玻璃」透出桌布的色調，「清透玻璃」透出視窗後面的畫面。Windows 的「透明效果」要開啟才看得到。"
+    settings_material_desc: str = "「柔和玻璃」透出桌布的色調，「清透玻璃」透出視窗後面的畫面，Windows 的「透明效果」要開啟才看得到。"
     settings_material_unsupported: str = "玻璃效果需要 Windows 11 22H2 以上的版本，這台電腦維持實色。"
     settings_material_high_contrast_note: str = "高對比模式固定使用實色。"
     settings_transparency_label: str = "透明程度"
     settings_transparency_desc: str = "{percent}%。越右邊越透明，最透明時文字仍然清楚。"
     settings_transparency_off: str = "選擇玻璃材質後才能調整。"
+    settings_motion_label: str = "動畫效果"
+    settings_motion_on: str = "開啟（預設）"
+    settings_motion_system: str = "跟隨 Windows"
+    settings_motion_off: str = "關閉"
+    settings_motion_desc: str = "視窗、選單與面板打開、關閉和切換時，會平順地過場。"
+    settings_motion_system_off: str = "Windows 的「動畫效果」目前是關閉的，所以不會播放動畫。"
     settings_update_group: str = "關於與更新"
     settings_current_version_label: str = "目前版本：v{version}"
     settings_auto_check_checkbox: str = "啟動程式時自動在背景檢查新版本"
+    settings_privacy_title: str = "隱私權政策"
+    settings_privacy_desc: str = "哪些資料存在你的電腦，登入 Google 後會用到哪些資料。"
+    settings_privacy_url: str = "https://a097437.github.io/CourseShelf/privacy.html"
     settings_btn_check_now: str = "立即檢查最新版本"
     settings_btn_close: str = "完成"
 
@@ -409,6 +432,10 @@ class Strings:
     nav_section_media: str = "歸檔位置"
     nav_section_tags: str = "分類標籤"
     nav_all: str = "全部課程"
+    nav_board: str = "流程看板"
+    nav_board_tip: str = "依保存進度分成五欄，拖曳課程就能改狀態"
+    nav_collapse: str = "收合側邊欄（Ctrl+B）"
+    nav_expand: str = "展開側邊欄（Ctrl+B）"
     nav_wishlist: str = "願望清單"
     nav_expiring: str = "連結快過期"
     nav_pending_work: str = "待整理"
@@ -482,6 +509,7 @@ class Strings:
     qa_open_folder: str = "開啟本機資料夾"
     qa_copy_code: str = "複製提取碼"
     qa_edit: str = "編輯"
+    qa_next_step: str = "移到下一步：{lane}"
 
     batch_select_all: str = "全選本頁"
     batch_clear: str = "取消全選"
@@ -500,10 +528,11 @@ class Strings:
     status_batch_deleted: str = "已把 {count} 門課程移到回收桶"
 
     form_section_basic: str = "基本資料"
-    form_section_files: str = "雲端與檔案"
+    form_section_cloud: str = "雲端下載"
+    form_section_files: str = "檔案與備份"
     form_section_purchase: str = "購買與狀態"
-    form_section_notes: str = "筆記與封面"
-    form_section_outline: str = "課程介紹與大綱"
+    form_section_notes: str = "筆記與大綱"
+    form_nav_name: str = "課程資料分類"
     form_description_label: str = "課程介紹："
     form_description_placeholder: str = "自動辨識時會一併擷取，也可以自己貼上..."
     form_syllabus_label: str = "章節大綱："
@@ -524,7 +553,7 @@ class Strings:
     outline_overwrite_msg: str = "網頁上的內容和目前的不同。覆蓋後，原本的課程介紹與大綱會被取代。"
     outline_overwrite_action: str = "覆蓋"
     form_archive_url_label: str = "個人歸檔："
-    form_archive_url_placeholder: str = "自己備份的位置，例如 Google 雲端連結或 rclone 路徑 gdrive:課程/…"
+    form_archive_url_placeholder: str = "自己備份的位置，例如 Google 雲端連結"
     form_expires_label: str = "連結到期："
     form_date_unset: str = "未設定"
     form_btn_clear_date: str = "清除"
@@ -652,7 +681,7 @@ class Strings:
     upload_btn_clear_finished: str = "清除已完成"
     upload_btn_copy_log: str = "複製日誌"
     upload_btn_close: str = "關閉"
-    upload_log_title: str = "Rclone 上傳進度與日誌"
+    upload_log_title: str = "上傳進度與日誌"
     upload_idle: str = "目前沒有進行中的上傳"
     upload_state_queued: str = "等待中"
     upload_state_running: str = "上傳中 {percent}%"
@@ -675,7 +704,7 @@ class Strings:
     upload_quit_title: str = "上傳仍在進行"
     upload_quit_yes: str = "中斷並結束"
     upload_quit_no: str = "繼續上傳"
-    upload_quit_msg: str = "還有 {count} 門課程正在上傳或等待上傳。\n\n現在結束會中斷上傳；下次再上傳時，rclone 會略過已經傳完的檔案。\n\n確定要結束嗎？"
+    upload_quit_msg: str = "還有 {count} 門課程正在上傳或等待上傳。\n\n現在結束會中斷上傳；下次再上傳時，會略過已經傳完的檔案。\n\n確定要結束嗎？"
     rclone_command_copied: str = "已複製 {count} 行 rclone 指令"
     rclone_remote_missing_title: str = "尚未設定遠端目標"
     rclone_remote_missing_msg: str = "請先在「設定 → 雲端上傳」填入 Rclone 的預設遠端目標，例如 gdrive:Courses/。"
@@ -693,6 +722,67 @@ class Strings:
     rclone_exit_8: str = "超過傳輸量上限（代碼 {code}）"
     rclone_exit_9: str = "沒有任何檔案被傳輸（代碼 {code}）"
     rclone_exit_other: str = "rclone 結束代碼 {code}"
+    # Google 雲端硬碟（在瀏覽器登入、左側欄拖曳上傳）
+    nav_section_cloud: str = "Google 雲端硬碟"
+    cloud_sign_in: str = "登入 Google"
+    cloud_sign_in_hint: str = "登入後，把課程拖到這裡的資料夾就能上傳。"
+    cloud_signing_in: str = "請在瀏覽器完成登入…"
+    cloud_offline_hint: str = "連不上 Google，先顯示上次的資料夾。"
+    cloud_all: str = "全部雲端資料夾"
+    cloud_all_tip: str = "不依雲端資料夾篩選"
+    cloud_folder_tip: str = "{path}\n把課程拖到這裡就能上傳"
+    cloud_folder_tip_readonly: str = "{path}\n這個資料夾沒有開放給你新增檔案"
+    cloud_add_tip: str = "新增或加入雲端資料夾"
+    cloud_new_folder: str = "新增雲端資料夾…"
+    cloud_new_subfolder: str = "在裡面新增資料夾…"
+    cloud_new_title: str = "新增雲端資料夾"
+    cloud_pick_folders: str = "加入現有的雲端資料夾…"
+    cloud_pick_title: str = "加入現有的雲端資料夾"
+    cloud_pick_msg: str = "接下來會打開瀏覽器，請在 Google 的畫面選取資料夾，可以一次選好幾個。\n\n加入後可以把課程上傳進去，但不會列出裡面原有的檔案和子資料夾；要用到的子資料夾請一起選。"
+    cloud_pick_action: str = "開啟瀏覽器"
+    cloud_rename: str = "重新命名…"
+    cloud_rename_title: str = "重新命名雲端資料夾"
+    cloud_open_folder: str = "在瀏覽器開啟"
+    cloud_refresh: str = "重新整理"
+    cloud_upload_checked: str = "上傳勾選的課程到這裡（{count}）"
+    cloud_upload_to: str = "上傳到 Google 雲端硬碟"
+    cloud_confirm_title: str = "上傳到「{name}」"
+    cloud_confirm_count: str = "要上傳 {count} 門課程的資料夾，共 {size}。"
+    cloud_confirm_count_only: str = "要上傳 {count} 門課程的資料夾。"
+    cloud_confirm_count_partial: str = "要上傳 {count} 門課程的資料夾。已知大小共 {size}，另外 {unknown} 門還沒掃描過。"
+    cloud_confirm_skipped: str = "另外 {count} 門沒有可用的本機資料夾，或已經在上傳，這次會略過。"
+    cloud_confirm_free: str = "雲端剩餘空間：{size}。"
+    cloud_confirm_note: str = "只會複製，不會刪除電腦或雲端上的檔案；雲端上同名但內容不同的檔案會更新成電腦上的版本。"
+    cloud_no_folder_title: str = "沒有可以上傳的資料夾"
+    cloud_folder_unset: str = "「{title}」還沒有指定電腦上的課程資料夾。"
+    cloud_folder_lost: str = "找不到「{title}」的課程資料夾：\n{path}"
+    cloud_folder_unset_many: str = "這 {count} 門課程都沒有可用的課程資料夾，接下來會一門一門請你選。"
+    cloud_folder_pick_note: str = "選好後會記到課程裡，並接著上傳到「{name}」。\n\n如果檔案還在其他網盤，請先下載到電腦。"
+    cloud_folder_pick: str = "選擇資料夾…"
+    cloud_folder_pick_title: str = "選擇「{title}」的資料夾"
+    cloud_resource_label: str = "Google 雲端硬碟"
+    cloud_signed_in: str = "已登入 Google 雲端硬碟：{email}"
+    cloud_signed_out: str = "已登出，雲端上的檔案都還在。"
+    cloud_sign_out: str = "登出"
+    cloud_page_ok_title: str = "登入完成"
+    cloud_page_ok_text: str = "可以關閉這個分頁，回到課程收藏簿。"
+    cloud_page_failed_title: str = "沒有完成登入"
+    cloud_page_failed_text: str = "可以關閉這個分頁，回到課程收藏簿再試一次。"
+    cloud_err_offline: str = "連不上 Google，請檢查網路後再試一次"
+    cloud_err_signed_out: str = "Google 登入已失效，請重新登入"
+    cloud_err_full: str = "Google 雲端硬碟的空間不夠"
+    cloud_err_gone: str = "找不到這個雲端資料夾，可能已經被刪除"
+    cloud_err_busy: str = "Google 目前忙線，請稍後再試"
+    cloud_err_denied: str = "沒有完成 Google 登入"
+    cloud_err_timed_out: str = "等候登入的時間太久，已經取消"
+    cloud_err_wrong_account: str = "選到了不同的 Google 帳號，請改用原本登入的帳號"
+    cloud_err_browser: str = "無法開啟瀏覽器，請先設定預設瀏覽器"
+    cloud_err_other: str = "Google 雲端硬碟發生錯誤，詳情請看錯誤日誌"
+    cloud_err_files: str = "{count} 個檔案沒有傳成功，詳情請看上傳日誌"
+    settings_cloud_desc_out: str = "登入後，可以直接把課程上傳到自己的雲端硬碟。"
+    settings_rclone_section: str = "用 rclone 上傳到其他雲端（進階；只用 Google 雲端硬碟的話不必設定）"
+    settings_cloud_desc_in: str = "{email}，已使用 {used}，共 {total}"
+    settings_cloud_desc_in_unlimited: str = "{email}，已使用 {used}"
     settings_rclone_group: str = "雲端上傳"
     settings_rclone_path_label: str = "rclone 程式"
     settings_rclone_auto: str = "自動尋找"
@@ -758,6 +848,10 @@ class Strings:
     filter_search_outlines_tip: str = "搜尋時一併比對課程介紹與章節大綱"
     settings_language_label: str = "語言／Language"
     settings_language_restart: str = "重新啟動 CourseShelf 後才會套用新語言。"
+    settings_autostart_label: str = "開機時自動啟動"
+    settings_autostart_desc: str = "登入 Windows 後，自動打開課程收藏簿。"
+    settings_autostart_unavailable: str = "安裝版才能使用這個功能。"
+    settings_autostart_failed: str = "沒有設定成功：{error}"
     settings_language_changed: str = "介面語言已改為 {language}，重新啟動 CourseShelf 後套用"
     price_free: str = "免費"
     badge_sub_zh_tw: str = "繁中"
@@ -806,6 +900,20 @@ class Strings:
     step_upload: str = "上傳"
     step_archive: str = "歸檔"
     step_dual_backup: str = "雙備份"
+    board_lane_download: str = "待下載"
+    board_hint_download: str = "下一步：下載到電腦"
+    board_hint_extract: str = "下一步：解壓與整理"
+    board_hint_upload: str = "下一步：上傳到雲端"
+    board_hint_cloud: str = "下一步：備份到硬碟"
+    board_hint_archive: str = "硬碟 {drive} · 雙備份 {dual}"
+    board_lane_tip: str = "{name}：{count} 門，占 {percent}%"
+    board_empty: str = "把課程拖到這裡"
+    board_moved_one: str = "已把「{title}」移到「{lane}」"
+    board_moved_many: str = "已把 {count} 門課移到「{lane}」"
+    board_undo: str = "復原移動"
+    board_undone: str = "已復原到原本的狀態"
+    board_check_lane: str = "勾選這一欄的 {count} 門課"
+    board_uncheck_lane: str = "取消勾選這一欄"
     step_accessible: str = "保存流程：已完成 {done}／{total} 步，目前「{name}」"
     drawer_section_steps: str = "保存流程"
     drawer_step_of: str = "第 {step} 步 · 共 {total} 步"
@@ -1147,6 +1255,8 @@ ENGLISH: dict[str, str] = {
     "action_quit": "&Quit",
     "action_view_grid": "Card view",
     "action_view_list": "List view",
+    "action_view_board": "Pipeline board view",
+    "action_collapse_sidebar": "Collapse sidebar",
     "action_focus_search": "&Find courses",
     "action_check_update": "Check for &updates...",
     "action_about": "&About CourseShelf",
@@ -1216,7 +1326,7 @@ ENGLISH: dict[str, str] = {
     "form_add_title": "Add course",
     "form_edit_title": "Edit course",
     "form_url_label": "Course URL:",
-    "form_url_placeholder": "Paste the course page URL to fill in the title, artist and cover automatically...",
+    "form_url_placeholder": "Paste the course page URL to fill in details",
     "form_btn_fetch_web": "Auto-fill",
     "form_btn_fetch_web_busy": "Reading...",
     "form_instructor_label": "Artist:",
@@ -1227,17 +1337,17 @@ ENGLISH: dict[str, str] = {
     "form_title_label": "Title (required):",
     "form_title_placeholder": "Full course title",
     "form_tags_label": "Tags:",
-    "form_tags_placeholder": "Separate tags with commas, e.g. illustration, character design, lighting",
+    "form_tags_placeholder": "Separate with commas, e.g. illustration, lighting",
     "form_cloud_url_label": "Cloud link:",
-    "form_cloud_url_placeholder": "Paste a Baidu or Google Drive link (or the whole share text with its passcode)",
+    "form_cloud_url_placeholder": "Paste a link or the whole share text",
     "form_cloud_passcode_label": "Passcode:",
-    "form_cloud_passcode_placeholder": "E.g. Baidu's 4-character code",
+    "form_cloud_passcode_placeholder": "E.g. a 4-character code",
     "form_archive_pwd_label": "Archive password:",
     "form_archive_pwd_placeholder": "Password for the archive files",
     "form_status_row_label": "Download and progress:",
     "form_attr_row_label": "Subtitles and assets:",
     "form_local_folder_label": "Local folder:",
-    "form_local_folder_placeholder": "Optional: where the downloaded course is on this PC or an external drive",
+    "form_local_folder_placeholder": "Optional: the downloaded folder",
     "form_btn_browse_folder": "Choose folder...",
     "form_notes_label": "Notes:",
     "form_notes_placeholder": "Progress, key points, the account you bought it with, or other notes...",
@@ -1264,7 +1374,8 @@ ENGLISH: dict[str, str] = {
     "duplicate_cloud_warning_header": "This cloud link is already in your list (avoid buying or downloading twice):",
     "duplicate_url_item": "• {instructor} | {title}",
     "duplicate_url_item_no_instructor": "• {title}",
-    "img_drop_hint": "Drop an image here, or use the buttons below\n(JPG, PNG, WebP or GIF)",
+    "img_drop_hint": "Drop an image here",
+    "img_btn_options": "Change or save cover",
     "img_btn_choose": "Choose image...",
     "img_btn_paste": "Paste from clipboard",
     "img_btn_web_screenshot": "Take page screenshot",
@@ -1283,8 +1394,11 @@ ENGLISH: dict[str, str] = {
     "img_clipboard_empty_msg": "There's no image on the clipboard.",
     "url_invalid_scheme_title": "Can't open this URL",
     "url_invalid_scheme_msg": "To keep your PC safe, \"Open course page\" only opens URLs that start with https://.",
-    "validation_title_required_title": "Enter a course title",
-    "validation_title_required_msg": "The course title is required. Enter one before saving.",
+    "validation_title_required": "Enter a course title before saving.",
+    "form_discard_title": "Changes not saved",
+    "form_discard_msg": "If you close now, your recent changes will be lost.",
+    "form_discard_action": "Don't save",
+    "form_discard_cancel": "Keep editing",
     "confirm_delete_title": "Delete permanently?",
     "confirm_delete_msg": "Permanently delete \"{title}\"?\nThe record and its cover image are deleted. Course files on your drives and in the cloud aren't touched. This can't be undone.",
     "site_coloso_kr": "Korea",
@@ -1300,6 +1414,10 @@ ENGLISH: dict[str, str] = {
     "status_copied_url_list": "Copied {count} courses (URLs and titles) to the clipboard",
     "status_copied_cloud_list": "Copied {count} courses (Baidu links and titles) to the clipboard",
     "status_copied_text": "Copied to the clipboard",
+    "action_copy_cover": "Copy cover image",
+    "status_copied_cover": "✓ Cover image copied. You can paste it into other apps.",
+    "status_no_cover": "This course has no cover image to copy",
+    "cover_copy_tip": "Right-click to copy the image",
     "status_copy_empty": "No courses to copy in the current results",
     "status_quick_paste_nothing": "The clipboard has no URL, cloud share text or image to add",
     "status_added": "Added: {title}",
@@ -1351,15 +1469,24 @@ ENGLISH: dict[str, str] = {
     "settings_material_solid": "Solid (default)",
     "settings_material_mica": "Soft glass",
     "settings_material_acrylic": "Clear glass",
-    "settings_material_desc": "Soft glass picks up the wallpaper color; clear glass shows what is behind the window. Needs \"Transparency effects\" turned on in Windows.",
+    "settings_material_desc": "Soft glass picks up the wallpaper color; clear glass shows what is behind the window. Both need \"Transparency effects\" turned on in Windows.",
     "settings_material_unsupported": "Glass needs Windows 11 22H2 or later. This PC keeps the solid look.",
     "settings_material_high_contrast_note": "High contrast always uses a solid background.",
     "settings_transparency_label": "Transparency",
     "settings_transparency_desc": "{percent}%. Drag right for more glass; text stays readable even at the maximum.",
     "settings_transparency_off": "Choose a glass material to adjust this.",
+    "settings_motion_label": "Animations",
+    "settings_motion_on": "On (default)",
+    "settings_motion_system": "Follow Windows",
+    "settings_motion_off": "Off",
+    "settings_motion_desc": "Windows, menus and panels open, close and switch smoothly.",
+    "settings_motion_system_off": "\"Animation effects\" is turned off in Windows, so nothing is animated.",
     "settings_update_group": "About and updates",
     "settings_current_version_label": "Current version: v{version}",
     "settings_auto_check_checkbox": "Check for new versions in the background at startup",
+    "settings_privacy_title": "Privacy policy",
+    "settings_privacy_desc": "What stays on your computer, and what is used after you sign in to Google.",
+    "settings_privacy_url": "https://a097437.github.io/CourseShelf/en/privacy.html",
     "settings_btn_check_now": "Check for updates now",
     "settings_btn_close": "Done",
     "update_checking_status": "Checking GitHub for the latest version...",
@@ -1392,7 +1519,11 @@ ENGLISH: dict[str, str] = {
     # ---- v1.4 ----
     "action_copy_list_btn": "Copy list",
     "action_copy_selected_btn": "Copy selected ({count})",
-    "btn_backup_menu": "Backup",
+    "title_folder_tools": "Local folder tools",
+    "title_health": "Library health check",
+    "title_reload": "Reload (F5)",
+    "title_backup": "Back up and restore",
+    "title_help": "Help and updates",
     "seg_view_grid": "Cards",
     "seg_view_list": "List",
     "btn_toggle_drawer": "Details",
@@ -1402,6 +1533,10 @@ ENGLISH: dict[str, str] = {
     "nav_section_media": "Archive location",
     "nav_section_tags": "Tags",
     "nav_all": "All courses",
+    "nav_board": "Pipeline board",
+    "nav_board_tip": "Five columns by backup step; drag a course to change its status",
+    "nav_collapse": "Collapse sidebar (Ctrl+B)",
+    "nav_expand": "Expand sidebar (Ctrl+B)",
     "nav_wishlist": "Wishlist",
     "nav_expiring": "Links expiring",
     "nav_pending_work": "To organize",
@@ -1472,6 +1607,7 @@ ENGLISH: dict[str, str] = {
     "qa_open_folder": "Open local folder",
     "qa_copy_code": "Copy code",
     "qa_edit": "Edit",
+    "qa_next_step": "Move to next step: {lane}",
     "batch_select_all": "Select page",
     "batch_clear": "Clear selection",
     "batch_set_status": "Download status",
@@ -1488,10 +1624,11 @@ ENGLISH: dict[str, str] = {
     "status_batch_updated": "Updated {count} courses",
     "status_batch_deleted": "Moved {count} courses to the recycle bin",
     "form_section_basic": "Basics",
-    "form_section_files": "Cloud & files",
+    "form_section_cloud": "Cloud download",
+    "form_section_files": "Files & backups",
     "form_section_purchase": "Purchase & status",
-    "form_section_notes": "Notes & cover",
-    "form_section_outline": "Description & syllabus",
+    "form_section_notes": "Notes & syllabus",
+    "form_nav_name": "Course detail categories",
     "form_description_label": "Description:",
     "form_description_placeholder": "Saved when the page is read. You can also paste it here...",
     "form_syllabus_label": "Syllabus:",
@@ -1512,7 +1649,7 @@ ENGLISH: dict[str, str] = {
     "outline_overwrite_msg": "The page's text is different. Replacing it overwrites the current description and syllabus.",
     "outline_overwrite_action": "Replace",
     "form_archive_url_label": "My archive:",
-    "form_archive_url_placeholder": "Where you keep your own copy, e.g. a Google Drive link or an rclone path like gdrive:Courses/…",
+    "form_archive_url_placeholder": "Your own copy, e.g. a Google Drive link",
     "form_expires_label": "Link expires:",
     "form_date_unset": "Not set",
     "form_btn_clear_date": "Clear",
@@ -1638,7 +1775,7 @@ ENGLISH: dict[str, str] = {
     "upload_btn_clear_finished": "Clear finished",
     "upload_btn_copy_log": "Copy log",
     "upload_btn_close": "Close",
-    "upload_log_title": "Rclone upload progress and log",
+    "upload_log_title": "Upload progress and log",
     "upload_idle": "No upload in progress",
     "upload_state_queued": "Queued",
     "upload_state_running": "Uploading {percent}%",
@@ -1661,7 +1798,7 @@ ENGLISH: dict[str, str] = {
     "upload_quit_title": "Upload in progress",
     "upload_quit_yes": "Stop and quit",
     "upload_quit_no": "Keep uploading",
-    "upload_quit_msg": "{count} courses are still uploading or waiting.\n\nQuitting now stops the upload. Next time, rclone skips files that were already copied.\n\nQuit anyway?",
+    "upload_quit_msg": "{count} courses are still uploading or waiting.\n\nQuitting now stops the upload. Next time, files that were already copied are skipped.\n\nQuit anyway?",
     "rclone_command_copied": "Copied {count} rclone commands",
     "rclone_remote_missing_title": "No remote destination set",
     "rclone_remote_missing_msg": "Set a default Rclone remote in Settings → Cloud upload first, for example gdrive:Courses/.",
@@ -1679,6 +1816,66 @@ ENGLISH: dict[str, str] = {
     "rclone_exit_8": "Transfer limit exceeded (code {code})",
     "rclone_exit_9": "No files were transferred (code {code})",
     "rclone_exit_other": "rclone exited with code {code}",
+    "nav_section_cloud": "Google Drive",
+    "cloud_sign_in": "Sign in to Google",
+    "cloud_sign_in_hint": "After signing in, drag courses onto a folder here to upload them.",
+    "cloud_signing_in": "Finish signing in in your browser…",
+    "cloud_offline_hint": "Can't reach Google. Showing the folders from last time.",
+    "cloud_all": "All Drive folders",
+    "cloud_all_tip": "Don't filter by Drive folder",
+    "cloud_folder_tip": "{path}\nDrag courses here to upload them",
+    "cloud_folder_tip_readonly": "{path}\nYou can't add files to this folder",
+    "cloud_add_tip": "Add a Drive folder",
+    "cloud_new_folder": "New Drive folder…",
+    "cloud_new_subfolder": "New folder inside…",
+    "cloud_new_title": "New Drive folder",
+    "cloud_pick_folders": "Add existing Drive folders…",
+    "cloud_pick_title": "Add existing Drive folders",
+    "cloud_pick_msg": "Your browser will open. Select one or more folders on Google's page.\n\nYou can then upload courses into them, but files and subfolders already inside aren't listed. Select any subfolders you need as well.",
+    "cloud_pick_action": "Open browser",
+    "cloud_rename": "Rename…",
+    "cloud_rename_title": "Rename Drive folder",
+    "cloud_open_folder": "Open in browser",
+    "cloud_refresh": "Refresh",
+    "cloud_upload_checked": "Upload checked courses here ({count})",
+    "cloud_upload_to": "Upload to Google Drive",
+    "cloud_confirm_title": "Upload to “{name}”",
+    "cloud_confirm_count": "{count} course folders will be uploaded, {size} in total.",
+    "cloud_confirm_count_only": "{count} course folders will be uploaded.",
+    "cloud_confirm_count_partial": "{count} course folders will be uploaded. Known size: {size}. {unknown} haven't been scanned yet.",
+    "cloud_confirm_skipped": "{count} more have no available local folder or are already uploading, and will be skipped.",
+    "cloud_confirm_free": "Free space in Drive: {size}.",
+    "cloud_confirm_note": "Files are copied; nothing is deleted from this computer or Drive. Files in Drive with the same name but different content are updated to match this computer.",
+    "cloud_no_folder_title": "Nothing to upload",
+    "cloud_folder_unset": "\"{title}\" doesn't have a folder on this computer yet.",
+    "cloud_folder_lost": "The folder for \"{title}\" can't be found:\n{path}",
+    "cloud_folder_unset_many": "None of these {count} courses has an available folder. You'll be asked to choose them one by one.",
+    "cloud_folder_pick_note": "Your choice is saved to the course, then uploaded to \"{name}\".\n\nIf the files are still on another cloud service, download them to this computer first.",
+    "cloud_folder_pick": "Choose folder…",
+    "cloud_folder_pick_title": "Choose the folder for \"{title}\"",
+    "cloud_resource_label": "Google Drive",
+    "cloud_signed_in": "Signed in to Google Drive: {email}",
+    "cloud_signed_out": "Signed out. Your files in Drive are still there.",
+    "cloud_sign_out": "Sign out",
+    "cloud_page_ok_title": "Sign-in complete",
+    "cloud_page_ok_text": "You can close this tab and return to CourseShelf.",
+    "cloud_page_failed_title": "Sign-in not completed",
+    "cloud_page_failed_text": "You can close this tab, return to CourseShelf and try again.",
+    "cloud_err_offline": "Can't reach Google. Check your connection and try again",
+    "cloud_err_signed_out": "Your Google sign-in has expired. Please sign in again",
+    "cloud_err_full": "Not enough space in Google Drive",
+    "cloud_err_gone": "This Drive folder can't be found. It may have been deleted",
+    "cloud_err_busy": "Google is busy. Please try again later",
+    "cloud_err_denied": "Google sign-in wasn't completed",
+    "cloud_err_timed_out": "Sign-in took too long and was canceled",
+    "cloud_err_wrong_account": "You chose a different Google account. Use the one you signed in with",
+    "cloud_err_browser": "Couldn't open your browser. Set a default browser first",
+    "cloud_err_other": "Something went wrong with Google Drive. See the error log for details",
+    "cloud_err_files": "{count} files weren't uploaded. See the upload log for details",
+    "settings_cloud_desc_out": "Sign in to upload courses straight to your own Drive.",
+    "settings_rclone_section": "Upload to other clouds with rclone (advanced; not needed for Google Drive)",
+    "settings_cloud_desc_in": "{email}, {used} of {total} used",
+    "settings_cloud_desc_in_unlimited": "{email}, {used} used",
     "settings_rclone_group": "Cloud upload",
     "settings_rclone_path_label": "rclone program",
     "settings_rclone_auto": "Find automatically",
@@ -1744,6 +1941,10 @@ ENGLISH: dict[str, str] = {
     "filter_search_outlines_tip": "Also search course descriptions and syllabuses",
     "settings_language_label": "Language / 語言",
     "settings_language_restart": "The new language applies after you restart CourseShelf.",
+    "settings_autostart_label": "Start with Windows",
+    "settings_autostart_desc": "Open CourseShelf automatically after you sign in to Windows.",
+    "settings_autostart_unavailable": "Only available in the installed version.",
+    "settings_autostart_failed": "Couldn't change this setting: {error}",
     "settings_language_changed": "Language changed to {language}. Restart CourseShelf to apply it",
     "price_free": "Free",
     "badge_sub_zh_tw": "Trad. CN subs",
@@ -1791,6 +1992,20 @@ ENGLISH: dict[str, str] = {
     "step_upload": "Upload",
     "step_archive": "Archive",
     "step_dual_backup": "2 copies",
+    "board_lane_download": "To download",
+    "board_hint_download": "Next: download to this PC",
+    "board_hint_extract": "Next: extract and sort",
+    "board_hint_upload": "Next: upload to the cloud",
+    "board_hint_cloud": "Next: back up to a drive",
+    "board_hint_archive": "Drive {drive} · 2 backups {dual}",
+    "board_lane_tip": "{name}: {count} courses, {percent}%",
+    "board_empty": "Drag courses here",
+    "board_moved_one": "Moved \"{title}\" to \"{lane}\"",
+    "board_moved_many": "Moved {count} courses to \"{lane}\"",
+    "board_undo": "Undo move",
+    "board_undone": "Moved back",
+    "board_check_lane": "Check all {count} in this column",
+    "board_uncheck_lane": "Uncheck this column",
     "step_accessible": "Backup steps: {done} of {total} done, now {name}",
     "drawer_section_steps": "Backup steps",
     "drawer_step_of": "Step {step} of {total}",
@@ -2128,6 +2343,8 @@ SIMPLIFIED: dict[str, str] = {
     "action_quit": "退出(&Q)",
     "action_view_grid": "卡片视图",
     "action_view_list": "列表视图",
+    "action_view_board": "流程看板视图",
+    "action_collapse_sidebar": "收起侧边栏",
     "action_focus_search": "搜索课程(&F)",
     "action_check_update": "检查最新版本(&U)...",
     "action_about": "关于课程收藏簿(&A)",
@@ -2143,7 +2360,11 @@ SIMPLIFIED: dict[str, str] = {
     "filter_attr_all": "全部字幕／素材",
     "filter_attr_any_zh": "有中文字幕",
     "filter_attr_has_assets": "附笔刷／工程文件",
-    "btn_backup_menu": "备份",
+    "title_folder_tools": "本地文件夹工具",
+    "title_health": "数据库健康检查与清理",
+    "title_reload": "重新加载（F5）",
+    "title_backup": "备份与还原",
+    "title_help": "帮助与更新",
     "btn_settings": "设置",
     "tooltip_copy_list": "选择一键复制“网址与标题”或“百度网盘与标题”清单",
     "tooltip_add_course": "添加一门课程（Ctrl+N），或直接按 Ctrl+V 粘贴网址／图片快速添加",
@@ -2198,7 +2419,7 @@ SIMPLIFIED: dict[str, str] = {
     "form_add_title": "添加课程",
     "form_edit_title": "编辑课程",
     "form_url_label": "课程网址：",
-    "form_url_placeholder": "粘贴课程网页网址，将自动识别标题、画师与封面...",
+    "form_url_placeholder": "粘贴课程网页网址，自动填入名称与封面",
     "form_btn_fetch_web": "自动识别",
     "form_btn_fetch_web_busy": "识别中...",
     "form_instructor_label": "画师／讲师：",
@@ -2211,7 +2432,7 @@ SIMPLIFIED: dict[str, str] = {
     "form_tags_label": "分类标签：",
     "form_tags_placeholder": "以逗号分隔多个标签，例如：插画, 角色设计, 光影",
     "form_cloud_url_label": "云盘链接：",
-    "form_cloud_url_placeholder": "粘贴百度网盘／Google 云端硬盘链接（可直接粘贴含提取码的整段分享文本自动拆分）",
+    "form_cloud_url_placeholder": "粘贴链接，或含提取码的整段分享文本",
     "form_cloud_passcode_label": "提取码：",
     "form_cloud_passcode_placeholder": "如百度 4 位",
     "form_archive_pwd_label": "解压密码：",
@@ -2219,7 +2440,7 @@ SIMPLIFIED: dict[str, str] = {
     "form_status_row_label": "下载与进度：",
     "form_attr_row_label": "字幕与素材：",
     "form_local_folder_label": "本地文件夹：",
-    "form_local_folder_placeholder": "选填：已下载课程在本机或移动硬盘的文件夹路径",
+    "form_local_folder_placeholder": "选填，已下载课程的文件夹位置",
     "form_btn_browse_folder": "选择文件夹...",
     "form_notes_label": "笔记：",
     "form_notes_placeholder": "记录学习进度、重点摘要、购买账号或备注...",
@@ -2246,7 +2467,8 @@ SIMPLIFIED: dict[str, str] = {
     "duplicate_cloud_warning_header": "这组云盘下载链接已经在列表里了（防重复购买／下载）：",
     "duplicate_url_item": "• {instructor}｜{title}",
     "duplicate_url_item_no_instructor": "• {title}",
-    "img_drop_hint": "将图片拖放至此处，或使用下方按钮\n（支持 JPG、PNG、WebP、GIF）",
+    "img_drop_hint": "可以把图片拖到这里",
+    "img_btn_options": "更换与下载封面",
     "img_btn_choose": "选择图片...",
     "img_btn_paste": "从剪贴板粘贴",
     "img_btn_web_screenshot": "截取网页",
@@ -2265,8 +2487,11 @@ SIMPLIFIED: dict[str, str] = {
     "img_clipboard_empty_msg": "剪贴板中目前没有图片。",
     "url_invalid_scheme_title": "无法打开网址",
     "url_invalid_scheme_msg": "为了保护系统安全，“打开课程页”只接受以 https:// 开头的网址。",
-    "validation_title_required_title": "请填写课程名称",
-    "validation_title_required_msg": "“课程名称”为必填项，请输入名称后再保存。",
+    "validation_title_required": "请先填写课程名称，再点“保存”。",
+    "form_discard_title": "修改还没有保存",
+    "form_discard_msg": "现在关闭，刚才修改的内容不会保留。",
+    "form_discard_action": "不保存",
+    "form_discard_cancel": "继续编辑",
     "confirm_delete_title": "永久删除课程",
     "confirm_delete_msg": "确定要永久删除“{title}”吗？\n收藏记录与封面图片会一起删除，硬盘和云盘上的课程文件不会改动。此操作无法撤销。",
     "site_coloso_kr": "韩国站",
@@ -2282,6 +2507,10 @@ SIMPLIFIED: dict[str, str] = {
     "status_copied_url_list": "已将 {count} 门课程（网址与标题）复制到剪贴板",
     "status_copied_cloud_list": "已将 {count} 门课程（百度网盘与标题）复制到剪贴板",
     "status_copied_text": "已复制至剪贴板",
+    "action_copy_cover": "复制封面图片",
+    "status_copied_cover": "✓ 已复制封面图片，可以粘贴到其他程序",
+    "status_no_cover": "这门课没有可以复制的封面图片",
+    "cover_copy_tip": "点击右键可以复制图片",
     "status_copy_empty": "当前筛选结果没有可复制的课程",
     "status_quick_paste_nothing": "剪贴板中没有可识别的网址、云盘分享文本或图片",
     "status_added": "已添加课程：{title}",
@@ -2333,15 +2562,24 @@ SIMPLIFIED: dict[str, str] = {
     "settings_material_solid": "纯色（默认）",
     "settings_material_mica": "柔和玻璃",
     "settings_material_acrylic": "清透玻璃",
-    "settings_material_desc": "“柔和玻璃”透出壁纸的色调，“清透玻璃”透出窗口后面的画面。需要打开 Windows 的“透明效果”才能看到。",
+    "settings_material_desc": "“柔和玻璃”透出壁纸的色调，“清透玻璃”透出窗口后面的画面，需要打开 Windows 的“透明效果”才能看到。",
     "settings_material_unsupported": "玻璃效果需要 Windows 11 22H2 或更高版本，这台电脑保持纯色。",
     "settings_material_high_contrast_note": "高对比度模式固定使用纯色。",
     "settings_transparency_label": "透明程度",
     "settings_transparency_desc": "{percent}%。越往右越透明，最透明时文字仍然清晰。",
     "settings_transparency_off": "选择玻璃材质后才能调整。",
+    "settings_motion_label": "动画效果",
+    "settings_motion_on": "打开（默认）",
+    "settings_motion_system": "跟随 Windows",
+    "settings_motion_off": "关闭",
+    "settings_motion_desc": "窗口、菜单和面板打开、关闭和切换时，会平滑过渡。",
+    "settings_motion_system_off": "Windows 的“动画效果”目前是关闭的，所以不会播放动画。",
     "settings_update_group": "关于与更新",
     "settings_current_version_label": "当前版本：v{version}",
     "settings_auto_check_checkbox": "启动程序时自动在后台检查新版本",
+    "settings_privacy_title": "隐私政策",
+    "settings_privacy_desc": "哪些数据保存在你的电脑，登录 Google 后会用到哪些数据。",
+    "settings_privacy_url": "https://a097437.github.io/CourseShelf/zh-cn/privacy.html",
     "settings_btn_check_now": "立即检查最新版本",
     "settings_btn_close": "完成",
     "update_checking_status": "正在连接并检查 GitHub 最新版本...",
@@ -2380,6 +2618,10 @@ SIMPLIFIED: dict[str, str] = {
     "nav_section_media": "归档位置",
     "nav_section_tags": "分类标签",
     "nav_all": "全部课程",
+    "nav_board": "流程看板",
+    "nav_board_tip": "按保存进度分成五栏，拖动课程就能改状态",
+    "nav_collapse": "收起侧边栏（Ctrl+B）",
+    "nav_expand": "展开侧边栏（Ctrl+B）",
     "nav_wishlist": "心愿单",
     "nav_expiring": "链接即将过期",
     "nav_pending_work": "待整理",
@@ -2450,6 +2692,7 @@ SIMPLIFIED: dict[str, str] = {
     "qa_open_folder": "打开本地文件夹",
     "qa_copy_code": "复制提取码",
     "qa_edit": "编辑",
+    "qa_next_step": "移到下一步：{lane}",
     "batch_select_all": "全选本页",
     "batch_clear": "取消全选",
     "batch_set_status": "下载状态",
@@ -2466,10 +2709,11 @@ SIMPLIFIED: dict[str, str] = {
     "status_batch_updated": "已更新 {count} 门课程",
     "status_batch_deleted": "已把 {count} 门课程移到回收站",
     "form_section_basic": "基本信息",
-    "form_section_files": "云盘与文件",
+    "form_section_cloud": "云盘下载",
+    "form_section_files": "文件与备份",
     "form_section_purchase": "购买与状态",
-    "form_section_notes": "笔记与封面",
-    "form_section_outline": "课程介绍与大纲",
+    "form_section_notes": "笔记与大纲",
+    "form_nav_name": "课程资料分类",
     "form_description_label": "课程介绍：",
     "form_description_placeholder": "自动识别时会一并抓取，也可以手动粘贴...",
     "form_syllabus_label": "章节大纲：",
@@ -2490,7 +2734,7 @@ SIMPLIFIED: dict[str, str] = {
     "outline_overwrite_msg": "网页上的内容和当前的不同。覆盖后，原本的课程介绍与大纲会被替换。",
     "outline_overwrite_action": "覆盖",
     "form_archive_url_label": "个人归档：",
-    "form_archive_url_placeholder": "自己备份的位置，例如 Google 云端硬盘链接或 rclone 路径 gdrive:课程/…",
+    "form_archive_url_placeholder": "自己备份的位置，例如 Google 云端硬盘链接",
     "form_expires_label": "链接到期：",
     "form_date_unset": "未设置",
     "form_btn_clear_date": "清除",
@@ -2616,7 +2860,7 @@ SIMPLIFIED: dict[str, str] = {
     "upload_btn_clear_finished": "清除已完成",
     "upload_btn_copy_log": "复制日志",
     "upload_btn_close": "关闭",
-    "upload_log_title": "Rclone 上传进度与日志",
+    "upload_log_title": "上传进度与日志",
     "upload_idle": "目前没有进行中的上传",
     "upload_state_queued": "等待中",
     "upload_state_running": "上传中 {percent}%",
@@ -2639,7 +2883,7 @@ SIMPLIFIED: dict[str, str] = {
     "upload_quit_title": "上传仍在进行",
     "upload_quit_yes": "中断并退出",
     "upload_quit_no": "继续上传",
-    "upload_quit_msg": "还有 {count} 门课程正在上传或等待上传。\n\n现在退出会中断上传；下次再上传时，rclone 会跳过已经传完的文件。\n\n确定要退出吗？",
+    "upload_quit_msg": "还有 {count} 门课程正在上传或等待上传。\n\n现在退出会中断上传；下次再上传时，会跳过已经传完的文件。\n\n确定要退出吗？",
     "rclone_command_copied": "已复制 {count} 行 rclone 命令",
     "rclone_remote_missing_title": "尚未设置远程目标",
     "rclone_remote_missing_msg": "请先在“设置 → 云盘上传”填入 Rclone 的默认远程目标，例如 gdrive:Courses/。",
@@ -2657,6 +2901,66 @@ SIMPLIFIED: dict[str, str] = {
     "rclone_exit_8": "超过流量上限（代码 {code}）",
     "rclone_exit_9": "没有任何文件被传输（代码 {code}）",
     "rclone_exit_other": "rclone 退出代码 {code}",
+    "nav_section_cloud": "Google 云端硬盘",
+    "cloud_sign_in": "登录 Google",
+    "cloud_sign_in_hint": "登录后，把课程拖到这里的文件夹就能上传。",
+    "cloud_signing_in": "请在浏览器中完成登录…",
+    "cloud_offline_hint": "连不上 Google，先显示上次的文件夹。",
+    "cloud_all": "全部云盘文件夹",
+    "cloud_all_tip": "不按云盘文件夹筛选",
+    "cloud_folder_tip": "{path}\n把课程拖到这里就能上传",
+    "cloud_folder_tip_readonly": "{path}\n这个文件夹没有开放给你添加文件",
+    "cloud_add_tip": "新建或加入云盘文件夹",
+    "cloud_new_folder": "新建云盘文件夹…",
+    "cloud_new_subfolder": "在里面新建文件夹…",
+    "cloud_new_title": "新建云盘文件夹",
+    "cloud_pick_folders": "加入现有的云盘文件夹…",
+    "cloud_pick_title": "加入现有的云盘文件夹",
+    "cloud_pick_msg": "接下来会打开浏览器，请在 Google 的页面选择文件夹，可以一次选好几个。\n\n加入后可以把课程上传进去，但不会列出里面原有的文件和子文件夹；要用到的子文件夹请一起选择。",
+    "cloud_pick_action": "打开浏览器",
+    "cloud_rename": "重命名…",
+    "cloud_rename_title": "重命名云盘文件夹",
+    "cloud_open_folder": "在浏览器中打开",
+    "cloud_refresh": "刷新",
+    "cloud_upload_checked": "上传勾选的课程到这里（{count}）",
+    "cloud_upload_to": "上传到 Google 云端硬盘",
+    "cloud_confirm_title": "上传到“{name}”",
+    "cloud_confirm_count": "要上传 {count} 门课程的文件夹，共 {size}。",
+    "cloud_confirm_count_only": "要上传 {count} 门课程的文件夹。",
+    "cloud_confirm_count_partial": "要上传 {count} 门课程的文件夹。已知大小共 {size}，另外 {unknown} 门还没扫描过。",
+    "cloud_confirm_skipped": "另外 {count} 门没有可用的本地文件夹，或已经在上传，这次会跳过。",
+    "cloud_confirm_free": "云盘剩余空间：{size}。",
+    "cloud_confirm_note": "只会复制，不会删除电脑或云盘上的文件；云盘上同名但内容不同的文件会更新成电脑上的版本。",
+    "cloud_no_folder_title": "没有可以上传的文件夹",
+    "cloud_folder_unset": "“{title}”还没有指定电脑上的课程文件夹。",
+    "cloud_folder_lost": "找不到“{title}”的课程文件夹：\n{path}",
+    "cloud_folder_unset_many": "这 {count} 门课程都没有可用的课程文件夹，接下来会一门一门请你选。",
+    "cloud_folder_pick_note": "选好后会记到课程里，并接着上传到“{name}”。\n\n如果文件还在其他网盘，请先下载到电脑。",
+    "cloud_folder_pick": "选择文件夹…",
+    "cloud_folder_pick_title": "选择“{title}”的文件夹",
+    "cloud_resource_label": "Google 云端硬盘",
+    "cloud_signed_in": "已登录 Google 云端硬盘：{email}",
+    "cloud_signed_out": "已退出登录，云盘上的文件都还在。",
+    "cloud_sign_out": "退出登录",
+    "cloud_page_ok_title": "登录完成",
+    "cloud_page_ok_text": "可以关闭这个标签页，回到课程收藏簿。",
+    "cloud_page_failed_title": "没有完成登录",
+    "cloud_page_failed_text": "可以关闭这个标签页，回到课程收藏簿再试一次。",
+    "cloud_err_offline": "连不上 Google，请检查网络后再试一次",
+    "cloud_err_signed_out": "Google 登录已失效，请重新登录",
+    "cloud_err_full": "Google 云端硬盘的空间不够",
+    "cloud_err_gone": "找不到这个云盘文件夹，可能已经被删除",
+    "cloud_err_busy": "Google 目前繁忙，请稍后再试",
+    "cloud_err_denied": "没有完成 Google 登录",
+    "cloud_err_timed_out": "等待登录的时间太久，已经取消",
+    "cloud_err_wrong_account": "选到了不同的 Google 账号，请改用原本登录的账号",
+    "cloud_err_browser": "无法打开浏览器，请先设置默认浏览器",
+    "cloud_err_other": "Google 云端硬盘发生错误，详情请看错误日志",
+    "cloud_err_files": "{count} 个文件没有传成功，详情请看上传日志",
+    "settings_cloud_desc_out": "登录后，可以直接把课程上传到自己的云端硬盘。",
+    "settings_rclone_section": "用 rclone 上传到其他云盘（进阶；只用 Google 云端硬盘的话不必设置）",
+    "settings_cloud_desc_in": "{email}，已使用 {used}，共 {total}",
+    "settings_cloud_desc_in_unlimited": "{email}，已使用 {used}",
     "settings_rclone_group": "云盘上传",
     "settings_rclone_path_label": "rclone 程序",
     "settings_rclone_auto": "自动查找",
@@ -2722,6 +3026,10 @@ SIMPLIFIED: dict[str, str] = {
     "filter_search_outlines_tip": "搜索时一并对比课程介绍与章节大纲",
     "settings_language_label": "语言／Language",
     "settings_language_restart": "重启 CourseShelf 后才会应用新语言。",
+    "settings_autostart_label": "开机时自动启动",
+    "settings_autostart_desc": "登录 Windows 后，自动打开课程收藏簿。",
+    "settings_autostart_unavailable": "安装版才能使用这个功能。",
+    "settings_autostart_failed": "没有设置成功：{error}",
     "settings_language_changed": "界面语言已改为 {language}，重启 CourseShelf 后应用",
     "price_free": "免费",
     "badge_sub_zh_tw": "繁中",
@@ -2769,6 +3077,20 @@ SIMPLIFIED: dict[str, str] = {
     "step_upload": "上传",
     "step_archive": "归档",
     "step_dual_backup": "双备份",
+    "board_lane_download": "待下载",
+    "board_hint_download": "下一步：下载到电脑",
+    "board_hint_extract": "下一步：解压与整理",
+    "board_hint_upload": "下一步：上传到云盘",
+    "board_hint_cloud": "下一步：备份到硬盘",
+    "board_hint_archive": "硬盘 {drive} · 双备份 {dual}",
+    "board_lane_tip": "{name}：{count} 门，占 {percent}%",
+    "board_empty": "把课程拖到这里",
+    "board_moved_one": "已把“{title}”移到“{lane}”",
+    "board_moved_many": "已把 {count} 门课移到“{lane}”",
+    "board_undo": "撤销移动",
+    "board_undone": "已恢复到原来的状态",
+    "board_check_lane": "勾选这一栏的 {count} 门课",
+    "board_uncheck_lane": "取消勾选这一栏",
     "step_accessible": "保存流程：已完成 {done}／{total} 步，当前“{name}”",
     "drawer_section_steps": "保存流程",
     "drawer_step_of": "第 {step} 步 · 共 {total} 步",

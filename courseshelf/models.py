@@ -63,6 +63,14 @@ class WindowMaterial(str, Enum):
     ACRYLIC = "acrylic"  # 清透玻璃：透出視窗後面的畫面
 
 
+class AnimationMode(str, Enum):
+    """視窗、選單與面板要不要播放過場動畫。"""
+
+    ON = "on"
+    SYSTEM = "system"  # 照 Windows 的「動畫效果」
+    OFF = "off"
+
+
 class CopyListMode(str, Enum):
     URL_AND_TITLE = "url"
     CLOUD_AND_TITLE = "cloud"
@@ -235,6 +243,7 @@ def normalize_iso_date(value: str) -> str:
 MAX_RATING = 5
 # 卡片的理想寬度（像素）；實際寬度會再撐滿整排，清單的列高依同樣的比例變化
 CARD_SIZE_MIN, CARD_SIZE_DEFAULT, CARD_SIZE_MAX = 140, 204, 360
+BOARD_SCALE_MIN, BOARD_SCALE_DEFAULT, BOARD_SCALE_MAX = 50, 100, 180  # 看板卡片的大小（%）；100 是五欄剛好放滿
 
 
 def normalize_rating(value: object) -> int:
@@ -486,6 +495,7 @@ class QuickViewCounts:
     pending_work: int = 0
     needs_refill: int = 0
     cloud: int = 0
+    board: int = 0
     trash: int = 0
 
 

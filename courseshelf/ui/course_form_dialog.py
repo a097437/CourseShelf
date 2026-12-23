@@ -7,7 +7,7 @@ from typing import Callable
 
 from PySide6.QtCore import QSize, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QDoubleValidator, QDragEnterEvent, QDropEvent, QKeySequence, QShortcut
-from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QTextEdit, QVBoxLayout, QWidget
 
 from courseshelf.db import CourseDatabase, utc_now_iso
 from courseshelf.i18n import S
@@ -27,9 +27,9 @@ from courseshelf.models import (
     WebPageMetadata,
     format_iso_to_local,
 )
+from courseshelf.ui.category_pages import CategoryPages
 from courseshelf.ui.fluent import (
     ButtonStyle,
-    ClearScroll,
     Notice,
     Role,
     button,
@@ -40,7 +40,7 @@ from courseshelf.ui.fluent import (
     line_edit,
     text_box,
 )
-from courseshelf.ui.form_widgets import FormCard, OptionalDateField, ResourceTable, hbox, vbox
+from courseshelf.ui.form_widgets import FormCard, OptionalDateField, ResourceTable, half, hbox, vbox
 from courseshelf.ui.image_drop import ImagePickerWidget, extract_clipboard_image_bytes
 from courseshelf.ui.messages import confirm, inform
 from courseshelf.ui.star_rating import StarRating
@@ -53,6 +53,8 @@ from courseshelf.url_parser import (
     parse_course_url,
 )
 from courseshelf.web_fetcher import fetch_course_outline, fetch_course_web_info
+
+SIDE_WIDTH = 240  # 左邊的封面與分類
 
 WebFetcherFn = Callable[..., WebPageMetadata]
 ImageOcrFn = Callable[..., ImageOcrResult]
@@ -201,6 +203,10 @@ class CourseFormDialog(WorkDialog):
     """新增或編輯單門課程的對話框。"""
 
     AUTO_FETCH_DEBOUNCE_MS = 450
+    PAGE_BASIC = "basic"
+    PAGE_FILES = "files"
+    PAGE_PURCHASE = "purchase"
+    PAGE_NOTES = "notes"
 
     def __init__(
         self,
@@ -260,8 +266,8 @@ class CourseFormDialog(WorkDialog):
         self._auto_fetch_timer.timeout.connect(self._trigger_auto_fetch_for_current_url)
 
         usable_height = max(400, self.screen().availableGeometry().height() - 64)
-        self.setMinimumSize(600, min(520, usable_height))
-        self.fit_to_screen(QSize(760, 820))
+        self.setMinimumHeight(min(520, usable_height))
+        self.fit_to_screen(QSize(940, 660))
         self.setAcceptDrops(True)
 
         self._build_ui()
@@ -271,13 +277,7 @@ class CourseFormDialog(WorkDialog):
             initial_cloud_text=initial_cloud_text,
             initial_image_bytes=initial_image_bytes,
         )
-
-    def _fit_width_to_form(self, form_host: QWidget, scroll: ClearScroll) -> None:
-        """表單最窄寬度超過預設寬度時（例如英文介面）把視窗加寬，避免出現橫向捲軸；不超過螢幕可用寬度。"""
-        needed = form_host.minimumSizeHint().width() + scroll.verticalScrollBar().sizeHint().width()
-        if needed > self.width():
-            self.fit_to_screen(QSize(needed, self.height()))
-        self.setMinimumWidth(min(needed, self.width()))
+        self._opened_with = self._edits()
 
     @property
     def result_input(self) -> CourseInput | None:
@@ -291,35 +291,56 @@ class CourseFormDialog(WorkDialog):
     def delete_requested(self) -> bool:
         return self._delete_requested
 
+    def reject(self) -> None:
+        """取消、Esc 與右上角的關閉都會到這裡；改過的內容分散在四頁，先問過再放棄。"""
+        if self._edits() != self._opened_with and not confirm(
+            self, S.form_discard_title, S.form_discard_msg, S.form_discard_action, cancel=S.form_discard_cancel
+        ):
+            return
+        super().reject()
+
     def done(self, result: int) -> None:
         self._closed = True
         self._auto_fetch_timer.stop()
         super().done(result)
 
     def _build_ui(self) -> None:
-        # 可捲動表單容器，確保在小螢幕下不超出高度
-        scroll = ClearScroll(self)
-        scroll.setHorizontalScrollMode(ClearScroll.ScrollMode.Disabled)
-        scroll.setWidgetResizable(True)
-        host = QWidget(scroll)
-        cards = QVBoxLayout(host)
-        cards.setContentsMargins(MARGIN, 4, MARGIN, 16)
-        cards.setSpacing(12)
+        """左邊固定顯示封面與分類，右邊一次只顯示一頁；新增課程時要填的都在第一頁。"""
+        self.pages = CategoryPages(self, S.form_nav_name)
+        self.nav = self.pages.nav
+        cards = [
+            *self._build_basic_page(),
+            self._build_files_page(),
+            self._build_purchase_page(),
+            self._build_notes_page(),
+        ]
+        FormCard.align(*cards)
 
-        basic = self._build_basic_card(host)
-        files = self._build_files_card(host)
-        purchase = self._build_purchase_card(host)
-        notes = self._build_notes_card(host)
-        outline = self._build_outline_card(host)
-        FormCard.align(basic, files, purchase, notes, outline)
-        for card in (basic, files, purchase, notes, outline):
-            cards.addWidget(card)
-        cards.addStretch(1)
+        side = vbox(self._build_image_picker(), spacing=16)
+        self.nav.setFixedWidth(SIDE_WIDTH)
+        side.addWidget(self.nav)
+        side.addStretch(1)
+        # 雲端連結和課程網址都可能重複，放在分類外面，切到哪一頁都看得到
+        self.dup_notice = Notice(self, Tone.CAUTION)
+        notice_row = hbox((self.dup_notice, 1))
+        notice_row.setContentsMargins(16, 0, MARGIN, 0)
+        main = QVBoxLayout()
+        main.setSpacing(12)
+        main.addLayout(notice_row)
+        main.addWidget(self.pages, 1)
 
-        scroll.setWidget(host)
-        self.body.setContentsMargins(0, 8, 0, 0)
-        self.body.addWidget(scroll)
-        self._fit_width_to_form(host, scroll)
+        columns = QHBoxLayout()
+        columns.setSpacing(4)
+        columns.addLayout(side)
+        columns.addLayout(main, 1)
+        self.body.setContentsMargins(MARGIN, 16, 0, 0)
+        self.body.addLayout(columns)
+        # 英文的欄位名稱較長：視窗加寬到不會切到欄位，但不超過螢幕
+        needed = MARGIN + SIDE_WIDTH + columns.spacing() + self.pages.content_width()
+        if needed > self.width():
+            self.fit_to_screen(QSize(needed, self.height()))
+        self.setMinimumWidth(min(needed, self.width()))
+        self.pages.show_page(self.PAGE_BASIC)
 
         if self._editing_course is not None:
             self.btn_delete = button(S.form_btn_delete, self, icon="trash", on_click=self._on_delete_clicked)
@@ -334,13 +355,22 @@ class CourseFormDialog(WorkDialog):
         self.cloud_url_edit.textChanged.connect(self._on_cloud_url_changed)
         self.instructor_edit.textChanged.connect(self._sync_placeholder_preview)
         self.title_edit.textChanged.connect(self._sync_placeholder_preview)
+        self.title_edit.textChanged.connect(lambda: self._show_title_error(""))
+        for edit in (self.url_edit, self.cloud_url_edit, self.archive_url_edit, self.local_folder_edit):
+            edit.textChanged.connect(edit.setToolTip)  # 太長時看得到完整內容
 
         paste_img_shortcut = QShortcut(QKeySequence.StandardKey.Paste, self)
         paste_img_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
         paste_img_shortcut.activated.connect(self._on_window_paste_shortcut)
 
-    def _build_basic_card(self, host: QWidget) -> FormCard:
-        card = FormCard(host, S.form_section_basic)
+    def _page_card(self, page: QWidget, title: str = "") -> FormCard:
+        card = FormCard(page, title)
+        page.layout().addWidget(card)
+        return card
+
+    def _build_basic_page(self) -> tuple[FormCard, FormCard]:
+        page = self.pages.add_page(self.PAGE_BASIC, S.form_section_basic, "info")
+        card = self._page_card(page)
 
         # 課程網址＋自動辨識按鈕＋狀態與重複提醒
         self.url_edit = line_edit(card, placeholder=S.form_url_placeholder, clear=True)
@@ -350,19 +380,20 @@ class CourseFormDialog(WorkDialog):
         )
         self.url_info_label = label("", card, Role.Caption, secondary=True, wrap=True)
         self.url_info_label.hide()
-        self.dup_notice = Notice(card, Tone.CAUTION)
-        url_box = vbox(self.url_info_label, self.dup_notice)
+        url_box = vbox(self.url_info_label)
         url_box.insertLayout(0, hbox((self.url_edit, 1), self.btn_fetch_web))
         card.row(S.form_url_label, url_box)
+
+        self.title_edit = line_edit(card, placeholder=S.form_title_placeholder)
+        self.title_error = Notice(card, Tone.CRITICAL)
+        card.row(S.form_title_label, vbox(self.title_edit, self.title_error))
+        self.title_edit.setAccessibleName(S.form_title_label.rstrip("：: "))
 
         self.instructor_edit = line_edit(card, placeholder=S.form_instructor_placeholder)
         instructors = self._db.list_all_instructors()
         if instructors:
             self.instructor_edit.setCompleter(completer(instructors, self.instructor_edit))
         card.row(S.form_instructor_label, self.instructor_edit)
-
-        self.title_edit = line_edit(card, placeholder=S.form_title_placeholder)
-        card.row(S.form_title_label, self.title_edit)
 
         self.price_edit = line_edit(card, placeholder=S.form_price_placeholder)
         self.price_edit.setAccessibleName(S.form_price_label.rstrip("：: "))
@@ -375,11 +406,13 @@ class CourseFormDialog(WorkDialog):
         self.tags_edit = CommaTagLineEdit(self._db.list_all_tag_names(), card)
         self.tags_edit.setPlaceholderText(S.form_tags_placeholder)
         card.row(S.form_tags_label, self.tags_edit)
-        return card
+        page.layout().addSpacing(6)
+        cloud = self._build_cloud_card(page)
+        page.layout().addStretch(1)
+        return card, cloud
 
-    def _build_files_card(self, host: QWidget) -> FormCard:
-        card = FormCard(host, S.form_section_files)
-
+    def _build_cloud_card(self, page: QWidget) -> FormCard:
+        card = self._page_card(page, S.form_section_cloud)
         # 雲端連結（百度網盤／Google Drive 分享文自動拆解）
         self.cloud_url_edit = line_edit(card, placeholder=S.form_cloud_url_placeholder, clear=True)
         self.cloud_url_edit.setAccessibleName(S.form_cloud_url_label.rstrip("：: "))
@@ -391,23 +424,16 @@ class CourseFormDialog(WorkDialog):
         self.cloud_passcode_edit.setAccessibleName(S.form_cloud_passcode_label.rstrip("：: "))
         self.archive_password_edit = line_edit(card, placeholder=S.form_archive_pwd_placeholder)
         self.archive_password_edit.setAccessibleName(S.form_archive_pwd_label.rstrip("：: "))
-        archive_label = label(S.form_archive_pwd_label, card)
-        card.row(
-            S.form_cloud_passcode_label,
-            hbox((self.cloud_passcode_edit, 1), archive_label, (self.archive_password_edit, 2)),
-        )
+        card.row(S.form_cloud_passcode_label, half(self.cloud_passcode_edit))
+        card.row(S.form_archive_pwd_label, self.archive_password_edit)
 
         self.expires_field = OptionalDateField(card)
-        card.row(S.form_expires_label, self.expires_field)
+        card.row(S.form_expires_label, half(self.expires_field))
+        return card
 
-        # 額外資源（筆刷包、字幕補丁、第二個分享連結…）
-        self.resource_table = ResourceTable(card)
-        hint = label(S.form_resources_hint, card, Role.Caption, secondary=True, wrap=True)
-        card.row(S.form_resources_label, vbox(self.resource_table, hint))
-
-        # 個人歸檔連結（與賣家來源分開）
-        self.archive_url_edit = line_edit(card, placeholder=S.form_archive_url_placeholder, clear=True)
-        card.row(S.form_archive_url_label, self.archive_url_edit)
+    def _build_files_page(self) -> FormCard:
+        page = self.pages.add_page(self.PAGE_FILES, S.form_section_files, "drive")
+        card = self._page_card(page)
 
         self.local_folder_edit = line_edit(card, placeholder=S.form_local_folder_placeholder, clear=True)
         self.local_folder_edit.setAccessibleName(S.form_local_folder_label.rstrip("：: "))
@@ -419,64 +445,78 @@ class CourseFormDialog(WorkDialog):
         labels = [("", None), *((tc.name, None) for tc in self._db.list_media_label_counts())]
         self.media_label_combo = combo(card, labels, editable=True, placeholder=S.form_media_placeholder)
         self.media_label_combo.setAccessibleName(S.form_media_label.rstrip("：: "))
-        self.media_label_combo.setMinimumWidth(200)
-        card.row(S.form_media_label, hbox(self.media_label_combo))
+        card.row(S.form_media_label, half(self.media_label_combo))
+
+        # 個人歸檔連結（與賣家來源分開）
+        self.archive_url_edit = line_edit(card, placeholder=S.form_archive_url_placeholder, clear=True)
+        card.row(S.form_archive_url_label, self.archive_url_edit)
+
+        # 額外資源（筆刷包、字幕補丁、第二個分享連結…）
+        self.resource_table = ResourceTable(card)
+        hint = label(S.form_resources_hint, card, Role.Caption, secondary=True, wrap=True)
+        card.row(S.form_resources_label, vbox(self.resource_table, hint))
+        page.layout().addStretch(1)
         return card
 
-    def _build_purchase_card(self, host: QWidget) -> FormCard:
-        card = FormCard(host, S.form_section_purchase)
+    def _build_purchase_page(self) -> FormCard:
+        page = self.pages.add_page(self.PAGE_PURCHASE, S.form_section_purchase, "checklist")
+        card = self._page_card(page)
 
         self.ownership_combo = _options_combo(card, ownership_options(), S.form_ownership_label)
+        card.row(S.form_ownership_label, half(self.ownership_combo))
+
         self.channel_edit = line_edit(card, placeholder=S.form_channel_placeholder)
-        self.channel_edit.setAccessibleName(S.form_channel_label.rstrip("：: "))
         channels = self._db.list_purchase_channels()
         if channels:
             self.channel_edit.setCompleter(completer(channels, self.channel_edit))
-        channel_label = label(S.form_channel_label, card)
-        card.row(S.form_ownership_label, hbox(self.ownership_combo, channel_label, (self.channel_edit, 1)))
+        card.row(S.form_channel_label, self.channel_edit)
 
         self.purchase_date_field = OptionalDateField(card)
-        card.row(S.form_purchase_date_label, self.purchase_date_field)
+        card.row(S.form_purchase_date_label, half(self.purchase_date_field))
 
         self.download_status_combo = _options_combo(card, download_status_options(), S.filter_download_name)
         self.watch_status_combo = _options_combo(card, watch_status_options(), S.filter_watch_name)
         card.row(S.form_status_row_label, hbox((self.download_status_combo, 1), (self.watch_status_combo, 1)))
 
         self.integrity_combo = _options_combo(card, integrity_status_options(), S.form_integrity_label)
-        card.row(S.form_integrity_label, hbox(self.integrity_combo))
+        card.row(S.form_integrity_label, half(self.integrity_combo))
 
         self.subtitle_combo = _options_combo(card, subtitle_type_options(), S.filter_attr_name)
         self.chk_has_assets = check(S.attr_has_assets_full, card)
-        card.row(S.form_attr_row_label, hbox((self.subtitle_combo, 1), self.chk_has_assets))
+        attributes = vbox(self.chk_has_assets)
+        attributes.insertLayout(0, half(self.subtitle_combo))
+        card.row(S.form_attr_row_label, attributes)
 
         self.rating = StarRating(card, self._editing_course.rating if self._editing_course else 0)
         card.row(S.form_rating_label, hbox(self.rating))
+        page.layout().addStretch(1)
         return card
 
-    def _build_notes_card(self, host: QWidget) -> FormCard:
-        card = FormCard(host, S.form_section_notes)
-        self.notes_edit = text_box(card, S.form_notes_placeholder, lines=(4, 8))
-        card.row(S.form_notes_label, self.notes_edit)
-
-        # 課程封面（附「擷取網頁截圖」與「辨識圖片文字」按鈕）
+    def _build_image_picker(self) -> ImagePickerWidget:
+        """課程封面，附「擷取網頁截圖」與「辨識圖片文字」。"""
         self.image_picker = ImagePickerWidget(
             self._image_store,
             existing_filename=self._editing_course.image_filename if self._editing_course else "",
             enable_web_screenshot=True,
             enable_image_ocr=True,
-            parent=card,
+            parent=self,
         )
+        self.image_picker.setFixedWidth(SIDE_WIDTH)
+        self.image_picker.setAccessibleName(S.form_image_label.rstrip("：: "))
         self.image_picker.screenshot_requested.connect(lambda: self.start_web_fetch(force_screenshot=True))
         self.image_picker.ocr_requested.connect(self.start_image_ocr)
         self.image_picker.user_image_loaded.connect(self._on_user_image_loaded)
-        card.row(S.form_image_label, self.image_picker)
-        return card
+        return self.image_picker
 
-    def _build_outline_card(self, host: QWidget) -> FormCard:
-        card = FormCard(host, S.form_section_outline)
-        self.description_edit = text_box(card, S.form_description_placeholder, lines=(3, 8))
+    def _build_notes_page(self) -> FormCard:
+        page = self.pages.add_page(self.PAGE_NOTES, S.form_section_notes, "edit")
+        card = self._page_card(page)
+        self.notes_edit = text_box(card, S.form_notes_placeholder, lines=(3, 6))
+        card.row(S.form_notes_label, self.notes_edit)
+
+        self.description_edit = text_box(card, S.form_description_placeholder, lines=(3, 6))
         card.row(S.form_description_label, self.description_edit)
-        self.syllabus_edit = text_box(card, S.form_syllabus_placeholder, lines=(4, 14))
+        self.syllabus_edit = text_box(card, S.form_syllabus_placeholder, lines=(4, 10))
         self.btn_fetch_outline = button(
             S.form_btn_fetch_outline, card, tip=S.form_btn_fetch_outline_tip, on_click=self.start_outline_fetch
         )
@@ -490,6 +530,7 @@ class CourseFormDialog(WorkDialog):
         if self._saved_snapshot.captured_at:
             date_text = format_iso_to_local(self._saved_snapshot.captured_at)[:10]
             self.outline_status.setText(S.outline_captured_at.format(date=date_text))
+        page.layout().addStretch(1)
         return card
 
     @staticmethod
@@ -553,8 +594,10 @@ class CourseFormDialog(WorkDialog):
                     QTimer.singleShot(0, self, self.start_image_ocr)
 
         self._sync_placeholder_preview()
-        if not self.title_edit.text().strip():
-            self.title_edit.setFocus()
+        for edit in self.findChildren(QLineEdit):
+            edit.setCursorPosition(0)  # 網址和路徑太長時，從開頭顯示
+        # 編輯時不要停在文字欄位：打開就被全選，不小心按到鍵會蓋掉名稱
+        (self.nav if self.title_edit.text().strip() else self.title_edit).setFocus()
 
     def _on_browse_folder(self) -> None:
         start_dir = self.local_folder_edit.text().strip()
@@ -848,7 +891,6 @@ class CourseFormDialog(WorkDialog):
         url = self.url_edit.text().strip()
         if not looks_like_url(url):
             self.outline_status.setText(S.outline_need_url)
-            self.url_edit.setFocus()
             return
         self._active_outline_id += 1
         self.btn_fetch_outline.setEnabled(False)
@@ -998,21 +1040,33 @@ class CourseFormDialog(WorkDialog):
             return None
 
     def _on_save_clicked(self) -> None:
-        title = self.title_edit.text().strip()
-        if not title:
-            inform(self, S.validation_title_required_title, S.validation_title_required_msg)
+        if not self.title_edit.text().strip():
+            self.pages.show_page(self.PAGE_BASIC)
+            self._show_title_error(S.validation_title_required)
             self.title_edit.setFocus()
             return
 
         saved_img_name, deleted_old = self.image_picker.commit_changes()
         self._deleted_old_image = deleted_old
-        self._result_input = CourseInput(
-            title=title,
+        self._result_input = self._current_input(saved_img_name, self._snapshot_to_save())
+        self.accept()
+
+    def _show_title_error(self, text: str) -> None:
+        self.title_error.setText(text)
+        self.title_edit.setAccessibleDescription(text)
+
+    def _edits(self) -> tuple:
+        """目前填的所有內容，用來判斷有沒有還沒儲存的修改。"""
+        return self._current_input("", None), self._outline_texts(), self.image_picker.state()
+
+    def _current_input(self, image_filename: str, snapshot: CourseSnapshot | None) -> CourseInput:
+        return CourseInput(
+            title=self.title_edit.text().strip(),
             instructor=self.instructor_edit.text().strip(),
             url=self.url_edit.text().strip(),
             tags=self.tags_edit.get_tags(),
             notes=self.notes_edit.toPlainText().strip(),
-            image_filename=saved_img_name,
+            image_filename=image_filename,
             price_amount=self._parse_price_input(),
             price_currency=str(self.currency_combo.currentData() or CurrencyCode.TWD.value),
             cloud_url=self.cloud_url_edit.text().strip(),
@@ -1035,10 +1089,9 @@ class CourseFormDialog(WorkDialog):
             integrity_status=str(self.integrity_combo.currentData() or IntegrityStatus.UNKNOWN.value),
             archive_media_label=self.media_label_combo.currentText().strip(),
             resources=self.resource_table.resources(),
-            snapshot=self._snapshot_to_save(),
+            snapshot=snapshot,
             rating=self.rating.rating(),
         )
-        self.accept()
 
     def _on_delete_clicked(self) -> None:
         if self._editing_course is None:
@@ -1048,6 +1101,9 @@ class CourseFormDialog(WorkDialog):
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         self.image_picker.dragEnterEvent(event)
+
+    def dragLeaveEvent(self, event) -> None:
+        self.image_picker.dragLeaveEvent(event)
 
     def dropEvent(self, event: QDropEvent) -> None:
         self._image_is_auto_fetched = False

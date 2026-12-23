@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 import json
+import math
 
 import fluentqt
 from PySide6.QtCore import QFile, QIODevice, QPointF, QRectF, Qt
@@ -25,26 +26,37 @@ ICONS: dict[str, str] = {
     "ascending": "arrow_up",
     "alert": "error_circle",
     "backup": "archive",
+    "board": "grid_kanban",
     "check": "checkmark",
     "checklist": "task_list_ltr",
     "clock": "clock",
     "close": "dismiss",
     "cloud": "cloud",
+    "cloud_drive": "cloud_sync",
+    "collapse": "panel_left_contract",
     "color": "color",
     "copy": "copy",
     "descending": "arrow_down",
+    "download": "arrow_download",
     "drive": "hard_drive",
     "edit": "edit",
+    "expand": "panel_left_expand",
     "extract": "folder_zip",
     "filter": "filter",
     "folder": "folder",
+    "health": "heart_pulse",
     "heart": "heart",
+    "help": "question",
     "info": "info",
     "library": "library",
+    "maximize": "maximize",
+    "minimize": "subtract",
     "more": "more_horizontal",
+    "next": "arrow_right",
     "open": "open",
     "options": "options",
     "panel": "panel_right",
+    "reload": "arrow_clockwise",
     "scan": "folder_search",
     "shuffle": "arrow_shuffle",
     "star": "star",
@@ -57,6 +69,7 @@ ICONS: dict[str, str] = {
     "trash": "delete",
     "tree": "text_bullet_list_tree",
     "unfiled": "folder_prohibited",
+    "unmaximize": "square_multiple",
     "upload": "cloud_arrow_up",
 }
 # 主題色系選單用的實心色塊，不是 Fluent 圖示
@@ -112,6 +125,11 @@ def outline_and_filled(name: str) -> tuple[QPainterPath, QPainterPath]:
     return outline, filled
 
 
+def nearest_pixel(value: float) -> int:
+    """四捨五入到螢幕像素。不用 round()：它遇到 .5 會取偶數，同一張卡片畫在不同地方時會差一個像素。"""
+    return math.floor(value + 0.5)
+
+
 def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None:
     """在 rect 正中央畫出指定圖示。"""
     side = min(rect.width(), rect.height())
@@ -122,7 +140,7 @@ def draw_icon(painter: QPainter, name: str, rect: QRectF, color: QColor) -> None
     from_device, invertible = to_device.inverted()
     if invertible:
         point = to_device.map(origin)
-        origin = from_device.map(QPointF(round(point.x()), round(point.y())))
+        origin = from_device.map(QPointF(nearest_pixel(point.x()), nearest_pixel(point.y())))
 
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)

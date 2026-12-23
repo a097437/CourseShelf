@@ -31,6 +31,12 @@ ACRYLIC_OVER = {
     Theme.Dark: "#383838 #919191 #646464 #ff0707 #00b700 #2828ff #989800 #01a9a7 #db03e2 #545454".split(),
 }
 
+# 主視窗的玻璃底板（ui/glass_plate.py）在黑、白、灰、紅、綠、藍、黃、青、洋紅上的實際顏色（2026-12-23 量測）
+PLATE_OVER = {
+    Theme.Light: "#8a8a8a #ffffff #c5c5c5 #ff8a8a #8aff8a #8a8aff #ffff8a #8affff #ff8aff".split(),
+    Theme.Dark: "#090909 #909090 #4d4d4d #900909 #099009 #090990 #909009 #099090 #900990".split(),
+}
+
 
 def _over(top: str, base: str) -> str:
     return theme._over(top, base)
@@ -77,20 +83,38 @@ def make_window(qapp, tmp_path):
 @pytest.mark.parametrize("mode", [Theme.Light, Theme.Dark])
 def test_text_stays_readable_at_maximum_transparency(qapp, mode, family) -> None:
     c = theme_colors(mode, family, WindowMaterial.ACRYLIC, 100)
-    for behind in ACRYLIC_OVER[mode]:
+    for behind in ACRYLIC_OVER[mode] + PLATE_OVER[mode]:
         window = _over(c.glass_window, behind)
         row = _over(c.subtle_hover, window)
-        surface = _over(c.glass_surface, window)
+        surface = _over(c.glass_surface, window)  # 右側詳細面板；中間的課程清單直接放在視窗底色上
         pairs = {
             "導覽": (c.text_primary, row),
             "導覽數量": (c.text_secondary, row),
-            "內容次要文字": (c.text_secondary, surface),
-            "內容強調文字": (c.text_accent, surface),
+            "內容次要文字": (c.text_secondary, window),
+            "頂部按鈕": (c.text_primary, _over(c.control_hover, window)),
+            "面板次要文字": (c.text_secondary, surface),
+            "面板強調文字": (c.text_accent, surface),
             "標籤": (c.pill_fg, _over(c.pill_bg, surface)),
             "強調膠囊": (c.text_accent, c.accent_subtle),
         }
         low = {name: round(_contrast(*pair), 2) for name, pair in pairs.items() if _contrast(*pair) < 4.5}
         assert low == {}, f"{mode.name} {family.value} 背景 {behind}"
+
+
+@pytest.mark.parametrize("family", list(ColorFamily))
+@pytest.mark.parametrize("mode", [Theme.Light, Theme.Dark])
+def test_wallpaper_glass_stays_readable(qapp, mode, family) -> None:
+    """柔和玻璃的底板：桌布最暗與最亮時，文字仍然清楚。"""
+    c = theme_colors(mode, family, WindowMaterial.MICA, 100)
+    red, green, blue, opacity = c.plate_tint
+    plate = QColor(red, green, blue, round(opacity * 255)).name(QColor.NameFormat.HexArgb)
+    for wallpaper in ("#000000", "#ffffff"):
+        window = _over(c.glass_window, _over(plate, wallpaper))
+        surface = _over(c.glass_surface, window)
+        row = _over(c.subtle_hover, window)
+        pairs = ((c.text_primary, row), (c.text_secondary, row), (c.text_secondary, window),
+                 (c.text_secondary, surface), (c.text_accent, surface))
+        assert [round(_contrast(*pair), 2) for pair in pairs if _contrast(*pair) < 4.5] == [], wallpaper
 
 
 @pytest.mark.parametrize("material", [WindowMaterial.MICA, WindowMaterial.ACRYLIC])
@@ -174,6 +198,19 @@ def test_surfaces_let_the_backdrop_through(qapp) -> None:
     assert _alpha_of(surface) == pytest.approx(QColor(colors.glass_surface).alpha(), abs=2)
     nav.set_glass(colors)
     assert _alpha_of(nav) == pytest.approx(QColor(colors.glass_window).alpha(), abs=2)
+
+
+def test_title_bar_gets_the_window_tint_back(qapp, make_window, glass_available) -> None:
+    """FluentQt 的標題列會把自己擦成全透明；沒補底色時，頂部會變成另一條顏色。"""
+    win = make_window(initial_material=WindowMaterial.ACRYLIC, initial_transparency=60)
+    under = win.title_underlay
+    assert under.geometry() == win.titleBar().rect() and under.isVisible()
+    assert _alpha_of(under) == pytest.approx(QColor(win.theme_manager.colors.glass_window).alpha(), abs=2)
+    win.resize(win.width() + 60, win.height())
+    qapp.processEvents()
+    assert under.geometry() == win.titleBar().rect()
+    win.theme_manager.set_material(WindowMaterial.SOLID)
+    assert not under.isVisible()
 
 
 @pytest.mark.parametrize(("raw", "expected"), [(250, 100), (-5, 0), ("abc", 60), (None, 60), (35, 35)])

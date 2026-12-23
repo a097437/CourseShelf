@@ -10,6 +10,7 @@ from courseshelf.hanzi import fold
 from courseshelf.i18n import S
 from courseshelf.models import CopyImageMode, CopyListMode, Course
 from courseshelf.ui.command_bar import FlowBar
+from courseshelf.ui import motion
 from courseshelf.ui.fluent import ButtonStyle, Grid, Role, button, combo, label, line_edit
 from courseshelf.ui.form_widgets import hbox
 from courseshelf.ui.work_dialog import WorkDialog
@@ -177,6 +178,7 @@ class CopySelectDialog(WorkDialog):
         self.btn_copy_cloud.setEnabled(checked > 0)
 
     def _set_states(self, decide) -> None:
+        motion.changing(self.table)
         # 一次改幾百列時不逐列更新數量與畫面
         self.table.cells.blockSignals(True)
         try:

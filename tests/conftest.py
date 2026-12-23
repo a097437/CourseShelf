@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 import sys
@@ -14,17 +15,25 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 # 避免一般介面測試在背景發送真實網路請求或啟動無頭瀏覽器
 os.environ.setdefault("COURSESHELF_DISABLE_AUTO_WEB_FETCH", "1")
+# 測試不可用到真正的 Google 登入代碼；需要時由測試自己換成模擬的
+os.environ["COURSESHELF_GOOGLE_CLIENT"] = str(Path(__file__).with_name("no-google-client.json"))
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+import fluentqt
 from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
 
+from courseshelf import autostart
 from courseshelf.db import CourseDatabase
 from courseshelf.image_store import ImageStore
+from courseshelf.models import AnimationMode
 from courseshelf.paths import DataPaths
+from courseshelf.ui import motion
+from film import Film
 
 
 @pytest.fixture(scope="session")
@@ -58,6 +67,22 @@ def image_store(temp_paths: DataPaths) -> ImageStore:
 
 
 @pytest.fixture(autouse=True)
+def _own_startup_list(monkeypatch: pytest.MonkeyPatch):
+    """不可動到使用者真正的開機啟動清單：測試改用自己的位置，結束後刪除。"""
+    root = rf"Software\CourseShelf-Tests-{os.getpid()}"
+    keys = [rf"{root}\Run", rf"{root}\StartupApproved"]
+    monkeypatch.setattr(autostart, "RUN_KEY", keys[0])
+    monkeypatch.setattr(autostart, "APPROVED_KEY", keys[1])
+    yield
+    if sys.platform == "win32":
+        import winreg
+
+        for key in [*keys, root]:
+            with contextlib.suppress(FileNotFoundError):
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+
+
+@pytest.fixture(autouse=True)
 def _destroy_leftover_windows():
     """每個測試結束後銷毀還留著的視窗。
 
@@ -77,3 +102,51 @@ def _destroy_leftover_windows():
             widget.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     app.processEvents()
+
+
+@pytest.fixture
+def desktop_font(qapp):
+    # Windows 離屏模式可能以等寬方框代替所有字元。
+    original = qapp.font()
+    ids = []
+    try:
+        fonts = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+        for filename in ("msjh.ttc", "msjhbd.ttc", "segoeui.ttf", "segoeuib.ttf"):
+            if (fonts / filename).is_file():
+                ids.append(QFontDatabase.addApplicationFont(str(fonts / filename)))
+        font = QFont("Microsoft JhengHei UI", 9) if (fonts / "msjh.ttc").is_file() else QFont(original)
+        font.setPointSize(9)
+        qapp.setFont(font)
+        yield
+    finally:
+        qapp.setFont(original)
+        for font_id in ids:
+            QFontDatabase.removeApplicationFont(font_id)
+
+
+@pytest.fixture
+def moving(qapp):
+    """打開過場動畫。一般測試裡是關的，畫面才會馬上變成最後的樣子。"""
+    policy = fluentqt.motion_policy()
+    before, effects = policy.mode(), qapp.isEffectEnabled(Qt.UIEffect.UI_General)
+    motion.apply(AnimationMode.ON)
+    yield motion
+    qapp.focusChanged.disconnect(motion._on_focus_changed)
+    if motion._tips is not None:
+        qapp.removeNativeEventFilter(motion._tips)
+        motion._tips = None
+    motion._tweens.clear()
+    motion._goals.clear()
+    motion._veils.clear()
+    motion._on = motion._applied = False
+    motion._mode = AnimationMode.OFF
+    policy.setMode(before)
+    qapp.setEffectEnabled(Qt.UIEffect.UI_General, effects)
+
+
+@pytest.fixture
+def film(qapp, moving, monkeypatch) -> Film:
+    """一格一格播放過場動畫。"""
+    film = Film(qapp)
+    monkeypatch.setattr(motion, "time", film)
+    return film

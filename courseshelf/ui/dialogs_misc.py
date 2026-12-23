@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 import fluentqt as fluent
-from PySide6.QtCore import QProcess, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QProcess, QSignalBlocker, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -14,25 +14,29 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QSizePolicy,
-    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from courseshelf import __version__
+from courseshelf import __version__, autostart
 from courseshelf.extractors import detect_extractors
 from courseshelf.i18n import DEFAULT_LANGUAGE, LANGUAGE_CHOICES, S, normalize_language
 from courseshelf.naming import DEFAULT_FOLDER_TEMPLATE
 from courseshelf import rclone as rclone_mod
 from courseshelf.rclone import detect_rclone, is_valid_remote, parse_listremotes, remote_name
-from courseshelf.models import ColorFamily, ThemeMode, UpdateCheckResult, WindowMaterial
+from courseshelf.models import (
+    AnimationMode, ColorFamily, ThemeMode, UpdateCheckResult, WindowMaterial, format_size_bytes,
+)
+from courseshelf.ui import motion
+from courseshelf.ui.category_pages import CategoryPages
 from courseshelf.ui.fluent import (
     ButtonStyle,
-    ClearScroll,
     MarkdownText,
     Notice,
     ProgressLine,
+    RadioButton,
     Role,
+    ToggleSwitch,
     button,
     combo,
     label,
@@ -41,9 +45,9 @@ from courseshelf.ui.fluent import (
 from courseshelf.ui.form_widgets import hbox
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.messages import confirm
-from courseshelf.ui.sidebar import NavList
 from courseshelf.ui.theme import ThemeColors, ThemeManager, Tone, family_accent, glass_supported
-from courseshelf.ui.work_dialog import MARGIN, WorkDialog
+from courseshelf.ui.work_dialog import WorkDialog
+from courseshelf.ui.cloud_drive import DriveController
 from courseshelf.updater import GITHUB_RELEASES_PAGE_URL, download_update_installer, notes_for_language
 
 
@@ -75,7 +79,7 @@ class BackupImportModeDialog(WorkDialog):
         lay = QVBoxLayout(card)
         lay.setContentsMargins(14, 10, 14, 12)
         lay.setSpacing(4)
-        radio = fluent.RadioButton(title, card)
+        radio = RadioButton(title, card)
         radio.setAccessibleDescription(description)
         lay.addWidget(radio)
         note = label(description, card, Role.Caption, secondary=True, wrap=True)
@@ -91,6 +95,15 @@ class BackupImportModeDialog(WorkDialog):
     def _on_confirm(self) -> None:
         self._selected_mode = "replace" if self.radio_replace.isChecked() else "merge"
         self.accept()
+
+
+class _Card(fluent.SettingCard):
+    """設定卡片；換說明文字時漸漸變化。"""
+
+    def setDescription(self, text: str) -> None:  # noqa: N802
+        if text != self.description():
+            motion.changing(self)
+        super().setDescription(text)
 
 
 class _WideRow(QWidget):
@@ -126,20 +139,24 @@ class SettingsDialog(WorkDialog):
         rclone_remote: str = "",
         rclone_extra_args: str = "",
         language: str = DEFAULT_LANGUAGE,
+        drive: DriveController | None = None,
+        animation_mode: AnimationMode = AnimationMode.ON,
         page: str = PAGE_GENERAL,
         parent=None,
     ) -> None:
         super().__init__(S.settings_title, parent)
+        self._animation_mode = animation_mode
         self._data_dir = Path(data_dir)
         self._rclone_probe: QProcess | None = None
         self._backups_dir = self._data_dir / "backups"
         self._theme_manager = theme_manager
         self._on_check_update_callback = on_check_update_callback
+        self._drive = drive if drive is not None and drive.available else None
         self.setMinimumWidth(720)
 
-        self.nav = NavList(self, name=S.settings_nav_name)
+        self.pages = CategoryPages(self, S.settings_nav_name)
+        self.nav = self.pages.nav
         self.nav.setFixedWidth(190)
-        self.pages = QStackedWidget(self)
         self._build_general_page(language)
         self._build_appearance_page()
         self._build_folder_page(folder_name_template, extractor_path)
@@ -147,11 +164,7 @@ class SettingsDialog(WorkDialog):
         self._build_about_page(auto_check_updates)
         for i in range(self.pages.count()):
             self.pages.widget(i).widget().layout().addStretch(1)  # 多的高度留在下面，不要把卡片拉高
-        self.nav.fit_to_rows()
-        self.nav.set_colors(theme_manager.colors)
-        theme_manager.theme_changed.connect(self.nav.set_colors)
-        self.nav.changed.connect(self._on_nav_changed)
-        self.nav.set_selected(max(0, self.nav.row_of(page)))
+        self.pages.show_page(page)
 
         columns = QHBoxLayout()
         columns.setSpacing(4)
@@ -165,36 +178,12 @@ class SettingsDialog(WorkDialog):
         )
         self.fit_to_screen(QSize(880, 620))
 
-    # ---- 分類 ----
-    def _page(self, key: str, title: str, icon: str) -> QWidget:
-        """新增一個分類。每頁各自捲動：螢幕較矮的筆電也看得到底部的按鈕。"""
-        scroll = ClearScroll(self.pages)
-        scroll.setHorizontalScrollMode(ClearScroll.ScrollMode.Disabled)
-        scroll.setWidgetResizable(True)
-        page = QWidget(scroll)
-        lay = QVBoxLayout(page)
-        lay.setContentsMargins(16, 0, MARGIN, 16)
-        lay.setSpacing(6)
-        lay.addWidget(label(title, page, Role.Subtitle))
-        lay.addSpacing(6)
-        scroll.setWidget(page)
-        self.pages.addWidget(scroll)
-        self.nav.add(title, key, icon)
-        return page
-
-    def _on_nav_changed(self) -> None:
-        row = next((r for r in range(self.nav.count()) if self.nav.is_selected(r)), -1)
-        if row >= 0:
-            self.pages.setCurrentIndex(row)
-        else:  # Ctrl＋點擊會取消選取；左邊一定要標出目前的分類
-            QTimer.singleShot(0, self, lambda: self.nav.set_selected(self.pages.currentIndex()))
-
     # ---- 各頁設定 ----
     def _card(
         self, page: QWidget, icon: str, title: str, description: str, action: QWidget, *, wide: bool = False
     ) -> fluent.SettingCard:
         """`wide=True` 把操作區放在說明下方並撐滿寬度，給路徑這類要較長空間的欄位。"""
-        card = fluent.SettingCard(icon, title, description, page)
+        card = _Card(icon, title, description, page)
         mode = fluent.SettingCard.LayoutMode
         card.setLayoutMode(mode.Stacked if wide else mode.Inline)
         card.setActionWidget(action)
@@ -210,7 +199,7 @@ class SettingsDialog(WorkDialog):
         return card
 
     def _build_general_page(self, language: str) -> None:
-        page = self._page(self.PAGE_GENERAL, S.settings_general_group, "options")
+        page = self.pages.add_page(self.PAGE_GENERAL, S.settings_general_group, "options")
         self.language_combo = combo(page, [(name, code) for code, name in LANGUAGE_CHOICES])
         self.language_combo.setCurrentIndex(max(0, self.language_combo.findData(normalize_language(language))))
         self._initial_language = self.language
@@ -218,6 +207,16 @@ class SettingsDialog(WorkDialog):
             page, fluent.Icons.World, S.settings_language_label, S.settings_language_restart, self.language_combo
         )
         self.language_combo.setMinimumWidth(220)
+
+        can_autostart = autostart.available()
+        self.switch_autostart = ToggleSwitch(page)
+        self.switch_autostart.setIsOn(can_autostart and autostart.is_enabled())
+        self.switch_autostart.setEnabled(can_autostart)
+        self.switch_autostart.toggled.connect(self._set_autostart)
+        note = S.settings_autostart_desc if can_autostart else S.settings_autostart_unavailable
+        self.card_autostart = self._card(
+            page, fluent.Icons.Power, S.settings_autostart_label, note, self.switch_autostart
+        )
 
         self.path_edit = line_edit(page, str(self._data_dir))
         self.path_edit.setReadOnly(True)
@@ -228,7 +227,7 @@ class SettingsDialog(WorkDialog):
         self._card(page, fluent.Icons.Folder, S.settings_data_title, S.settings_data_desc, row, wide=True)
 
     def _build_appearance_page(self) -> None:
-        page = self._page(self.PAGE_APPEARANCE, S.settings_appearance_group, "color")
+        page = self.pages.add_page(self.PAGE_APPEARANCE, S.settings_appearance_group, "color")
         self.theme_combo = combo(
             page,
             [
@@ -279,24 +278,45 @@ class SettingsDialog(WorkDialog):
         self.card_transparency = self._card(
             page, fluent.Icons.View, S.settings_transparency_label, "", self.transparency_slider
         )
+
+        self.motion_combo = combo(
+            page,
+            [
+                (S.settings_motion_on, AnimationMode.ON.value),
+                (S.settings_motion_system, AnimationMode.SYSTEM.value),
+                (S.settings_motion_off, AnimationMode.OFF.value),
+            ],
+        )
+        self.motion_combo.setCurrentIndex(self.motion_combo.findData(self._animation_mode.value))
+        self.motion_combo.currentIndexChanged.connect(self._on_motion_changed)
+        self.card_motion = self._card(page, fluent.Icons.Play, S.settings_motion_label, "", self.motion_combo)
+        self._refresh_motion_row()
         for signal in (self._theme_manager.theme_changed, self._theme_manager.glass_changed):
             signal.connect(self._refresh_appearance_rows)
         self._refresh_appearance_rows(self._theme_manager.colors)
 
-        for box in (self.theme_combo, self.family_combo, self.material_combo, self.transparency_slider):
+        for box in (
+            self.theme_combo, self.family_combo, self.material_combo, self.transparency_slider, self.motion_combo
+        ):
             box.setMinimumWidth(220)
 
     def _build_about_page(self, auto_check: bool) -> None:
-        page = self._page(self.PAGE_ABOUT, S.settings_update_group, "info")
+        page = self.pages.add_page(self.PAGE_ABOUT, S.settings_update_group, "info")
         self.btn_check_update_now = button(S.settings_btn_check_now, page, on_click=self._on_check_now_clicked)
         version = S.settings_current_version_label.format(version=__version__)
         self._card(page, fluent.Icons.Info, version, "", self.btn_check_update_now)
-        self.switch_auto_update = fluent.ToggleSwitch(page)
+        self.switch_auto_update = ToggleSwitch(page)
         self.switch_auto_update.setIsOn(auto_check)
         self._card(page, fluent.Icons.Sync, S.settings_auto_check_checkbox, "", self.switch_auto_update)
+        self.btn_privacy = button(S.cloud_open_folder, page, on_click=self._open_privacy_policy)
+        self.btn_privacy.setAccessibleName(S.settings_privacy_title)
+        self._card(page, fluent.Icons.Shield, S.settings_privacy_title, S.settings_privacy_desc, self.btn_privacy)
+
+    def _open_privacy_policy(self) -> None:
+        QDesktopServices.openUrl(QUrl(S.settings_privacy_url))
 
     def _build_folder_page(self, template: str, extractor: str) -> None:
-        page = self._page(self.PAGE_FOLDER, S.settings_folder_group, "folder")
+        page = self.pages.add_page(self.PAGE_FOLDER, S.settings_folder_group, "folder")
         self.template_edit = line_edit(page, template, DEFAULT_FOLDER_TEMPLATE)
         self._card(
             page,
@@ -315,7 +335,14 @@ class SettingsDialog(WorkDialog):
         self._refresh_extractor_label()
 
     def _build_rclone_page(self, path: str, remote: str, extra_args: str) -> None:
-        page = self._page(self.PAGE_CLOUD, S.settings_rclone_group, "upload")
+        page = self.pages.add_page(self.PAGE_CLOUD, S.settings_rclone_group, "upload")
+        if self._drive is not None:
+            self.btn_drive = button(S.cloud_sign_in, page, on_click=self._on_drive_clicked)
+            self.card_drive = self._card(page, fluent.Icons.Cloud, S.nav_section_cloud, "", self.btn_drive)
+            self._drive.changed.connect(self._sync_drive)
+            self._sync_drive()
+            page.layout().addSpacing(8)
+            page.layout().addWidget(label(S.settings_rclone_section, page, secondary=True, wrap=True))
         self.rclone_edit = line_edit(page, path, S.settings_rclone_auto, clear=True)
         browse = button(S.settings_extractor_browse, page, on_click=self._browse_rclone)
         self.card_rclone = self._card(
@@ -346,6 +373,29 @@ class SettingsDialog(WorkDialog):
         self.remote_edit.editingFinished.connect(self._validate_remote)
         self._refresh_rclone_label()
 
+    def _on_drive_clicked(self) -> None:
+        assert self._drive is not None
+        if self._drive.signing_in:
+            self._drive.cancel_sign_in()
+        elif self._drive.signed_in:
+            self._drive.sign_out()
+        else:
+            self._drive.sign_in()
+
+    def _sync_drive(self) -> None:
+        assert self._drive is not None
+        session = self._drive.session
+        if self._drive.signing_in:
+            text, action = S.cloud_signing_in, S.form_btn_cancel
+        elif session is None:
+            text, action = self._drive.hint() or S.settings_cloud_desc_out, S.cloud_sign_in
+        else:
+            template = S.settings_cloud_desc_in if session.limit else S.settings_cloud_desc_in_unlimited
+            used, total = format_size_bytes(session.used), format_size_bytes(session.limit)
+            text, action = template.format(email=session.email, used=used, total=total), S.cloud_sign_out
+        self.card_drive.setDescription(text)
+        self.btn_drive.setText(action)
+
     @property
     def auto_check_updates(self) -> bool:
         return self.switch_auto_update.isOn()
@@ -366,6 +416,10 @@ class SettingsDialog(WorkDialog):
     @property
     def language_changed(self) -> bool:
         return self.language != self._initial_language
+
+    @property
+    def animation_mode(self) -> AnimationMode:
+        return self._animation_mode
 
     @property
     def rclone_path(self) -> str:
@@ -475,6 +529,18 @@ class SettingsDialog(WorkDialog):
             text = S.settings_extractor_missing
         self.card_extractor.setDescription(text)
 
+    def _set_autostart(self, on: bool) -> None:
+        """按下就馬上設定；沒有成功時把開關撥回實際的狀態，並在旁邊寫出原因。"""
+        note = S.settings_autostart_desc
+        try:
+            autostart.set_enabled(on)
+        except OSError as exc:
+            note = S.settings_autostart_failed.format(error=exc.strerror or exc)
+            with QSignalBlocker(self.switch_autostart):
+                self.switch_autostart.setIsOn(autostart.is_enabled())
+        self.card_autostart.setDescription(note)
+        self.switch_autostart.setAccessibleDescription(note)
+
     def _open_data_folder(self) -> None:
         self._data_dir.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._data_dir)))
@@ -493,6 +559,15 @@ class SettingsDialog(WorkDialog):
 
     def _on_family_changed(self) -> None:
         self._theme_manager.set_color_family(ColorFamily(self.family_combo.currentData()))
+
+    def _on_motion_changed(self) -> None:
+        self._animation_mode = AnimationMode(self.motion_combo.currentData())
+        motion.apply(self._animation_mode)
+        self._refresh_motion_row()
+
+    def _refresh_motion_row(self) -> None:
+        off = self._animation_mode == AnimationMode.SYSTEM and not motion.windows_animates()
+        self.card_motion.setDescription(S.settings_motion_system_off if off else S.settings_motion_desc)
 
     def _refresh_appearance_rows(self, colors: ThemeColors) -> None:
         """高對比使用固定配色與實色底，玻璃材質還要看 Windows 版本。"""

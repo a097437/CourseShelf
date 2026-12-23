@@ -15,11 +15,14 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from collections.abc import Callable
 import html
+import math
 
 import fluentqt as fluent
-from PySide6.QtCore import QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QToolTip
 
 from courseshelf.cover_colors import parse_palette
@@ -27,6 +30,7 @@ from courseshelf.i18n import S
 from courseshelf.image_store import get_placeholder_info
 from courseshelf.models import (
     CARD_SIZE_DEFAULT,
+    CARD_SIZE_MIN,
     MAX_RATING,
     Course,
     DownloadStatus,
@@ -47,7 +51,7 @@ from courseshelf.ui.course_model import (
     SITE_LABEL_ROLE,
 )
 from courseshelf.ui.fluent import paint_chip
-from courseshelf.ui.icons import draw_icon, outline_and_filled
+from courseshelf.ui.icons import draw_icon, nearest_pixel, outline_and_filled
 from courseshelf.ui.steps import paint_steps, step_state
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors, Tone
 from courseshelf.ui.thumb_loader import AsyncThumbnailLoader
@@ -58,11 +62,13 @@ ACTION_OPEN_URL = "open_url"
 ACTION_OPEN_FOLDER = "open_folder"
 ACTION_COPY_CODE = "copy_code"
 ACTION_EDIT = "edit"
+ACTION_NEXT_STEP = "next_step"  # 只有看板有
 _ACTION_ICONS = {
     ACTION_OPEN_URL: "open",
     ACTION_OPEN_FOLDER: "folder",
     ACTION_COPY_CODE: "copy",
     ACTION_EDIT: "edit",
+    ACTION_NEXT_STEP: "next",
 }
 
 # 處理狀態徽章的語意：處理中用強調色，需要動手用警示色，已歸檔用成功色
@@ -80,7 +86,10 @@ _K_ATTR = "attr"
 _K_TAG = "tag"
 
 
-def _wrap_two_lines(text: str, fm: QFontMetrics, max_width: int) -> tuple[str, str]:
+_NOT_AT_LINE_START = frozenset("：，。、；！？）」』】》〉…:,.;!?)")
+
+
+def wrap_two_lines(text: str, fm: QFontMetrics, max_width: int) -> tuple[str, str]:
     """將多行文字壓成最多兩行顯示，超出第二行寬度時自動加上省略號。"""
     if max_width <= 10 or not text.strip():
         return ("", "")
@@ -107,12 +116,17 @@ def _wrap_two_lines(text: str, fm: QFontMetrics, max_width: int) -> tuple[str, s
         else:
             hi = mid - 1
 
-    # 英文標題優先在單字間折行，連續中文與過長的單字仍可在字元間折行。
+    # 標點不放在行首，前一個字一起移到下一行
+    if split_idx > 1 and full_joined[split_idx : split_idx + 1] in _NOT_AT_LINE_START:
+        split_idx -= 1
+    # 英文單字不拆開，連續中文與過長的單字仍可在字元間折行
     boundary = full_joined[split_idx - 1:split_idx + 1]
     if boundary.isascii() and boundary.isalnum():
-        space = full_joined.rfind(" ", 0, split_idx)
-        if space > 0:
-            split_idx = space
+        start = split_idx
+        while start > 0 and full_joined[start - 1].isascii() and full_joined[start - 1].isalnum():
+            start -= 1
+        if start > 0:
+            split_idx = start
     line1 = full_joined[:split_idx].rstrip()
     rest = full_joined[split_idx:].lstrip()
     line2 = fm.elidedText(rest, Qt.TextElideMode.ElideRight, max_width) if rest else ""
@@ -163,7 +177,7 @@ def corner_badge_for(course: Course, expiry: ExpiryState | None) -> tuple[str, T
     return badge or watch_badge_for(course)
 
 
-def _status_badge(course: Course) -> tuple[str, Tone]:
+def status_badge_for(course: Course) -> tuple[str, Tone]:
     short = {
         DownloadStatus.DOWNLOADING.value: S.dl_downloading,
         DownloadStatus.PENDING_EXTRACT.value: S.dl_short_pending_extract,
@@ -175,10 +189,10 @@ def _status_badge(course: Course) -> tuple[str, Tone]:
     return short, STATUS_TONES.get(course.download_status, Tone.NEUTRAL)
 
 
-def card_pill_for(
+def attention_pill_for(
     course: Course, expiry: ExpiryState | None, upload_percent: int | None = None
-) -> tuple[str, Tone, str]:
-    """卡片上唯一的狀態膠囊：（文字, 語意, 圖示）。"""
+) -> tuple[str, Tone, str] | None:
+    """比下載狀態更需要注意的事：（文字, 語意, 圖示）。"""
     badge = expiry_badge_for(course, expiry)
     if badge is not None:
         return badge[0], badge[1], "clock"
@@ -190,14 +204,21 @@ def card_pill_for(
         return S.ownership_wishlist, Tone.NEUTRAL, "heart"
     if course.integrity_status == IntegrityStatus.ONGOING.value:
         return S.integrity_ongoing, Tone.CAUTION, ""
-    return *_status_badge(course), ""
+    return None
+
+
+def card_pill_for(
+    course: Course, expiry: ExpiryState | None, upload_percent: int | None = None
+) -> tuple[str, Tone, str]:
+    """卡片上唯一的狀態膠囊：（文字, 語意, 圖示）。"""
+    return attention_pill_for(course, expiry, upload_percent) or (*status_badge_for(course), "")
 
 
 def attr_badges_for(course: Course) -> list[tuple[str, Tone]]:
     """屬性徽章（文字, 語意）。"""
     badges: list[tuple[str, Tone]] = []
     if not course.is_wishlist and course.download_status in STATUS_TONES:
-        badges.append(_status_badge(course))
+        badges.append(status_badge_for(course))
     if course.integrity_status == IntegrityStatus.ONGOING.value:
         badges.append((S.integrity_ongoing, Tone.CAUTION))
     elif course.integrity_status == IntegrityStatus.DEFECTIVE.value:
@@ -237,10 +258,56 @@ def card_tooltip(course: Course, info: tuple[str, list[str], bool] | None) -> st
     return "<br>".join(html.escape(line) for line in lines)
 
 
+_ALIGN_LINE = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+
+
+class PictureCache:
+    """畫好的圖，太多時先丟掉最久沒用到的。"""
+
+    def __init__(self, megabytes: int) -> None:
+        self._limit = megabytes * 1024 * 1024
+        self._items: OrderedDict[tuple, tuple[object, QPixmap]] = OrderedDict()
+        self._bytes = 0
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    @staticmethod
+    def _weight(pixmap: QPixmap) -> int:
+        return pixmap.width() * pixmap.height() * 4
+
+    def get(self, key: tuple) -> QPixmap | None:
+        found = self._items.get(key)
+        if found is None:
+            return None
+        self._items.move_to_end(key)
+        return found[1]
+
+    def put(self, key: tuple, pixmap: QPixmap, owner: object = None) -> None:
+        """key 裡有 id() 時要給 owner，那個物件才不會被回收、讓別的物件拿到同一個編號。"""
+        self._items[key] = owner, pixmap
+        self._bytes += self._weight(pixmap)
+        while self._bytes > self._limit and len(self._items) > 1:
+            _key, (_owner, oldest) = self._items.popitem(last=False)
+            self._bytes -= self._weight(oldest)
+
+    def clear(self) -> None:
+        self._items.clear()
+        self._bytes = 0
+
+
+def _blit(painter: QPainter, x: float, y: float, pixmap: QPixmap) -> None:
+    """把畫好的圖原樣貼上，不縮放；x、y 是螢幕上的像素。"""
+    from_world, _ok = (painter.worldTransform().inverted()[0] * painter.deviceTransform()).inverted()
+    painter.save()
+    painter.setWorldTransform(QTransform.fromTranslate(x, y) * from_world)
+    painter.drawPixmap(0, 0, pixmap)
+    painter.restore()
+
+
 class CourseItemDelegate(QStyledItemDelegate):
     """在 QListView 中高效繪製「卡片檢視」與「清單檢視」。"""
 
-    CARD_SHRINK = 168 / 204  # 四欄以內放不下時，可以縮到理想寬度的這個比例
     CARD_MARGIN = 6
     CARD_PAD = 8
 
@@ -270,8 +337,17 @@ class CourseItemDelegate(QStyledItemDelegate):
         self._check_mode = False
         self._hover_pos: QPoint | None = None
         self._uploads: dict[int, int] = {}
+        self._dragged: frozenset[int] = frozenset()
         self._palettes: dict[str, str] = {}
         self._swatches: dict[str, list[QColor]] = {}
+        self._cards = PictureCache(48)  # 4K 螢幕整面都是卡片大約要 33 MB
+        self._pieces = PictureCache(12)
+        self._widths: dict[tuple[str, bool], int] = {}
+        self._changing = QTimer(self)
+        self._changing.setSingleShot(True)
+        self._changing.setInterval(200)
+        self._once: set[tuple] = set()  # 這段時間直接畫過一次的卡片
+        self._changing.timeout.connect(self._once.clear)
         self._card_size = CARD_SIZE_DEFAULT
         role = fluent.FontRole
         self._title_font = fluent.font_for_role(role.BodyStrong)
@@ -283,10 +359,24 @@ class CourseItemDelegate(QStyledItemDelegate):
         """正在上傳的課程與百分比。"""
         self._uploads = dict(uploads)
 
+    def uploading_ids(self) -> set[int]:
+        return set(self._uploads)
+
+    def set_dragged(self, ids: list[int]) -> None:
+        """正在拖曳的課程會畫淡一點。"""
+        self._dragged = frozenset(ids)
+
     def set_palettes(self, palettes: dict[str, str]) -> None:
         """每張封面的顏色；畫到那門課時才換算。"""
         self._palettes = palettes
         self._swatches = {}
+        self.forget_cards()
+
+    def forget_cards(self) -> None:
+        """課程資料、配色或封面顏色改變後呼叫；封面圖載入完成會自動重畫。"""
+        self._cards.clear()
+        self._pieces.clear()
+        self._widths.clear()
 
     def swatches_for(self, course: Course) -> list[QColor]:
         name = course.image_filename
@@ -295,18 +385,28 @@ class CourseItemDelegate(QStyledItemDelegate):
             self._swatches[name] = [QColor(*rgb) for rgb, _share in palette]
         return self._swatches[name]
 
+    def sizes_changing(self) -> None:
+        """大小正在連續變化：每種大小只出現一次，這段時間直接畫，不把整張卡片另外存起來。"""
+        self._changing.start()
+
     def set_card_size(self, size: int) -> None:
+        if size != self._card_size:
+            self.sizes_changing()
         self._card_size = size
 
     def list_row_height(self) -> int:
-        scaled = self.LIST_ROW_HEIGHT * self._card_size / CARD_SIZE_DEFAULT
-        return max(self.LIST_ROW_MIN, round(scaled))
+        """拉桿的每一段都會改變列高，最小時剛好放得下徽章。"""
+        if self._card_size >= CARD_SIZE_DEFAULT:
+            return round(self.LIST_ROW_HEIGHT * self._card_size / CARD_SIZE_DEFAULT)
+        part = (self._card_size - CARD_SIZE_MIN) / (CARD_SIZE_DEFAULT - CARD_SIZE_MIN)
+        return round(self.LIST_ROW_MIN + (self.LIST_ROW_HEIGHT - self.LIST_ROW_MIN) * part)
 
     def upload_percent(self, course: Course) -> int | None:
         return self._uploads.get(int(course.id)) if course.id is not None else None
 
     def set_colors(self, colors: ThemeColors) -> None:
         self._colors = colors
+        self.forget_cards()
 
     def set_view_mode(self, mode: ViewMode) -> None:
         self._view_mode = mode
@@ -321,14 +421,15 @@ class CourseItemDelegate(QStyledItemDelegate):
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
         view = option.widget
         if self._view_mode == ViewMode.GRID:
-            width, least = self._card_size, round(self._card_size * self.CARD_SHRINK)
+            # 卡片就是拉桿設定的寬度，不撐滿整排，拖動時才會漸漸變大變小；剩下的空間平均留在卡片之間
+            card = cell = self._card_size
             if view is not None:
                 # IconMode 在可視區內還會預留捲軸寬度，固定扣除以免捲軸出現時欄數跳動。
                 available = view.width() - 2 * view.verticalScrollBar().sizeHint().width()
-                columns = max(1, available // width, min(4, available // least))
-                width = max(least, min(max(320, round(width * 1.3)), available // columns))
+                card = min(card, available)
+                cell = available // (available // card)
             inset = self.CARD_MARGIN + self.CARD_PAD
-            return QSize(width, round((width - 2 * inset) * 10 / 16) + self._card_body_height() + 2 * inset)
+            return QSize(cell, round((card - 2 * inset) * 10 / 16) + self._card_body_height() + 2 * inset)
         viewport_width = view.viewport().width() if view is not None else 760
         return QSize(max(1, viewport_width - 8), self.list_row_height())
 
@@ -343,9 +444,13 @@ class CourseItemDelegate(QStyledItemDelegate):
     def _pill_height(self) -> int:
         return self._caption_fm.height() + 6
 
+    def _card_width(self, outer: QRect) -> int:
+        """卡片（含外距）的寬度；格子比卡片寬時，右邊留白。"""
+        return min(self._card_size, outer.width())
+
     def _card_rect(self, outer: QRect) -> QRectF:
         m = self.CARD_MARGIN
-        return QRectF(outer.adjusted(m, m, -m, -m))
+        return QRectF(QRect(outer.left(), outer.top(), self._card_width(outer), outer.height()).adjusted(m, m, -m, -m))
 
     def _row_rect(self, outer: QRect) -> QRectF:
         return QRectF(outer.adjusted(self.LIST_MARGIN_X, self.LIST_MARGIN_Y, -self.LIST_MARGIN_X, -self.LIST_MARGIN_Y))
@@ -371,19 +476,30 @@ class CourseItemDelegate(QStyledItemDelegate):
         """滑鼠點擊判定範圍（比繪製範圍稍大，較好點）。"""
         return self.checkbox_rect(outer_rect).adjusted(-6, -6, 6, 6)
 
-    def hover_action_rects(self, outer_rect: QRect, course: Course) -> list[tuple[str, QRect]]:
-        actions = hover_actions_for(course)
-        s, gap = self.ACTION_SIZE, self.ACTION_GAP
-        total = len(actions) * s + (len(actions) - 1) * gap
+    def actions_for(self, course: Course) -> list[str]:
+        return hover_actions_for(course)
+
+    def action_tip(self, action: str, _course: Course) -> str:
+        return {
+            ACTION_OPEN_URL: S.qa_open_url,
+            ACTION_OPEN_FOLDER: S.qa_open_folder,
+            ACTION_COPY_CODE: S.qa_copy_code,
+            ACTION_EDIT: S.qa_edit,
+        }[action]
+
+    def _actions_origin(self, outer: QRect) -> tuple[int, int]:
+        """快捷按鈕的（右緣, 上緣）。"""
         if self._view_mode == ViewMode.GRID:
-            thumb = self.thumb_rect(outer_rect)
-            right = int(thumb.right()) - 5
-            top = int(thumb.top()) + 5
-        else:
-            row = self._row_rect(outer_rect)
-            right = int(row.right()) - 12
-            top = int(row.bottom()) - 10 - s
-        left = right - total
+            thumb = self.thumb_rect(outer)
+            return int(thumb.right()) - 5, int(thumb.top()) + 5
+        row = self._row_rect(outer)
+        return int(row.right()) - 12, int(row.bottom()) - 10 - self.ACTION_SIZE
+
+    def hover_action_rects(self, outer_rect: QRect, course: Course) -> list[tuple[str, QRect]]:
+        actions = self.actions_for(course)
+        s, gap = self.ACTION_SIZE, self.ACTION_GAP
+        right, top = self._actions_origin(outer_rect)
+        left = right - (len(actions) * s + (len(actions) - 1) * gap)
         return [(a, QRect(left + i * (s + gap), top, s, s)) for i, a in enumerate(actions)]
 
     def hover_action_at(self, outer_rect: QRect, course: Course, pos: QPoint) -> str | None:
@@ -412,13 +528,12 @@ class CourseItemDelegate(QStyledItemDelegate):
             | QPainter.RenderHint.SmoothPixmapTransform
         )
         is_selected = bool(option.state & QStyle.StateFlag.State_Selected)
-        is_hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        is_dragged = course.id in self._dragged
+        is_hovered = bool(option.state & QStyle.StateFlag.State_MouseOver) and not is_dragged
+        if is_dragged:
+            painter.setOpacity(0.45)
         state = (is_selected, is_hovered, is_checked)
-
-        if self._view_mode == ViewMode.GRID:
-            self._paint_grid_card(painter, option.rect, course, site_label, state, expiry, info)
-        else:
-            self._paint_list_row(painter, option.rect, course, site_label, state, expiry, info)
+        self._paint_cached(painter, option.rect, course, site_label, state, expiry, info)
 
         if option.state & QStyle.StateFlag.State_HasFocus:
             rect = self._card_rect(option.rect) if self._view_mode == ViewMode.GRID else self._row_rect(option.rect)
@@ -431,19 +546,117 @@ class CourseItemDelegate(QStyledItemDelegate):
             self._paint_hover_actions(painter, option.rect, course)
         painter.restore()
 
+    def _layout_key(self) -> tuple:
+        """除了格子大小以外，會改變卡片排版的設定。"""
+        return self._view_mode, self._card_size
+
+    @staticmethod
+    def _picture(painter: QPainter, width: float, height: float, back: QColor, draw: Callable[[QPainter], None]) -> QPixmap:
+        """照 painter 的字型與螢幕縮放另外畫一張圖。"""
+        ratio = painter.device().devicePixelRatioF()
+        pixmap = QPixmap(max(1, math.ceil(width * ratio)), max(1, math.ceil(height * ratio)))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(back)
+        inner = QPainter(pixmap)
+        try:
+            inner.setRenderHints(painter.renderHints())
+            inner.setFont(painter.font())
+            draw(inner)
+        finally:
+            inner.end()
+        pixmap.setDevicePixelRatio(1.0)
+        return pixmap
+
+    def _piece(
+        self, painter: QPainter, rect: QRectF, key: tuple, draw: Callable[[QPainter, QRectF], None],
+        back: QColor = QColor(0, 0, 0, 0),  # noqa: B008
+    ) -> None:
+        """卡片上的一小塊（文字、膠囊、星星）。內容不變就重複使用同一張小圖，拖動大小拉桿時才不必每一格重畫文字。
+
+        文字要給後面的底色 back，邊緣才會和直接畫在卡片上一樣清楚。
+        """
+        key = (*key, rect.width(), rect.height(), painter.device().devicePixelRatioF(), back.rgba())
+        pixmap = self._pieces.get(key)
+        if pixmap is None:
+            local = QRectF(0, 0, rect.width(), rect.height())
+            pixmap = self._picture(painter, rect.width(), rect.height(), back, lambda p: draw(p, local))
+            self._pieces.put(key, pixmap)
+        at = painter.deviceTransform().map(rect.topLeft())
+        _blit(painter, nearest_pixel(at.x()), nearest_pixel(at.y()), pixmap)
+
+    def _advance(self, text: str, *, title: bool = False) -> int:
+        """文字的寬度；量一次之後記著。"""
+        key = text, title
+        if key not in self._widths:
+            if len(self._widths) > 5000:
+                self._widths.clear()
+            self._widths[key] = (self._title_fm if title else self._caption_fm).horizontalAdvance(text)
+        return self._widths[key]
+
+    def _text(
+        self, painter: QPainter, left: int, top: int, width: int, text: str, color: str, back: QColor,
+        *, title: bool = False, height: int = 0,
+    ) -> None:
+        """靠左的一行文字；寬度只取文字需要的，卡片大小改變時小圖才能繼續用。"""
+        if not text:
+            return
+        font, fm = (self._title_font, self._title_fm) if title else (self._caption_font, self._caption_fm)
+        box = QRectF(left, top, min(width, self._advance(text, title=title) + 2), height or fm.height())
+
+        def draw(p: QPainter, r: QRectF) -> None:
+            p.setFont(font)
+            p.setPen(QColor(color))
+            p.drawText(r, _ALIGN_LINE, text)
+
+        self._piece(painter, box, ("text", text, title, color), draw, back)
+
+    def _pill(self, painter: QPainter, rect: QRectF, text: str, tone: Tone, icon: str) -> None:
+        def draw(p: QPainter, r: QRectF) -> None:
+            p.setFont(self._caption_font)
+            paint_chip(p, r, text, self._colors, tone, icon)
+
+        self._piece(painter, rect, ("pill", text, tone, icon), draw)
+
+    def _paint_cached(self, painter: QPainter, rect: QRect, course, site_label, state, expiry, info) -> None:
+        """貼上畫好的卡片，沒有才畫；之後 painter 的原點會對齊螢幕像素，疊在上面的按鈕才對得準。"""
+        cover = self._thumb_loader.request_pixmap(course.image_filename) if course.image_filename else None
+        grid = self._view_mode == ViewMode.GRID
+        # 卡片右邊的留白不算在內，拉動視窗時同一張圖才能繼續用
+        size = QSize(self._card_width(rect) if grid else rect.width(), rect.height())
+        key = (
+            id(course), size.width(), size.height(), painter.device().devicePixelRatioF(), *self._layout_key(), state,
+            expiry, self.upload_percent(course), cover.cacheKey() if cover is not None else 0,
+        )
+        # 縮放 125% 時格子會落在半個像素上，對齊整數位置文字才不會變糊
+        to_device = painter.deviceTransform()
+        at = to_device.map(QPointF(rect.topLeft()))
+        x, y = nearest_pixel(at.x()), nearest_pixel(at.y())
+        shift = to_device.inverted()[0].map(QPointF(x, y)) - QPointF(rect.topLeft())
+        draw = self._paint_grid_card if grid else self._paint_list_row
+        pixmap = self._cards.get(key)
+        if pixmap is None and self._changing.isActive() and key not in self._once:
+            self._once.add(key)  # 同樣大小又出現一次，才值得另外存起來
+            painter.translate(shift)
+            painter.save()
+            draw(painter, QRect(rect.topLeft(), size), course, site_label, state, expiry, info)
+            painter.restore()
+            return
+        if pixmap is None:
+            pixmap = self._picture(
+                painter, size.width(), size.height(), QColor(0, 0, 0, 0),
+                lambda p: draw(p, QRect(QPoint(0, 0), size), course, site_label, state, expiry, info),
+            )
+            self._cards.put(key, pixmap, course)
+        _blit(painter, x, y, pixmap)
+        painter.translate(shift)
+
     def helpEvent(self, event, view, option, index) -> bool:  # noqa: N802
         """快捷按鈕的提示文字。"""
         course: Course | None = index.data(COURSE_ROLE) if index.isValid() else None
         if course is not None and event is not None:
             action = self.hover_action_at(option.rect, course, event.pos())
             if action is not None:
-                tips = {
-                    ACTION_OPEN_URL: S.qa_open_url,
-                    ACTION_OPEN_FOLDER: S.qa_open_folder,
-                    ACTION_COPY_CODE: S.qa_copy_code,
-                    ACTION_EDIT: S.qa_edit,
-                }
-                QToolTip.showText(event.globalPos(), tips[action], view)
+                QToolTip.showText(event.globalPos(), self.action_tip(action, course), view)
                 return True
             if self._view_mode == ViewMode.GRID:
                 QToolTip.showText(event.globalPos(), card_tooltip(course, index.data(INFO_ROLE)), view, option.rect)
@@ -517,7 +730,7 @@ class CourseItemDelegate(QStyledItemDelegate):
             draw_icon(painter, _ACTION_ICONS[action], r.adjusted(5, 5, -5, -5), icon_color)
         painter.restore()
 
-    def _paint_thumbnail_or_placeholder(self, painter: QPainter, rect: QRectF, course: Course, *, font_pt: int) -> None:
+    def paint_cover(self, painter: QPainter, rect: QRectF, course: Course, *, font_pt: int) -> None:
         pixmap: QPixmap | None = None
         if course.image_filename:
             pixmap = self._thumb_loader.request_pixmap(course.image_filename)
@@ -583,8 +796,8 @@ class CourseItemDelegate(QStyledItemDelegate):
         left: int,
         top: int,
         max_width: int,
-    ) -> int:
-        """屬性徽章 │ #標籤，空間不夠時以 +N 收尾。回傳下一行的 y。"""
+    ) -> tuple[int, int]:
+        """屬性徽章 │ #標籤，空間不夠時以 +N 收尾。回傳（右緣, 下緣）；沒有徽章時就是（left, top）。"""
         c = self._colors
         tag_font = QFont(base_font)
         tag_font.setPointSize(8)
@@ -595,34 +808,30 @@ class CourseItemDelegate(QStyledItemDelegate):
         items: list[tuple[str, str, Tone]] = [(t, _K_ATTR, tone) for t, tone in attr_badges_for(course)]
         items += [(f"#{t}", _K_TAG, Tone.NEUTRAL) for t in course.tags]
         if not items:
-            return top
+            return left, top
         x = left
         right_edge = left + max_width
-        prev_kind = ""
         for idx, (text, kind, tone) in enumerate(items):
-            if prev_kind == _K_ATTR and kind == _K_TAG:
-                # 屬性與標籤之間的分隔線
-                if x + 9 >= right_edge:
-                    break
-                painter.setPen(QPen(QColor(c.border_strong), 1.0))
-                sx = x + 2
-                painter.drawLine(QPointF(sx, top + 3), QPointF(sx, top + pill_h - 3))
-                x += 9
-            prev_kind = kind
             remaining = len(items) - idx
-            pill_w = min(fm.horizontalAdvance(text) + 14, max_width)
-            reserve = 34 if remaining > 1 else 0
-            if x > left and x + pill_w + reserve > right_edge:
+            # 屬性與標籤之間有分隔線；後面還有東西時，先留好「+N」的位置
+            gap = 9 if idx and items[idx - 1][1] != kind else 0
+            reserve = 39 if remaining > 1 else 0
+            pill_w = fm.horizontalAdvance(text) + 14
+            if idx and x + gap + pill_w + reserve > right_edge:
                 more = f"+{remaining}"
                 more_w = fm.horizontalAdvance(more) + 12
-                if x + more_w <= right_edge:
-                    self._paint_pill(painter, QRectF(x, top, more_w, pill_h), more, Tone.NEUTRAL)
+                self._paint_pill(painter, QRectF(x, top, more_w, pill_h), more, Tone.NEUTRAL)
+                x += more_w + 5
                 break
-            draw_w = min(pill_w, right_edge - x)
-            shown = fm.elidedText(text, Qt.TextElideMode.ElideRight, max(10, int(draw_w - 10)))
+            if gap:
+                painter.setPen(QPen(QColor(c.border_strong), 1.0))
+                painter.drawLine(QPointF(x + 2, top + 3), QPointF(x + 2, top + pill_h - 3))
+                x += gap
+            draw_w = max(24, min(pill_w, right_edge - x - reserve))
+            shown = fm.elidedText(text, Qt.TextElideMode.ElideRight, draw_w - 10)
             self._paint_pill(painter, QRectF(x, top, draw_w, pill_h), shown, tone)
-            x += int(draw_w) + 5
-        return top + pill_h
+            x += draw_w + 5
+        return x, top + pill_h
 
     def _paint_info(
         self,
@@ -644,6 +853,8 @@ class CourseItemDelegate(QStyledItemDelegate):
         font.setPointSize(9)
         painter.setFont(font)
         fm = QFontMetrics(font)
+        if top + fm.height() > bottom_limit + 2:  # 放不下就整行不畫，圖示也不可以畫到卡片外面
+            return
         x = left
         avail = width
         if kind == INFO_FOLDER:
@@ -654,16 +865,15 @@ class CourseItemDelegate(QStyledItemDelegate):
             painter.setPen(QColor(c.warn_fg if warn else c.text_muted))
             text = lines[0]
             elide = Qt.TextElideMode.ElideMiddle if not warn and ("\\" in text or "/" in text) else Qt.TextElideMode.ElideRight
-            if top + fm.height() <= bottom_limit + 2:
-                painter.drawText(
-                    QRect(x, top, avail, fm.height() + 2),
-                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                    fm.elidedText(text, elide, avail),
-                )
+            painter.drawText(
+                QRect(x, top, avail, fm.height() + 2),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                fm.elidedText(text, elide, avail),
+            )
             return
         painter.setPen(QColor(c.text_secondary))
         if max_lines >= 2:
-            line1, line2 = _wrap_two_lines("\n".join(lines), fm, avail)
+            line1, line2 = wrap_two_lines("\n".join(lines), fm, avail)
             draw = [ln for ln in (line1, line2) if ln]
         else:
             draw = [fm.elidedText(" ".join(lines), Qt.TextElideMode.ElideRight, avail)]
@@ -699,21 +909,22 @@ class CourseItemDelegate(QStyledItemDelegate):
         painter.restore()
 
     def _paint_swatches(self, painter: QPainter, x: float, top: float, colors: list[QColor]) -> None:
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setPen(QPen(QColor(self._colors.border_control), 1))
-        for n, color in enumerate(colors):
-            painter.setBrush(color)
-            painter.drawEllipse(QRectF(x + n * (self.SWATCH + self.MARK_GAP), top, self.SWATCH, self.SWATCH))
-        painter.restore()
+        border, step = QColor(self._colors.border_control), self.SWATCH + self.MARK_GAP
+
+        def draw(p: QPainter, r: QRectF) -> None:
+            p.setPen(QPen(border, 1))
+            for n, color in enumerate(colors):
+                p.setBrush(color)
+                p.drawEllipse(QRectF(r.left() + 1 + n * step, r.top() + 1, self.SWATCH, self.SWATCH))
+
+        box = QRectF(x - 1, top - 1, len(colors) * step - self.MARK_GAP + 2, self.SWATCH + 2)
+        self._piece(painter, box, ("dots", border.rgba(), *(c.rgba() for c in colors)), draw)
 
     # ------------------------------------------------------------------
     # 卡片檢視
     # ------------------------------------------------------------------
 
-    def _paint_grid_card(self, painter, outer_rect, course, site_label, state, expiry, _info) -> None:
-        c = self._colors
-        card = self._card_rect(outer_rect)
+    def _paint_card_frame(self, painter: QPainter, card: QRectF, state: tuple[bool, bool, bool]) -> None:
         bg, border, border_w = self._frame_colors(state)
         painter.setPen(QPen(border, border_w))
         painter.setBrush(bg)
@@ -721,59 +932,63 @@ class CourseItemDelegate(QStyledItemDelegate):
         painter.drawRoundedRect(card.adjusted(edge, edge, -edge, -edge), 8.0, 8.0)
         painter.setBrush(Qt.BrushStyle.NoBrush)
 
-        thumb = self.thumb_rect(outer_rect)
-        cover_path = QPainterPath()
-        cover_path.addRoundedRect(thumb, 6.0, 6.0)
+    def _paint_rounded_cover(
+        self, painter: QPainter, thumb: QRectF, course: Course, *, radius: float, font_pt: int,
+        badge: tuple[str, Tone] | None = None,
+    ) -> None:
+        path = QPainterPath()
+        path.addRoundedRect(thumb, radius, radius)
         painter.save()
-        painter.setClipPath(cover_path)
-        self._paint_thumbnail_or_placeholder(painter, thumb, course, font_pt=20)
-        self._paint_corner_badge(painter, thumb, watch_badge_for(course))
+        painter.setClipPath(path)
+        self.paint_cover(painter, thumb, course, font_pt=font_pt)
+        self._paint_corner_badge(painter, thumb, badge)
         painter.restore()
 
+    def _paint_grid_card(self, painter, outer_rect, course, site_label, state, expiry, _info) -> None:
+        c = self._colors
+        back = self._frame_colors(state)[0]
+        self._paint_card_frame(painter, self._card_rect(outer_rect), state)
+        thumb = self.thumb_rect(outer_rect)
+        self._paint_rounded_cover(painter, thumb, course, radius=6, font_pt=20, badge=watch_badge_for(course))
+
         left, width = int(thumb.left()), int(thumb.width())
-        align_left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         y = int(thumb.bottom()) + 8
 
         # 課名固定佔兩行，同一列卡片的資訊才會對齊
         tfm, cfm = self._title_fm, self._caption_fm
-        painter.setFont(self._title_font)
-        painter.setPen(QColor(c.text_primary))
-        for n, line in enumerate(_wrap_two_lines(course.title, tfm, width)):
-            painter.drawText(QRect(left, y + n * tfm.height(), width, tfm.height()), align_left, line)
+        for n, line in enumerate(wrap_two_lines(course.title, tfm, width)):
+            self._text(painter, left, y + n * tfm.height(), width, line, c.text_primary, back, title=True)
         y += 2 * tfm.height() + 4
 
-        painter.setFont(self._caption_font)
-        painter.setPen(QColor(c.text_secondary))
         meta = cfm.elidedText(self._meta_text(course, site_label), Qt.TextElideMode.ElideRight, width)
-        painter.drawText(QRect(left, y, width, cfm.height()), align_left, meta)
+        self._text(painter, left, y, width, meta, c.text_secondary, back)
         y += cfm.height() + 5
 
         # 星星（左）＋ 封面顏色（右）；卡片很窄時少畫幾個顏色
-        self._paint_stars(painter, left, y, course.rating)
+        stars = QRectF(left, y, self._marks_width(MAX_RATING, self.STAR), self.STAR)
+        self._piece(painter, stars, ("stars", course.rating), lambda p, r: self._paint_stars(p, r.x(), r.y(), course.rating))
         room = width - self._marks_width(MAX_RATING, self.STAR) - 8
         colors = self.swatches_for(course)[: max(0, (room + self.MARK_GAP) // (self.SWATCH + self.MARK_GAP))]
         colors_w = self._marks_width(len(colors), self.SWATCH)
         self._paint_swatches(painter, left + width - colors_w, y + (self.STAR - self.SWATCH) / 2, colors)
         y += self.STAR + 7
 
-        # 價格（左）＋ 狀態膠囊（右）；放不下時先拿掉圖示，再縮短價格，狀態保持完整
+        # 價格（左）＋ 狀態膠囊（右）；放不下時先拿掉圖示，再不行就不顯示價格（切掉一半的數字會看錯）
         percent = self.upload_percent(course)
         text, tone, icon = card_pill_for(course, expiry, percent)
         pill_h = self._pill_height()
         price = format_price(course.price_amount, course.price_currency)
-        text_w = cfm.horizontalAdvance(text)
-        if icon and cfm.horizontalAdvance(price) > width - text_w - 40:
+        text_w, price_w = self._advance(text), self._advance(price)
+        if icon and price_w > width - text_w - 40:
             icon = ""
         pill_w = min(width, text_w + (34 if icon else 18))
-        paint_chip(painter, QRectF(left + width - pill_w, y, pill_w, pill_h), text, c, tone, icon)
-        price_w = width - pill_w - 6
-        if price and price_w > 20:
-            painter.setPen(QColor(c.text_secondary if course.is_wishlist else c.text_primary))
-            painter.drawText(
-                QRect(left, y, price_w, pill_h), align_left, cfm.elidedText(price, Qt.TextElideMode.ElideRight, price_w)
-            )
+        self._pill(painter, QRectF(left + width - pill_w, y, pill_w, pill_h), text, tone, icon)
+        if price_w <= width - pill_w - 6:
+            color = c.text_secondary if course.is_wishlist else c.text_primary
+            self._text(painter, left, y, width, price, color, back, height=pill_h)
         y += pill_h + 9
-        paint_steps(painter, QRectF(left, y, width, 4), step_state(course, percent), c)
+        steps = step_state(course, percent)
+        self._piece(painter, QRectF(left, y, width, 4), ("steps", steps), lambda p, r: paint_steps(p, r, steps, c))
 
     # ------------------------------------------------------------------
     # 清單檢視
@@ -792,7 +1007,7 @@ class CourseItemDelegate(QStyledItemDelegate):
         clip.addRoundedRect(thumb, 6.0, 6.0)
         painter.save()
         painter.setClipPath(clip)
-        self._paint_thumbnail_or_placeholder(painter, thumb, course, font_pt=16)
+        self.paint_cover(painter, thumb, course, font_pt=16)
         self._paint_corner_badge(painter, thumb, corner_badge_for(course, expiry))
         painter.restore()
         painter.setPen(QPen(border, border_w))
@@ -850,13 +1065,30 @@ class CourseItemDelegate(QStyledItemDelegate):
         self._paint_swatches(painter, x + stars_w, middle - self.SWATCH / 2, colors)
         y += mfm.height() + 6
 
-        # 第三列：徽章；第四列：筆記或資料夾資訊（滑鼠移上時讓出右側快捷按鈕空間）
-        y = self._paint_badge_row(painter, base_font, course, left, y, width)
-        y += 6
+        # 第三列：徽章；第四列：筆記或資料夾資訊（滑鼠移上時讓出右側快捷按鈕的空間）
         is_hovered = state[1]
-        info_w = width
+        badge_w = info_w = width
+        actions_top = int(row.bottom())
         if is_hovered:
             rects = self.hover_action_rects(outer_rect, course)
             if rects:
                 info_w = max(40, rects[0][1].left() - 10 - left)
-        self._paint_info(painter, base_font, info, left, y, info_w, int(row.bottom()) - 6, max_lines=1)
+                actions_top = rects[0][1].top()
+        bottom = int(row.bottom()) - 6
+        # meta_font 和筆記、資料夾資訊同樣大小；徽章的高度見 _paint_badge_row
+        badge_font = QFont(base_font)
+        badge_font.setPointSize(8)
+        badge_h = QFontMetrics(badge_font).height() + 5
+        if y + badge_h > actions_top:  # 列高較小時，徽章也要讓開快捷按鈕
+            badge_w = info_w
+        if not info[1] or y + badge_h + 6 + mfm.height() <= bottom:
+            _x, y = self._paint_badge_row(painter, base_font, course, left, y, badge_w)
+            self._paint_info(painter, base_font, info, left, y + 6, info_w, bottom, max_lines=1)
+            return
+        # 列高縮小、放不下第四列時，把資訊接在徽章後面
+        x, _y = self._paint_badge_row(painter, base_font, course, left, y, round(info_w * 0.6))
+        x += 6 if x > left else 0
+        if left + info_w - x > 60:
+            self._paint_info(
+                painter, base_font, info, x, y + (badge_h - mfm.height()) // 2, left + info_w - x, bottom, max_lines=1
+            )

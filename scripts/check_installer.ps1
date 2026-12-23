@@ -46,8 +46,18 @@ foreach ($case in $cases) {
   Assert-Same $saved.language $case.Code "$($case.Lang) first start"
 }
 
+# 打開「開機時自動啟動」後會留下的兩筆記錄，解除安裝時要一起清掉
+$startup = @("Run", "Explorer\StartupApproved\Run") | ForEach-Object { "HKCU:\Software\Microsoft\Windows\CurrentVersion\$_" }
+$startup | Where-Object { -not (Test-Path $_) } | ForEach-Object { [void](New-Item $_ -Force) }
+Set-ItemProperty $startup[0] -Name CourseShelf -Value "`"$(Join-Path $app 'CourseShelf.exe')`""
+Set-ItemProperty $startup[1] -Name CourseShelf -Type Binary -Value ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+
 Invoke-Setup (Join-Path $app "unins000.exe") @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
 Start-Sleep -Seconds 3
+foreach ($key in $startup) {
+  if ((Get-Item $key).GetValueNames() -contains "CourseShelf") { throw "$key was left behind" }
+}
+Write-Host "OK  startup entries after uninstall"
 Assert-Same (Get-Shortcuts $menu) @() "start menu after uninstall"
 Assert-Same (Get-Shortcuts $desktop) @() "desktop after uninstall"
 if (Test-Path (Join-Path $app "install.ini")) { throw "install.ini was left behind" }

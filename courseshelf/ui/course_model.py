@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, Signal
+from PySide6.QtCore import QModelIndex, QStringListModel, Qt, Signal
 
 from courseshelf.i18n import S
 from courseshelf.models import Course, ExpiryState, format_size_bytes
@@ -50,7 +50,26 @@ def make_info_line(course: Course) -> tuple[str, list[str], bool]:
     return "", [], False
 
 
-class CourseListModel(QAbstractListModel):
+class RowsModel(QStringListModel):
+    """列數由 Qt 自己記的清單模型。
+
+    排版時每門課都會問兩次列數，用 Python 回答，幾百門課每排一次就要多花一兩毫秒。
+    子類別不可以再實作 rowCount，換好資料後呼叫 reset_rows。
+    """
+
+    _FLAGS = (
+        Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsDragEnabled
+        | Qt.ItemFlag.ItemNeverHasChildren
+    )
+
+    def reset_rows(self, count: int) -> None:
+        self.setStringList([""] * count)
+
+    def flags(self, index: QModelIndex) -> Qt.ItemFlag:
+        return self._FLAGS if index.isValid() else Qt.ItemFlag.NoItemFlags
+
+
+class CourseListModel(RowsModel):
     """提供給 QListView 的高效能課程資料模型。"""
 
     # 勾選狀態改變時發出（參數為目前已勾選的總數）
@@ -62,6 +81,7 @@ class CourseListModel(QAbstractListModel):
         self._checked_ids: set[int] = set()
         self._courses: list[Course] = []
         self._site_labels: list[str] = []
+        self._label_by_url: dict[str, str] = {}
         self._notes_previews: list[list[str]] = []
         self._expiry: list[ExpiryState] = []
         self._info: list[tuple[str, list[str], bool]] = []
@@ -70,9 +90,8 @@ class CourseListModel(QAbstractListModel):
 
     def set_courses(self, courses: list[Course], *, today: date | None = None) -> None:
         today = today or date.today()
-        self.beginResetModel()
         self._courses = list(courses)
-        self._site_labels = [extract_site_label(c.url) for c in self._courses]
+        self._site_labels = [self._label_of(c.url) for c in self._courses]
         self._notes_previews = [_make_notes_preview(c.notes) for c in self._courses]
         self._expiry = [c.expiry_state(today) for c in self._courses]
         self._info = [make_info_line(c) for c in self._courses]
@@ -81,16 +100,17 @@ class CourseListModel(QAbstractListModel):
         for row, course in enumerate(self._courses):
             if course.image_filename:
                 self._image_to_rows.setdefault(course.image_filename, []).append(row)
-        self.endResetModel()
+        self.reset_rows(len(self._courses))
+
+    def _label_of(self, url: str) -> str:
+        """網址解析一次之後記著，重新整理時不必每門課都再算一次。"""
+        if url not in self._label_by_url:
+            self._label_by_url[url] = extract_site_label(url)
+        return self._label_by_url[url]
 
     @property
     def courses(self) -> list[Course]:
         return list(self._courses)
-
-    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
-        if parent.isValid():
-            return 0
-        return len(self._courses)
 
     def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
@@ -115,10 +135,6 @@ class CourseListModel(QAbstractListModel):
         if role == INFO_ROLE:
             return self._info[row]
         return None
-
-    def flags(self, index: QModelIndex) -> Qt.ItemFlag:
-        flags = super().flags(index)
-        return flags | Qt.ItemFlag.ItemIsDragEnabled if index.isValid() else flags
 
     # ---- 勾選狀態管理 ----
     @property

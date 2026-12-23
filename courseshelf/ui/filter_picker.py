@@ -11,7 +11,8 @@ from courseshelf.cover_colors import NAMED_COLORS, is_custom_color
 from courseshelf.i18n import S
 from courseshelf.models import MAX_RATING
 from courseshelf.ui.command_bar import FilterCombo
-from courseshelf.ui.fluent import ButtonStyle, Role, button, label
+from courseshelf.ui import motion
+from courseshelf.ui.fluent import ButtonStyle, Role, ToggleButton, button, label
 from courseshelf.ui.theme import current_colors
 from courseshelf.ui.work_dialog import WorkDialog
 
@@ -112,7 +113,7 @@ class MultiFilter(FilterCombo):
 class RatingFilter(MultiFilter):
     def _build(self) -> None:
         for rating in range(MAX_RATING + 1):
-            btn = fluent.ToggleButton(rating_text(rating), self._panel)
+            btn = ToggleButton(rating_text(rating), self._panel)
             btn.setFluentSize(fluent.Button.ButtonSize.Small)
             self._add(btn, rating, MAX_RATING + 1)
 
@@ -123,19 +124,23 @@ class RatingFilter(MultiFilter):
         return sorted(self._values)
 
 
-class Swatch(QAbstractButton):
+class Swatch(motion.Soft, QAbstractButton):
     """一格顏色；選取時外圈加粗並打勾，不只靠顏色分辨。"""
 
     SIZE = 28
 
     def __init__(self, parent: QWidget, value: str, color: str, name: str) -> None:
         super().__init__(parent)
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.set_color(value, color, name)
+
+    def set_color(self, value: str, color: str, name: str) -> None:
         self.value = value
         self.color = color
         self.setToolTip(name)
         self.setAccessibleName(name)
-        self.setFixedSize(self.SIZE, self.SIZE)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update()
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(self.SIZE, self.SIZE)
@@ -237,6 +242,7 @@ class ColorDialog(WorkDialog):
         self.body.addWidget(self.picker, 1)
         self.add_action(button(S.color_custom_apply, self, style=ButtonStyle.Accent, on_click=self.accept), default=True)
         self.add_action(button(S.color_custom_cancel, self, on_click=self.reject))
+        motion.soften_inside(self.picker)
 
     def _localize(self) -> None:
         """FluentQt 的選色元件只有英文，換成介面語言。"""

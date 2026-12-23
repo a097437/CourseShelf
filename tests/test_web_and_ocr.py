@@ -181,7 +181,7 @@ def test_form_dialog_deep_web_fields_and_image_ocr(
     assert dlg_web.currency_combo.currentData() == "USD"
     assert dlg_web.subtitle_combo.currentData() == SubtitleType.MACHINE_ZH.value
     assert dlg_web.chk_has_assets.isChecked() is True
-    dlg_web.close()
+    dlg_web.done(0)  # 不詢問要不要放棄修改
 
     # 測試貼入純圖片時自動觸發離線圖片 OCR 並回填欄位
     def _mock_ocr(_raw: bytes) -> ImageOcrResult:
@@ -216,4 +216,4 @@ def test_form_dialog_deep_web_fields_and_image_ocr(
     assert dlg_ocr.tags_edit.get_tags() == ["角色設計", "Blender"]
     assert dlg_ocr.price_edit.text() == "2680"
     assert dlg_ocr.chk_has_assets.isChecked() is True
-    dlg_ocr.close()
+    dlg_ocr.done(0)

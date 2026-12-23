@@ -1,6 +1,6 @@
-"""左側導覽欄：快速檢視、我的資料夾、歸檔位置、分類標籤四個可收合區段，下方固定顯示統計摘要與設定。
+"""左側導覽欄：快速檢視、我的資料夾、Google 雲端硬碟、歸檔位置、分類標籤五個可收合區段，下方固定顯示統計摘要與設定。
 
-視窗太窄時改用只有圖示的窄列（`set_compact`），資料夾、歸檔位置與標籤改從選單挑選。
+視窗太窄或使用者收合時，改用只有圖示的窄列（`set_compact`），資料夾、歸檔位置與標籤改從選單挑選。
 """
 
 from __future__ import annotations
@@ -8,13 +8,14 @@ from __future__ import annotations
 from typing import Callable
 
 import fluentqt as fluent
-from PySide6.QtCore import QItemSelectionModel, QPoint, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QStandardItem, QStandardItemModel
+from PySide6.QtCore import QItemSelectionModel, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QCursor, QPainter, QPen, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QVBoxLayout, QWidget
 
 from courseshelf.db import (
     FOLDER_NONE,
     QUICK_VIEW_ALL,
+    QUICK_VIEW_BOARD,
     QUICK_VIEW_CLOUD,
     QUICK_VIEW_EXPIRING,
     QUICK_VIEW_NEEDS_REFILL,
@@ -22,10 +23,12 @@ from courseshelf.db import (
     QUICK_VIEW_TRASH,
     QUICK_VIEW_WISHLIST,
 )
+from courseshelf.gdrive import FolderRow
 from courseshelf.i18n import S
 from courseshelf.models import Folder, QuickStats, QuickViewCounts, TagCount
 from courseshelf.ui.course_drag import MIME_COURSES, dragged_ids
-from courseshelf.ui.fluent import ButtonStyle, ClearScroll, Role, button, label, menu, tint_icons
+from courseshelf.ui import motion
+from courseshelf.ui.fluent import Button, ButtonStyle, ClearScroll, Role, button, label, menu, tint_icons
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.stats_summary import StatsSummary
 from courseshelf.ui.theme import LIGHT_COLORS, ThemeColors
@@ -36,14 +39,29 @@ ICON_ROLE = Qt.ItemDataRole.UserRole + 2
 
 SECTION_QUICK = "quick"
 SECTION_FOLDERS = "folders"
+SECTION_CLOUD = "cloud"
 SECTION_MEDIA = "media"
 SECTION_TAGS = "tags"
 SECTION_STATS = "stats"
+
+# Google 雲端硬碟區段的狀態
+CLOUD_SIGNED_OUT = "signed_out"
+CLOUD_SIGNING_IN = "signing_in"
+CLOUD_READY = "ready"
+# 雲端資料夾的操作
+CLOUD_NEW = "new"
+CLOUD_PICK = "pick"
+CLOUD_RENAME = "rename"
+CLOUD_OPEN = "open"
+CLOUD_REFRESH = "refresh"
+CLOUD_SIGN_OUT = "sign_out"
+CLOUD_UPLOAD_CHECKED = "upload_checked"
 
 ITEM_HEIGHT = 36
 ROW_HEIGHT = ITEM_HEIGHT + 4  # FluentQt 清單會在每列上下各加 2 像素
 QUICK_ICONS = {
     QUICK_VIEW_ALL: "library",
+    QUICK_VIEW_BOARD: "board",
     QUICK_VIEW_WISHLIST: "heart",
     QUICK_VIEW_EXPIRING: "clock",
     QUICK_VIEW_PENDING_WORK: "checklist",
@@ -55,6 +73,7 @@ QUICK_ICONS = {
 QUICK_VIEW_ITEMS: tuple[tuple[str, str, str], ...] = (
     # (key, 名稱欄位, 提示欄位)
     (QUICK_VIEW_ALL, "nav_all", ""),
+    (QUICK_VIEW_BOARD, "nav_board", "nav_board_tip"),
     (QUICK_VIEW_WISHLIST, "nav_wishlist", "nav_wishlist_tip"),
     (QUICK_VIEW_EXPIRING, "nav_expiring", "nav_expiring_tip"),
     (QUICK_VIEW_PENDING_WORK, "nav_pending_work", "nav_pending_work_tip"),
@@ -64,8 +83,15 @@ QUICK_VIEW_ITEMS: tuple[tuple[str, str, str], ...] = (
 )
 
 
-class NavList(fluent.ListView):
+def indented(text: str, depth: int) -> str:
+    """子資料夾的名稱往右縮排。"""
+    return "\u2003" * min(depth, 6) + text
+
+
+class NavList(motion.SoftRows, motion.Appears, fluent.ListView):
     """導覽清單：左邊圖示與名稱、右邊數量；高度跟著項目數走，由外層統一捲動。"""
+
+    ROW_INSET = 14  # 最左邊的選取標記會自己滑過去，是 FluentQt 的動畫
 
     changed = Signal()
     courses_dropped = Signal(str, list)  # 放到哪一項, 課程編號
@@ -179,8 +205,10 @@ class NavList(fluent.ListView):
 
     def _set_drop_row(self, row: int) -> None:
         if row != self._drop_row:
-            self._drop_row = row
+            old, self._drop_row = self._drop_row, row
             self.viewport().update()
+            for changed in (old, row):
+                motion.soften(self.viewport(), part=self.visualRect(self._model.index(changed, 0)))
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
         self.dragMoveEvent(event)
@@ -229,7 +257,7 @@ class NavList(fluent.ListView):
         return [self.key(r) for r in range(self.count()) if self.is_selected(r)]
 
 
-class _Section(QWidget):
+class _Section(motion.Appears, QWidget):
     """標題可點擊收合的區段。"""
 
     toggled = Signal(bool)
@@ -239,10 +267,11 @@ class _Section(QWidget):
         self.key = key
         self.body = body
         self._expanded = True
+        self.moving = lambda: motion.changing(self)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(2)
-        self.header = fluent.Button(title, self)
+        self.header = Button(title, self)
         self.header.setFluentStyle(ButtonStyle.Subtle)
         self.header.setFluentSize(fluent.Button.ButtonSize.Small)
         self.header.setFluentLayout(fluent.Button.ButtonLayout.IconAfter)
@@ -271,6 +300,7 @@ class _Section(QWidget):
         if expanded == self._expanded:
             return
         self._expanded = expanded
+        self.moving()
         self._sync_header()
         self.body.setVisible(expanded)
         self.toggled.emit(expanded)
@@ -283,6 +313,7 @@ class SidebarPanel(QWidget):
     media_label_changed = Signal(str)
     tags_changed = Signal()
     settings_requested = Signal()
+    collapse_requested = Signal(bool)  # True = 收合成圖示窄列
     stats_requested = Signal()
     folder_changed = Signal(object)  # 資料夾編號，None = 不限
     folder_add_requested = Signal()
@@ -291,16 +322,33 @@ class SidebarPanel(QWidget):
     folder_move_requested = Signal(int, int)  # 編號, 往上 -1／往下 1
     courses_filed = Signal(int, list)  # 資料夾編號, 課程編號
     courses_trashed = Signal(list)
+    cloud_sign_in_requested = Signal()
+    cloud_cancel_requested = Signal()
+    cloud_folder_changed = Signal(str)  # 雲端資料夾編號，空白 = 不限
+    cloud_action_requested = Signal(str, str)  # 操作, 雲端資料夾編號（空白 = 最外層）
+    courses_to_cloud = Signal(str, list)  # 雲端資料夾編號, 課程編號
 
     MIN_WIDTH = 200
     MAX_WIDTH = 320
     COMPACT_WIDTH = 52
+    DRAG_EDGE = 40  # 拖到離上下邊緣這麼近時自動捲動
+    DRAG_STEP = 7
 
     def __init__(self, colors: ThemeColors = LIGHT_COLORS, parent=None) -> None:
         super().__init__(parent)
         self._suppress = False
         self._compact = False
         self._colors = colors
+        self._cloud_state = ""
+        self._shown: dict[str, tuple] = {}
+        self._cloud_writable: set[str] = set()
+        self.checked_count: Callable[[], int] = lambda: 0  # 主視窗勾選了幾門課
+        self._drag_timer = QTimer(self)
+        self._drag_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._drag_timer.setInterval(16)
+        self._drag_timer.timeout.connect(
+            lambda: self.scroll_for_drag(self.scroll.viewport().mapFromGlobal(QCursor.pos()))
+        )
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self.full = QWidget(self)
@@ -309,14 +357,18 @@ class SidebarPanel(QWidget):
         outer.addWidget(self.rail)
         self._build_full()
         self._build_rail()
-        self._lists = (self.quick_list, self.folder_list, self.media_list, self.tag_list, self.rail_list)
+        self._lists = (self.quick_list, self.folder_list, self.cloud_list, self.media_list, self.tag_list, self.rail_list)
         self._sections = (
-            self.section_quick, self.section_folders, self.section_media, self.section_tags, self.section_stats
+            self.section_quick, self.section_folders, self.section_cloud, self.section_media, self.section_tags,
+            self.section_stats,
         )
         self.quick_list.set_selected(0)
         self.quick_list.changed.connect(self._on_quick_changed)
         self.folder_list.changed.connect(self._on_folder_changed)
         self.media_list.changed.connect(self._on_media_changed)
+        self.cloud_list.changed.connect(self._on_cloud_changed)
+        self.cloud_list.accept_courses(self._can_drop_on_cloud)
+        self.cloud_list.courses_dropped.connect(self.courses_to_cloud)
         for nav in (self.quick_list, self.rail_list):
             nav.accept_courses(lambda key: key == QUICK_VIEW_TRASH and self.current_quick_view() != QUICK_VIEW_TRASH)
             nav.courses_dropped.connect(lambda _key, ids: self.courses_trashed.emit(ids))
@@ -332,11 +384,30 @@ class SidebarPanel(QWidget):
         self.setMinimumWidth(self.MIN_WIDTH)
         self.setMaximumWidth(self.MAX_WIDTH)
 
+    # ---- 拖曳時捲動 ----
+    def set_dragging(self, dragging: bool) -> None:
+        """拖著課程靠近側欄的上下邊緣時自動捲動，下面的資料夾才放得到。"""
+        if dragging:
+            self._drag_timer.start()
+        else:
+            self._drag_timer.stop()
+
+    def scroll_for_drag(self, pos: QPoint) -> None:
+        """pos：滑鼠在側欄捲動區裡的位置。"""
+        area = self.scroll.viewport().rect()
+        if not area.contains(pos):
+            return
+        bar = self.scroll.verticalScrollBar()
+        if pos.y() < self.DRAG_EDGE:
+            bar.setValue(bar.value() - self.DRAG_STEP)
+        elif pos.y() > area.height() - self.DRAG_EDGE:
+            bar.setValue(bar.value() + self.DRAG_STEP)
+
     def _build_full(self) -> None:
         root = QVBoxLayout(self.full)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(8)
-        scroll = ClearScroll(self.full)
+        self.scroll = scroll = ClearScroll(self.full)
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         host = QWidget(scroll)
@@ -351,7 +422,13 @@ class SidebarPanel(QWidget):
                 getattr(S, label_attr), key, QUICK_ICONS[key], count=0, tip=getattr(S, tip_attr) if tip_attr else ""
             )
         self.quick_list.fit_to_rows()
-        self.section_quick = _Section(SECTION_QUICK, S.nav_section_quick, self.quick_list, host)
+        self.btn_collapse = button(
+            "", host, icon="collapse", style=ButtonStyle.Subtle, small=True, tip=S.nav_collapse,
+            on_click=lambda: self.collapse_requested.emit(True),
+        )
+        self.section_quick = _Section(
+            SECTION_QUICK, S.nav_section_quick, self.quick_list, host, trailing=self.btn_collapse
+        )
         lay.addWidget(self.section_quick)
 
         # 2. 使用者自己建立的資料夾
@@ -374,7 +451,10 @@ class SidebarPanel(QWidget):
         )
         lay.addWidget(self.section_folders)
 
-        # 3. 歸檔位置（硬碟標籤）
+        # 3. Google 雲端硬碟；沒有附上登入代碼的版本整段隱藏
+        lay.addWidget(self._build_cloud(host))
+
+        # 4. 歸檔位置（硬碟標籤）
         media_body = QWidget(host)
         media_lay = QVBoxLayout(media_body)
         media_lay.setContentsMargins(0, 0, 0, 0)
@@ -386,7 +466,7 @@ class SidebarPanel(QWidget):
         self.section_media = _Section(SECTION_MEDIA, S.nav_section_media, media_body, host)
         lay.addWidget(self.section_media)
 
-        # 4. 分類標籤（可多選，單擊即可切換，不必按住 Ctrl）
+        # 5. 分類標籤（可多選，單擊即可切換，不必按住 Ctrl）
         tags_body = QWidget(host)
         tags_lay = QVBoxLayout(tags_body)
         tags_lay.setContentsMargins(0, 0, 0, 0)
@@ -407,6 +487,7 @@ class SidebarPanel(QWidget):
 
         lay.addStretch(1)
         scroll.setWidget(host)
+        motion.stage(scroll)
         root.addWidget(scroll, 1)
         self.btn_settings = button(
             S.btn_settings, self.full, icon="settings", style=ButtonStyle.Subtle, on_click=self.settings_requested.emit
@@ -427,11 +508,49 @@ class SidebarPanel(QWidget):
         row.addWidget(self.section_stats)
         row.addWidget(self.btn_settings, alignment=Qt.AlignmentFlag.AlignLeft)
         root.addLayout(row)
+        motion.stage(self.full)
+        # 這一段往上展開，過場的範圍要包含上面的導覽
+        self.section_stats.moving = self._stats_moving
+
+    def _build_cloud(self, host: QWidget) -> _Section:
+        body = QWidget(host)
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.lbl_cloud = label("", body, Role.Caption, secondary=True, wrap=True)
+        self.lbl_cloud.setContentsMargins(12, 2, 4, 2)
+        lay.addWidget(self.lbl_cloud)
+        self.btn_cloud_sign_in = button(
+            S.cloud_sign_in, body, icon="cloud", small=True, on_click=self.cloud_sign_in_requested.emit
+        )
+        self.btn_cloud_cancel = button(S.form_btn_cancel, body, small=True, on_click=self.cloud_cancel_requested.emit)
+        row = QHBoxLayout()
+        row.setContentsMargins(12, 0, 4, 4)
+        row.addWidget(self.btn_cloud_sign_in)
+        row.addWidget(self.btn_cloud_cancel)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.cloud_list = NavList(body, name=S.nav_section_cloud)
+        self.cloud_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.cloud_list.customContextMenuRequested.connect(self._popup_cloud_actions)
+        lay.addWidget(self.cloud_list)
+        self.btn_add_cloud = button(
+            "", host, icon="add", style=ButtonStyle.Subtle, small=True, tip=S.cloud_add_tip,
+            on_click=lambda: self._popup(self.btn_add_cloud, lambda m: self._fill_cloud_actions(m, "")),
+        )
+        self.section_cloud = _Section(SECTION_CLOUD, S.nav_section_cloud, body, host, trailing=self.btn_add_cloud)
+        self.section_cloud.hide()
+        return self.section_cloud
 
     def _build_rail(self) -> None:
         lay = QVBoxLayout(self.rail)
         lay.setContentsMargins(6, 0, 0, 0)
         lay.setSpacing(6)
+        self.rail_expand = button(
+            "", self.rail, icon="expand", style=ButtonStyle.Subtle, tip=S.nav_expand,
+            on_click=lambda: self.collapse_requested.emit(False),
+        )
+        lay.addWidget(self.rail_expand)
         self.rail_list = NavList(self.rail, name=S.nav_section_quick, icons_only=True)
         for key, label_attr, _tip in QUICK_VIEW_ITEMS:
             self.rail_list.add(getattr(S, label_attr), key, QUICK_ICONS[key], count=0)
@@ -441,6 +560,10 @@ class SidebarPanel(QWidget):
         self.rail_folders = button(
             "", self.rail, icon="folder", style=subtle, tip=S.nav_section_folders, on_click=self._popup_folders
         )
+        self.rail_cloud = button(
+            "", self.rail, icon="cloud_drive", style=subtle, tip=S.nav_section_cloud, on_click=self._popup_cloud
+        )
+        self.rail_cloud.hide()
         self.rail_media = button(
             "", self.rail, icon="drive", style=subtle, tip=S.nav_section_media, on_click=self._popup_media
         )
@@ -452,6 +575,7 @@ class SidebarPanel(QWidget):
             "", self.rail, icon="settings", style=subtle, tip=S.btn_settings, on_click=self.settings_requested.emit
         )
         lay.addWidget(self.rail_folders)
+        lay.addWidget(self.rail_cloud)
         lay.addWidget(self.rail_media)
         lay.addWidget(self.rail_tags)
         lay.addStretch(1)
@@ -476,13 +600,20 @@ class SidebarPanel(QWidget):
         if compact == self._compact:
             return
         self._compact = compact
+        had_focus = (self.btn_collapse if compact else self.rail_expand).hasFocus()
         self.full.setVisible(not compact)
         self.rail.setVisible(compact)
+        if had_focus:  # 用鍵盤操作時，再按一次就能切回來
+            (self.rail_expand if compact else self.btn_collapse).setFocus()
         if compact:
             self.setFixedWidth(self.COMPACT_WIDTH)
         else:
             self.setMinimumWidth(self.MIN_WIDTH)
             self.setMaximumWidth(self.MAX_WIDTH)
+
+    def set_can_expand(self, allowed: bool) -> None:
+        """視窗太窄時一律是窄列，不顯示展開按鈕。"""
+        self.rail_expand.setVisible(allowed)
 
     def _popup(self, anchor: QWidget, fill) -> None:
         m = menu(self)
@@ -528,6 +659,62 @@ class SidebarPanel(QWidget):
         m.aboutToHide.connect(m.deleteLater)
         m.popup(self.folder_list.viewport().mapToGlobal(pos))
 
+    def _popup_cloud(self) -> None:
+        def fill(m) -> None:
+            for row in range(self.cloud_list.count()):
+                act = m.addAction(self.cloud_list.text(row).replace("&", "&&"))
+                act.setCheckable(True)
+                act.setChecked(self.cloud_list.is_selected(row))
+                act.triggered.connect(lambda _c=False, key=self.cloud_list.key(row): self.set_cloud_folder(key))
+            if self.cloud_list.count():
+                m.addSeparator()
+            self._fill_cloud_actions(m, "")
+
+        self._popup(self.rail_cloud, fill)
+
+    def cloud_actions(self, folder_id: str) -> list[tuple[str, str, bool]]:
+        """右鍵與「＋」選單的內容：（文字, 操作, 能不能用）；空白是分隔線。folder_id 空白代表最外層。"""
+        if not folder_id:
+            return [
+                (S.cloud_new_folder, CLOUD_NEW, True),
+                (S.cloud_pick_folders, CLOUD_PICK, True),
+                ("", "", True),
+                (S.cloud_refresh, CLOUD_REFRESH, True),
+                (S.cloud_sign_out, CLOUD_SIGN_OUT, True),
+            ]
+        can_add, count = folder_id in self._cloud_writable, self.checked_count()
+        return [
+            (S.cloud_upload_checked.format(count=count), CLOUD_UPLOAD_CHECKED, can_add and count > 0),
+            (S.cloud_open_folder, CLOUD_OPEN, True),
+            ("", "", True),
+            (S.cloud_new_subfolder, CLOUD_NEW, can_add),
+            (S.cloud_rename, CLOUD_RENAME, can_add),
+            (S.cloud_refresh, CLOUD_REFRESH, True),
+        ]
+
+    def _fill_cloud_actions(self, m, folder_id: str) -> None:
+        if self._cloud_state == CLOUD_SIGNING_IN:
+            m.addAction(S.cloud_signing_in).setEnabled(False)
+            m.addAction(S.form_btn_cancel).triggered.connect(lambda: self.cloud_cancel_requested.emit())
+            return
+        if self._cloud_state == CLOUD_SIGNED_OUT:
+            m.addAction(S.cloud_sign_in).triggered.connect(lambda: self.cloud_sign_in_requested.emit())
+            return
+        for text, action, enabled in self.cloud_actions(folder_id):
+            if not action:
+                m.addSeparator()
+                continue
+            act = m.addAction(text)
+            act.setEnabled(enabled)
+            act.triggered.connect(lambda _c=False, a=action: self.cloud_action_requested.emit(a, folder_id))
+
+    def _popup_cloud_actions(self, pos: QPoint) -> None:
+        index = self.cloud_list.indexAt(pos)
+        m = menu(self)
+        self._fill_cloud_actions(m, self.cloud_list.key(index.row()) if index.isValid() else "")
+        m.aboutToHide.connect(m.deleteLater)
+        m.popup(self.cloud_list.viewport().mapToGlobal(pos))
+
     def _popup_media(self) -> None:
         def fill(m) -> None:
             if not self.media_list.count():
@@ -564,11 +751,13 @@ class SidebarPanel(QWidget):
                 self._suppress = suppress
         for btn, active in (
             (self.rail_folders, self.current_folder() is not None),
+            (self.rail_cloud, self.current_cloud_folder()),
             (self.rail_media, self.current_media_label()),
             (self.rail_tags, self.selected_tags()),
         ):
             btn.setFluentStyle(ButtonStyle.Standard if active else ButtonStyle.Subtle)
             tint_icons(btn, self._colors)
+            motion.soften(btn)
 
     def _on_rail_changed(self) -> None:
         if self._suppress:
@@ -601,16 +790,23 @@ class SidebarPanel(QWidget):
 
     def set_quick_names(self, names: dict[str, str]) -> None:
         """使用者自己取的名稱；沒有取名的用預設文字。"""
+        motion.changing(self.section_quick)
         for key, label_attr, tip_attr in QUICK_VIEW_ITEMS:
             text = names.get(key) or getattr(S, label_attr)
             for nav in (self.quick_list, self.rail_list):
                 tip = getattr(S, tip_attr) if tip_attr and nav is self.quick_list else text
                 nav.set_text(nav.row_of(key), text, tip)
 
+    def _stats_moving(self) -> None:
+        above_settings = QRect(0, 0, self.full.width(), self.btn_settings.y())
+        motion.changing(self.section_stats, area=self.full, part=above_settings)
+
     def update_stats(self, stats: QuickStats) -> None:
+        self._stats_moving()
         self.stats_summary.set_stats(stats)
 
     def update_quick_counts(self, counts: QuickViewCounts) -> None:
+        motion.changing(self.section_quick)
         for nav in (self.quick_list, self.rail_list):
             for row in range(nav.count()):
                 nav.set_count(row, int(getattr(counts, nav.key(row), 0)))
@@ -640,7 +836,17 @@ class SidebarPanel(QWidget):
         row = self.folder_list.row_of(str(folder_id))
         return self.folder_list.text(row) if row >= 0 else ""
 
+    def _same(self, section: str, *content: object) -> bool:
+        """和上次一樣就不必重建那一段；每次重新整理都會呼叫，大部分的區段其實沒有變。"""
+        if self._shown.get(section) == content:
+            return True
+        self._shown[section] = content
+        return False
+
     def update_folders(self, folders: list[Folder], total: int, unfiled: int) -> None:
+        if self._same("folders", tuple(folders), total, unfiled):
+            return
+        motion.changing(self.section_folders)
         current = self.current_folder()
         self._suppress = True
         try:
@@ -670,6 +876,72 @@ class SidebarPanel(QWidget):
         self._sync_rail()
         self.folder_changed.emit(self.current_folder())
 
+    # ---- Google 雲端硬碟 ----
+    def current_cloud_folder(self) -> str:
+        """選取的雲端資料夾編號；空白 = 不限。"""
+        keys = self.cloud_list.selected_keys()
+        return keys[0] if keys else ""
+
+    def set_cloud_folder(self, folder_id: str, *, emit: bool = True) -> None:
+        self._select(self.cloud_list, folder_id, emit)
+
+    def show_cloud(self) -> None:
+        """登入後把雲端區段展開並捲到看得到的位置。"""
+        self.section_cloud.set_expanded(True)
+        bar = self.scroll.verticalScrollBar()
+        QTimer.singleShot(50, self, lambda: motion.glide(bar, self.section_cloud.y() - bar.value()))
+
+    def _can_drop_on_cloud(self, folder_id: str) -> bool:
+        return folder_id in self._cloud_writable and self.current_quick_view() != QUICK_VIEW_TRASH
+
+    def update_cloud(self, state: str, rows: list[tuple[FolderRow, int]], hint: str = "") -> None:
+        """rows：（資料夾, 已上傳到這裡的課程數）；hint 是登入中、連不上等情況的說明。"""
+        facts = tuple((r.folder.id, r.folder.name, r.folder.can_add, r.depth, r.path, count) for r, count in rows)
+        if self._same("cloud", state, facts, hint):
+            return
+        motion.changing(self.section_cloud)
+        self._cloud_state = state
+        self._cloud_writable = {row.folder.id for row, _count in rows if row.folder.can_add}
+        current = self.current_cloud_folder()
+        self._suppress = True
+        try:
+            self.cloud_list.clear()
+            if rows:
+                self.cloud_list.add(S.cloud_all, "", "cloud_drive", tip=S.cloud_all_tip)
+                for row, count in rows:
+                    tip = S.cloud_folder_tip if row.folder.can_add else S.cloud_folder_tip_readonly
+                    self.cloud_list.add(
+                        indented(row.folder.name, row.depth), row.folder.id, "folder", count=count,
+                        tip=tip.format(path=row.path),
+                    )
+                self.cloud_list.set_selected(max(0, self.cloud_list.row_of(current)))
+        finally:
+            self._suppress = False
+        signed_out = state == CLOUD_SIGNED_OUT
+        if signed_out and not hint:
+            hint = S.cloud_sign_in_hint
+        self.lbl_cloud.setText(hint)
+        self.lbl_cloud.setVisible(bool(hint))
+        self.btn_cloud_sign_in.setVisible(signed_out)
+        self.btn_cloud_cancel.setVisible(state == CLOUD_SIGNING_IN)
+        self.btn_add_cloud.setVisible(state == CLOUD_READY)
+        self.cloud_list.setVisible(bool(rows))
+        self.cloud_list.fit_to_rows()
+        self.section_cloud.show()
+        self.rail_cloud.show()
+        self._sync_rail()
+        # 原本選的資料夾已不存在 → 通知主視窗改回不限
+        if current and not self.current_cloud_folder():
+            self.cloud_folder_changed.emit("")
+
+    def _on_cloud_changed(self) -> None:
+        if self._suppress:
+            return
+        if not self.cloud_list.selected_keys() and self.cloud_list.count():
+            self.set_cloud_folder("", emit=False)
+        self._sync_rail()
+        self.cloud_folder_changed.emit(self.current_cloud_folder())
+
     # ---- 歸檔位置 ----
     def current_media_label(self) -> str:
         keys = self.media_list.selected_keys()
@@ -679,6 +951,9 @@ class SidebarPanel(QWidget):
         self._select(self.media_list, media_label, emit)
 
     def update_media_labels(self, labels: list[TagCount], total: int) -> None:
+        if self._same("media", tuple(labels), total):
+            return
+        motion.changing(self.section_media)
         current = self.current_media_label()
         self._suppress = True
         try:
@@ -716,6 +991,9 @@ class SidebarPanel(QWidget):
             self.tag_list.set_selected(row, selected)
 
     def update_tags(self, tag_counts: list[TagCount]) -> None:
+        if self._same("tags", tuple(tag_counts)):
+            return
+        motion.changing(self.section_tags)
         previously = {t.casefold() for t in self.selected_tags()}
         self._suppress = True
         try:

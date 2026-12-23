@@ -18,6 +18,7 @@ from courseshelf.ui.batch_check_dialog import BatchCheckDialog
 from courseshelf.ui.copy_select_dialog import CopySelectDialog
 from courseshelf.ui.course_form_dialog import CourseFormDialog
 from courseshelf.ui.dialogs_misc import BackupImportModeDialog, SettingsDialog, UpdateDialog
+from courseshelf.ui.filter_picker import ColorDialog
 from courseshelf.ui.fluent import Notice, button
 from courseshelf.ui.folder_tools import ExtractDialog, FolderTreeDialog, RenameDialog
 from courseshelf.ui.form_widgets import OptionalDateField
@@ -25,12 +26,14 @@ from courseshelf.ui.health_dialog import HealthDialog
 from courseshelf.ui.messages import PRIMARY, SECONDARY, MessageDialog, ask_text, choose, confirm, inform
 from courseshelf.ui.purchase_dialog import PurchaseDialog
 from courseshelf.ui.rclone_upload import UploadLogDialog, UploadManager, UploadPlanDialog
+from courseshelf.ui.stats_dialog import StatsDialog
 from courseshelf.ui.theme import ThemeManager, Tone, current_colors
 from courseshelf.ui.work_dialog import WorkDialog
+from film import without_motion
 
 DIALOGS = (
     "form", "purchase", "settings", "import", "update", "batch", "picker", "tree", "rename", "extract",
-    "upload_plan", "upload_log", "health",
+    "upload_plan", "upload_log", "health", "color", "stats",
 )
 
 
@@ -49,7 +52,7 @@ def theme(qapp):
 
 
 @pytest.fixture
-def make_dialog(host, theme, db, image_store, tmp_path: Path):
+def make_dialog(host, theme, db, image_store, temp_paths, tmp_path: Path):
     folder = tmp_path / "Course A"
     folder.mkdir()
     (folder / "a.zip").write_bytes(b"x")
@@ -75,6 +78,8 @@ def make_dialog(host, theme, db, image_store, tmp_path: Path):
         "upload_plan": lambda: UploadPlanDialog(targets, exe="rclone.exe", remote="r:x", parent=host),
         "upload_log": lambda: UploadLogDialog(UploadManager(host), host),
         "health": lambda: _checked_health(db, image_store, host),
+        "color": lambda: ColorDialog(host),
+        "stats": lambda: StatsDialog(db, temp_paths, host),
     }
     return lambda name: factories[name]()
 
@@ -99,6 +104,22 @@ def _show(app: QApplication, widget: QWidget) -> None:
 # ---------------------------------------------------------------- 所有視窗共通
 
 
+def test_every_dialog_is_in_the_list(make_dialog):
+    """新增工作視窗時要加進 DIALOGS，下面的檢查才不會漏掉它。"""
+    def all_kinds(kind: type) -> set[type]:
+        return {found for child in kind.__subclasses__() for found in {child} | all_kinds(child)}
+
+    ours = {kind for kind in all_kinds(WorkDialog) if kind.__module__.startswith("courseshelf.")}
+    assert ours == {type(make_dialog(name)) for name in DIALOGS}
+
+
+@pytest.mark.parametrize("name", DIALOGS)
+def test_every_control_in_a_dialog_has_motion(qapp, moving, make_dialog, name):
+    dlg = make_dialog(name)
+    _show(qapp, dlg)
+    assert without_motion(dlg) == []
+
+
 @pytest.mark.parametrize("language", ["zh-TW", "zh-CN", "en"])
 @pytest.mark.parametrize("name", DIALOGS)
 def test_dialog_texts_names_and_layout(qapp, make_dialog, name, language):
@@ -108,6 +129,8 @@ def test_dialog_texts_names_and_layout(qapp, make_dialog, name, language):
     try:
         dlg = make_dialog(name)
         assert isinstance(dlg, WorkDialog) and dlg.windowTitle()
+        if name == "form":
+            dlg.resize(940, 660)  # 離屏模式的螢幕只有 800 像素寬，視窗會被縮小
         _show(qapp, dlg)
         wrong = re.compile(r"[A-Za-z]{4,}") if language != "en" else re.compile(r"[\u4e00-\u9fff]")
         allowed = {
@@ -117,11 +140,11 @@ def test_dialog_texts_names_and_layout(qapp, make_dialog, name, language):
         }
         found, unnamed, squeezed = [], [], []
         widgets, areas = [], []
-        for page in range(dlg.pages.count() if name in ("health", "settings") else 1):  # 分頁的視窗每頁都要看
+        for page in range(dlg.pages.count() if name in ("health", "settings", "form") else 1):  # 分頁的視窗每頁都要看
             if name == "health":
                 dlg.tabs.setSelectedIndex(page)
                 _show(qapp, dlg)
-            elif name == "settings":
+            elif name in ("settings", "form"):
                 dlg.nav.set_selected(page)
                 _show(qapp, dlg)
                 assert dlg.pages.currentIndex() == page

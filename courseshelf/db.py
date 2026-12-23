@@ -11,6 +11,7 @@ import sqlite3
 from typing import Callable, Iterable
 
 from courseshelf.cover_colors import palette_matches, parse_palette
+from courseshelf.gdrive import folder_id_of
 from courseshelf.hanzi import glob_pattern, has_variants
 from courseshelf.i18n import S
 from courseshelf.models import (
@@ -397,6 +398,7 @@ PRE_MIGRATION_BACKUP_KEEP = 5
 
 # 快速檢視（左側欄）的識別字
 QUICK_VIEW_ALL = "all"
+QUICK_VIEW_BOARD = "board"
 QUICK_VIEW_WISHLIST = "wishlist"
 QUICK_VIEW_EXPIRING = "expiring"
 QUICK_VIEW_PENDING_WORK = "pending_work"
@@ -938,6 +940,39 @@ class CourseDatabase:
             self._conn.execute(f"UPDATE courses SET {', '.join(sets)} WHERE id = ?", params)
         return self.get_course(course_id)
 
+    def record_drive_copy(self, course_id: int, url: str, label: str) -> None:
+        """記下課程資料夾在 Google 雲端硬碟的網址，並更新下載狀態。
+
+        「個人雲端歸檔連結」已經有別的網址時不覆蓋，改放進額外資源；同一個網址不重複加。
+        """
+        course = self.get_course(course_id)
+        if course is None:
+            return
+        known = {course.archive_url.strip(), *(r.url.strip() for r in course.resources)}
+        vacant = not course.archive_url.strip().startswith(("https://", "http://"))
+        self.mark_cloud_uploaded(course_id, archive_url=url if vacant and url not in known else None)
+        if not vacant and url not in known:
+            with self._conn:
+                self._set_course_resources(course_id, [*course.resources, CourseResource(label=label, url=url)])
+
+    def courses_by_drive_folder(self) -> dict[str, set[int]]:
+        """{Google 雲端硬碟資料夾編號: 連結指向它的課程}，不含回收桶。"""
+        rows = self._conn.execute(
+            """
+            SELECT id, archive_url AS url FROM courses
+            WHERE deleted_at = '' AND archive_url LIKE 'https://drive.google.com/%'
+            UNION ALL
+            SELECT r.course_id, r.url FROM course_resources r JOIN courses c ON c.id = r.course_id
+            WHERE c.deleted_at = '' AND r.url LIKE 'https://drive.google.com/%'
+            """
+        )
+        found: dict[str, set[int]] = {}
+        for row in rows:
+            folder_id = folder_id_of(row["url"])
+            if folder_id:
+                found.setdefault(folder_id, set()).add(int(row["id"]))
+        return found
+
     def get_folder_snapshot(self, course_id: int) -> str:
         row = self._conn.execute(
             "SELECT tree_text FROM course_folder_snapshots WHERE course_id = ?", (course_id,)
@@ -1309,6 +1344,7 @@ class CourseDatabase:
         added: str | None = None,
         size: str | None = None,
         folder_id: int | None = None,
+        only_ids: Iterable[int] | None = None,
         include_trashed: bool = False,
         search_snapshots: bool = True,
         search_outlines: bool = True,
@@ -1318,7 +1354,7 @@ class CourseDatabase:
         """依搜尋關鍵字、多選標籤、快速檢視、歸檔位置、各項狀態與排序方式查詢課程清單。
 
         - 預設多選標籤採聯集，tag_match_all=True 改為交集。
-        - quick_view：all／wishlist／expiring／pending_work／needs_refill／cloud／trash。回收桶裡的課程只在 trash 出現，或指定 include_trashed。
+        - quick_view：all／board（願望清單以外）／wishlist／expiring／pending_work／needs_refill／cloud／trash。回收桶裡的課程只在 trash 出現，或指定 include_trashed。
         - media_label：只顯示歸檔在指定硬碟標籤的課程。
         - purchase_channel：只顯示指定購買管道；空字串代表「未填購買管道」，None 代表不篩選。
         - search_snapshots：搜尋時一併比對離線目錄樹快照（外接硬碟沒接上也搜得到）。
@@ -1327,6 +1363,7 @@ class CourseDatabase:
         - ratings：只顯示這些評分（0 = 未評分）；cover_colors：封面含有其中任一種顏色。
         - added：加入時間（ADDED_*）；size：本機資料夾大小（SIZE_*）。
         - folder_id：只顯示這個課程資料夾，FOLDER_NONE 代表還沒放進任何資料夾。
+        - only_ids：只在這些課程裡找（例如某個雲端資料夾裡的課程）。
         - pin_expiring：把來源連結快到期／已過期且尚未下載完成的課程排在最前面。
         """
         where_clauses: list[str] = []
@@ -1383,6 +1420,8 @@ class CourseDatabase:
         view = (quick_view or QUICK_VIEW_ALL).strip()
         if view == QUICK_VIEW_WISHLIST:
             where_clauses.append(f"c.ownership = '{Ownership.WISHLIST.value}'")
+        elif view == QUICK_VIEW_BOARD:
+            where_clauses.append(f"c.ownership != '{Ownership.WISHLIST.value}'")
         elif view == QUICK_VIEW_EXPIRING:
             where_clauses.append(_EXPIRING_SQL)
             params.append(cutoff)
@@ -1414,6 +1453,9 @@ class CourseDatabase:
         elif folder_id is not None:
             where_clauses.append("c.id IN (SELECT course_id FROM course_folders WHERE folder_id = ?)")
             params.append(folder_id)
+        if only_ids is not None:
+            where_clauses.append("c.id IN (SELECT value FROM json_each(?))")
+            params.append(json.dumps(list(only_ids)))
 
         if media_label is not None and media_label.strip():
             where_clauses.append("c.archive_media_label = ? COLLATE NOCASE")
@@ -1511,7 +1553,8 @@ class CourseDatabase:
             (cutoff,),
         ).fetchone()
         trashed = self.count_courses(include_trashed=True) - int(row[0])
-        return QuickViewCounts(*(int(v) for v in row), trash=trashed)
+        # 看板不含還沒買的課程
+        return QuickViewCounts(*(int(v) for v in row), board=int(row[0]) - int(row[1]), trash=trashed)
 
     def list_media_label_counts(self) -> list[TagCount]:
         """已使用的歸檔媒體（硬碟）標籤與課程數，依名稱排序。"""

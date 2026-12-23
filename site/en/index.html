@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CourseShelf (課程收藏簿) | One shelf for the online courses you buy</title>
+  <meta name="description" content="CourseShelf is a free, open-source Windows app that remembers which online courses you bought, where the files are and what is left to do.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="canonical" href="https://a097437.github.io/CourseShelf/en/">
+  <link rel="alternate" hreflang="zh-Hant-TW" href="https://a097437.github.io/CourseShelf/">
+  <link rel="alternate" hreflang="zh-Hans-CN" href="https://a097437.github.io/CourseShelf/zh-cn/">
+  <link rel="alternate" hreflang="en" href="https://a097437.github.io/CourseShelf/en/">
+  <link rel="alternate" hreflang="x-default" href="https://a097437.github.io/CourseShelf/">
+  <link rel="icon" href="../img/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <header class="top wrap">
+    <a class="brand" href="./"><img src="../img/icon.svg" alt="" width="28" height="28">CourseShelf</a>
+    <nav aria-label="Language">
+      <ul class="links">
+        <li><a href="../" lang="zh-Hant-TW" hreflang="zh-Hant-TW">繁體中文</a></li>
+        <li><a href="../zh-cn/" lang="zh-Hans-CN" hreflang="zh-Hans-CN">简体中文</a></li>
+        <li><a href="../en/" lang="en" hreflang="en" aria-current="true">English</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap">
+      <h1>CourseShelf</h1>
+      <p class="lead">Keep the online courses you buy from different sites on one shelf. Know what you own, where the files are and how far you have watched.</p>
+      <p class="actions">
+        <a class="button" href="https://github.com/a097437/CourseShelf/releases/latest">Download for Windows</a>
+        <a class="quiet" href="https://github.com/a097437/CourseShelf">View source on GitHub</a>
+      </p>
+      <p class="fine">Free and open source, for 64-bit Windows 10 and 11. No account needed. Your data stays on your computer. The app is called 課程收藏簿 in Chinese.</p>
+      <picture>
+        <source srcset="../img/en-main-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="../img/en-main-light.webp" alt="CourseShelf main window with navigation on the left, course covers in the middle and course details on the right" width="1800" height="1125">
+      </picture>
+    </section>
+
+    <section class="wrap" aria-labelledby="questions">
+      <h2 id="questions">What gets hard to remember after a few dozen courses</h2>
+      <dl class="answers">
+        <div>
+          <dt>Did I already buy this?</dt>
+          <dd>Paste a whole list of courses to see which ones you own, which look similar and which are new. Traditional and Simplified Chinese spellings are matched.</dd>
+        </div>
+        <div>
+          <dt>Where are the files?</dt>
+          <dd>Each course remembers its folder and external drive. You can look up the files even when the drive is unplugged.</dd>
+        </div>
+        <div>
+          <dt>Does the link still work?</dt>
+          <dd>Links, passcodes, archive passwords and expiry dates are kept together, with a reminder before a link expires.</dd>
+        </div>
+        <div>
+          <dt>What is left to do?</dt>
+          <dd>Every card shows five steps: download, extract, upload, archive and second backup.</dd>
+        </div>
+        <div>
+          <dt>Is adding courses tedious?</dt>
+          <dd>Paste a course page URL to fill in the title, instructor, cover and syllabus.</dd>
+        </div>
+        <div>
+          <dt>What if I change computers?</dt>
+          <dd>Export all course details and covers to one backup file, then import it on the new computer.</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="wrap drive" aria-labelledby="drive">
+      <div class="drive-text">
+        <h2 id="drive">Upload to your own Google Drive <span class="tag">Optional</span></h2>
+        <p>After you sign in to Google, your Drive folders appear on the left. Drag a course onto one to upload its whole folder in the background. Uploads resume after a lost connection. Everything else works without signing in.</p>
+      </div>
+      <picture>
+        <source srcset="../img/en-drag-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="../img/en-drag-light.webp" alt="Dragging a course card onto a Google Drive folder on the left, with the course cover and title beside the pointer" width="1080" height="860" loading="lazy">
+      </picture>
+      <div class="drive-data">
+        <h3>Why CourseShelf needs access to your Google Drive</h3>
+        <table>
+          <thead><tr><th scope="col">Data used</th><th scope="col">What it is for</th></tr></thead>
+          <tbody>
+            <tr><td>Course files you choose to upload</td><td>Saved to the Drive folder you pick</td></tr>
+            <tr><td>Files and folders created by the app or picked by you on Google's screen: name, size and modified time</td><td>Lists your folders and skips files that are already uploaded</td></tr>
+            <tr><td>Your account email and storage usage</td><td>Shows which account is signed in and how much space is left</td></tr>
+          </tbody>
+        </table>
+        <p>CourseShelf cannot see other files in your Drive and never deletes files there. Files go straight from your computer to Google, not through the developer.</p>
+        <p><a href="privacy.html">Read the full privacy policy</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <ul class="links">
+      <li><a href="privacy.html">Privacy policy</a></li>
+      <li><a href="https://github.com/a097437/CourseShelf/blob/main/README.en.md">User guide</a></li>
+      <li><a href="https://github.com/a097437/CourseShelf/blob/main/CHANGELOG.md">Changelog</a></li>
+      <li><a href="mailto:courseshelf-support@googlegroups.com">Contact</a></li>
+    </ul>
+    <p>Google Drive is a trademark of Google LLC. CourseShelf is not a Google product and is not endorsed or sponsored by Google.</p>
+  </footer>
+</body>
+</html>
