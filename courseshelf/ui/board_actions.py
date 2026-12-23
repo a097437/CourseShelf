@@ -36,14 +36,16 @@ class BoardActions:
         on_board = self.shows_board()
         self.view_switch.setVisible(not on_board)
         mode = self._settings.get_view_mode()
-        current = self.act_view_board if on_board else self.act_view_list if mode == ViewMode.LIST else self.act_view_grid
+        current = self.act_view_list if mode == ViewMode.LIST else self.act_view_grid
+        if on_board or self.shows_browser():
+            current = self.act_view_board if on_board else self.act_view_browser
         current.setChecked(True)
         self._sync_card_slider()
         self._apply_breakpoints()
 
     def use_view_mode(self, mode: ViewMode) -> None:
-        """從選單選卡片或清單；正在看板時先回到全部課程。"""
-        if self.shows_board():
+        """從選單選卡片或清單；正在看板或找課程時先回到全部課程。"""
+        if self.shows_board() or self.shows_browser():
             self.sidebar.set_quick_view(QUICK_VIEW_ALL)
         self.set_view_mode(mode)
 

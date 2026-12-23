@@ -28,7 +28,8 @@ _WM_WINDOWPOSCHANGING = 0x0046
 _WM_WINDOWPOSCHANGED = 0x0047
 _WM_QUERYOPEN = 0x0013  # 正要從工作列還原
 _WM_ENTERSIZEMOVE, _WM_EXITSIZEMOVE = 0x0231, 0x0232
-_NO_SIZE, _NO_MOVE, _STATE_CHANGED = 0x0001, 0x0002, 0x8000
+_NO_SIZE, _NO_MOVE, _FRAME_CHANGED, _STATE_CHANGED = 0x0001, 0x0002, 0x0020, 0x8000
+SYSTEM_BACKDROP = 38  # Windows 記錄系統玻璃種類的欄位，1 是不使用
 JUMP = 64  # 位置或大小一次變這麼多像素，就是最大化、貼齊邊緣這類動作
 # Windows 的設定（包括「透明效果」）或電源狀態改變
 _WM_SETTINGS = (0x001A, 0x0218)
@@ -122,6 +123,8 @@ class _WindowMessages(QAbstractNativeEventFilter):
         if msg.hWnd != self._corners.hwnd:
             return False, 0
         if msg.message == _WM_WINDOWPOSCHANGED:
+            if WindowPos.from_address(msg.lParam).flags & _FRAME_CHANGED:
+                self._corners.hide_system_glass()
             self._corners.follow()
         elif msg.message == _WM_WINDOWPOSCHANGING:
             self._corners.about_to_move(WindowPos.from_address(msg.lParam))
@@ -180,8 +183,9 @@ class RoundCorners(QObject):
     def recheck(self) -> None:
         """使用者在 Windows 開關「透明效果」後，在玻璃底板與系統的玻璃之間切換。"""
         if self._filter is not None and self._enabled != self._can_round():
-            self._window.reapplySystemBackdrop()
             self.set_look(self._look)
+            if self._plate is None:
+                self._window.reapplySystemBackdrop()  # 要等底板拿掉，否則又會被 hide_system_glass 關掉
 
     def has_plate(self) -> bool:
         return self._plate is not None
@@ -358,15 +362,25 @@ class RoundCorners(QObject):
         self.hwnd = int(self._window.winId())
         self._sync_plate()
         self._watch(True)
-        nc_rendering, no_transitions, corner_style, border_color, system_backdrop = 2, 3, 33, 34, 38
+        nc_rendering, no_transitions, corner_style, border_color = 2, 3, 33, 34
         values = {nc_rendering: 1, corner_style: 1, border_color: 0xFFFFFFFE} if self._enabled else {
             nc_rendering: 0, corner_style: 0, border_color: 0xFFFFFFFF
         }
         values[no_transitions] = int(self._plate is not None)  # 底板不會跟著播放縮小與還原的動畫
-        if self._plate is not None:
-            values[system_backdrop] = 1  # 系統的玻璃會填滿方形，要關掉
         for key, value in values.items():
-            data = wintypes.DWORD(value)
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                wintypes.HWND(self.hwnd), key, ctypes.byref(data), ctypes.sizeof(data)
-            )
+            self._set_frame(key, value)
+        self.hide_system_glass()
+
+    def hide_system_glass(self) -> None:
+        """系統的玻璃會填滿方形，有底板時要關掉，否則圓角外側會露出來。
+
+        FluentQt 在視窗剛打開與螢幕縮放改變後會再打開它一次，接著要求 Windows 重算外框，所以那時也要呼叫。
+        """
+        if self._plate is not None:
+            self._set_frame(SYSTEM_BACKDROP, 1)
+
+    def _set_frame(self, key: int, value: int) -> None:
+        data = wintypes.DWORD(value)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            wintypes.HWND(self.hwnd), key, ctypes.byref(data), ctypes.sizeof(data)
+        )

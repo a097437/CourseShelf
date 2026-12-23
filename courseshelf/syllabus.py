@@ -1,7 +1,7 @@
 """從課程網頁擷取「課程介紹」與「章節大綱」的純文字快照。
 
 只處理已經下載好的 HTML，不連網、不碰介面。依可靠程度嘗試：
-1. Coloso 新舊兩種課程頁版面
+1. Coloso 新舊兩種課程頁版面（Fast Campus 依網址另外處理，見 `fastcampus.py`）
 2. JSON-LD 的 Course 結構化資料
 3. Next.js 的 __NEXT_DATA__
 4. 頁面上名稱或標題像「課程大綱」「Curriculum」的區塊
@@ -14,6 +14,8 @@ from html.parser import HTMLParser
 import json
 import re
 from typing import Iterator
+
+from courseshelf import fastcampus
 
 MAX_TEXT_CHARS = 60_000  # 單一欄位上限；一般課程大綱約數千字
 _MIN_OUTLINE_LINES = 3  # 少於這個行數多半只是標題或連結，不當成大綱
@@ -500,12 +502,23 @@ def _inside_chrome(node: _Node | None) -> bool:
     return False
 
 
-def extract_course_outline(html_text: str) -> tuple[str, str]:
+def _paragraphs(text: str) -> str:
+    """轉成純文字並保留段落之間的空行。"""
+    return "\n\n".join(filter(None, map(html_to_text, re.split(r"\n\s*\n", text))))
+
+
+def extract_course_outline(html_text: str, url: str = "") -> tuple[str, str]:
     """回傳（課程介紹, 章節大綱）；找不到的部分是空字串。
 
     網頁內容不可信任也不固定，任何解析錯誤都當成找不到，不可影響標題、講師與封面。
     """
+    course_intro = ""
     try:
+        if fastcampus.is_fastcampus_url(url) and (course := fastcampus.parse_course_page(html_text)):
+            course_intro = _finish([_paragraphs(text) for text in course.intro])
+            if course.outline:
+                return course_intro, _finish([course.outline])
+            # 有些課沒有附章節清單，改從頁面內容找
         page = _parse(html_text)
         summary = next(
             (
@@ -528,7 +541,9 @@ def extract_course_outline(html_text: str) -> tuple[str, str]:
             intro = intro or found_intro
             syllabus = syllabus or found_syllabus
     except Exception:  # noqa: BLE001 - 見上方說明
-        return "", ""
+        return course_intro, ""
+    if course_intro:
+        return course_intro, _finish([syllabus])
     if summary and _clean_line(summary) not in _clean_line(intro):
         intro = f"{summary}\n\n{intro}" if intro else summary
     return _finish([intro]), _finish([syllabus])

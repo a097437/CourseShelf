@@ -35,7 +35,7 @@ _CJK_COMMA_NORMALIZE_RE = re.compile(rf"(?<=[{_CJK_CHAR}]),(?=[{_CJK_CHAR}])")
 _NOISE_LINE_RE = re.compile(
     r"^(?:"
     r"https?[:/\\]|www\."
-    r"|coloso\.?|class101\+?|wingfox|udemy|palmie|domestika|hahow|gumroad|booth"
+    r"|coloso\.?|class101\+?|wingfox|udemy|palmie|domestika|hahow|gumroad|booth|fast\s?campus"
     r"|購物車|登入|註冊|搜尋課程|課程類別|查看全部|無限次觀看|早鳥訂課|優惠券折扣|預訂課程|立即購買"
     r"|line|menu"
     r")$",

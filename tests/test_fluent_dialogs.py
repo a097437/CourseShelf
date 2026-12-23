@@ -23,6 +23,7 @@ from courseshelf.ui.fluent import Notice, button
 from courseshelf.ui.folder_tools import ExtractDialog, FolderTreeDialog, RenameDialog
 from courseshelf.ui.form_widgets import OptionalDateField
 from courseshelf.ui.health_dialog import HealthDialog
+from courseshelf.ui.help_dialog import HelpDialog
 from courseshelf.ui.messages import PRIMARY, SECONDARY, MessageDialog, ask_text, choose, confirm, inform
 from courseshelf.ui.purchase_dialog import PurchaseDialog
 from courseshelf.ui.rclone_upload import UploadLogDialog, UploadManager, UploadPlanDialog
@@ -33,7 +34,7 @@ from film import without_motion
 
 DIALOGS = (
     "form", "purchase", "settings", "import", "update", "batch", "picker", "tree", "rename", "extract",
-    "upload_plan", "upload_log", "health", "color", "stats",
+    "upload_plan", "upload_log", "health", "color", "stats", "help",
 )
 
 
@@ -80,6 +81,7 @@ def make_dialog(host, theme, db, image_store, temp_paths, tmp_path: Path):
         "health": lambda: _checked_health(db, image_store, host),
         "color": lambda: ColorDialog(host),
         "stats": lambda: StatsDialog(db, temp_paths, host),
+        "help": lambda: HelpDialog(host, shortcuts=[("A", [("B", "Ctrl+B")])], show_me=lambda _section: None),
     }
     return lambda name: factories[name]()
 
@@ -140,11 +142,11 @@ def test_dialog_texts_names_and_layout(qapp, make_dialog, name, language):
         }
         found, unnamed, squeezed = [], [], []
         widgets, areas = [], []
-        for page in range(dlg.pages.count() if name in ("health", "settings", "form") else 1):  # 分頁的視窗每頁都要看
+        for page in range(dlg.pages.count() if name in ("health", "settings", "form", "help") else 1):  # 分頁的視窗每頁都要看
             if name == "health":
                 dlg.tabs.setSelectedIndex(page)
                 _show(qapp, dlg)
-            elif name in ("settings", "form"):
+            elif name in ("settings", "form", "help") and page < dlg.nav.count():
                 dlg.nav.set_selected(page)
                 _show(qapp, dlg)
                 assert dlg.pages.currentIndex() == page

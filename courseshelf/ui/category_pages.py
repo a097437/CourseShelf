@@ -22,6 +22,13 @@ class CategoryPages(Pages):
 
     def add_page(self, key: str, title: str, icon: str) -> QWidget:
         """新增一個分類。每頁各自捲動：螢幕較矮的筆電也看得到底部的按鈕。"""
+        page = self.add_loose_page(title)
+        self.nav.add(title, key, icon)
+        self.nav.fit_to_rows()
+        return page
+
+    def add_loose_page(self, title: str) -> QWidget:
+        """不在分類清單裡的一頁，例如搜尋結果；要加在所有分類的後面。"""
         scroll = ClearScroll(self)
         scroll.setHorizontalScrollMode(ClearScroll.ScrollMode.Disabled)
         scroll.setWidgetResizable(True)
@@ -33,9 +40,14 @@ class CategoryPages(Pages):
         lay.addSpacing(6)
         scroll.setWidget(page)
         self.addWidget(scroll)
-        self.nav.add(title, key, icon)
-        self.nav.fit_to_rows()
         return page
+
+    def show_loose_page(self, page: QWidget) -> None:
+        """顯示不屬於任何分類的一頁，左邊就不標示。"""
+        index = next(i for i in range(self.count()) if self.widget(i).widget() is page)
+        if index != self.currentIndex():
+            self.setCurrentIndex(index)
+            self.nav.clearSelection()
 
     def show_page(self, key: str) -> None:
         self.nav.set_selected(max(0, self.nav.row_of(key)))
@@ -51,7 +63,7 @@ class CategoryPages(Pages):
         row = next((r for r in range(self.nav.count()) if self.nav.is_selected(r)), -1)
         if row >= 0:
             self.setCurrentIndex(row)
-        else:  # Ctrl＋點擊會取消選取；左邊一定要標出目前的分類
+        elif self.currentIndex() < self.nav.count():  # Ctrl＋點擊會取消選取；左邊一定要標出目前的分類
             QTimer.singleShot(0, self, lambda: self.nav.set_selected(self.currentIndex()))
 
     def changeEvent(self, event) -> None:  # noqa: N802

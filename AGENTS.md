@@ -35,9 +35,15 @@
 | `courseshelf/ui/course_list.py`、`ui/board_view.py`、`ui/board_actions.py` | 卡片、清單與看板共用的清單元件；流程看板的五欄；`MainWindow` 的一部分（mixin）：看板的切換、選取同步、移動與復原 |
 | `courseshelf/ui/editable_title.py`、`ui/stats_summary.py` | 點一下就能改名稱的標題、側欄的統計摘要 |
 | `courseshelf/ui/title_bar.py` | 主視窗頂部：置中的搜尋框、右上角的圓形按鈕，以及把視窗按鈕畫成圓形的 `RoundCaptionButtons` |
+| `courseshelf/search_sites.py` | 「找課程」的搜尋網站、中文關鍵字對照韓文與日文、翻譯網址的換算；只處理文字，不連網 |
+| `courseshelf/ui/browser_view.py`、`ui/browser_actions.py` | 前者是「找課程」的搜尋頁、網址列與網頁，後者是 `MainWindow` 的一部分（mixin）：切換畫面、加入收藏 |
+| `courseshelf/ui/webview2.py`、`ui/com.py` | 前者用 `ctypes` 呼叫 Windows 內建的瀏覽器（WebView2），後者是呼叫 COM 的共用做法，玻璃底板也用 |
+| `courseshelf/help_topics.py`、`ui/help_dialog.py` | 前者是使用說明的主題與搜尋（只處理文字），後者是使用說明視窗 |
+| `courseshelf/ui/tour.py`、`ui/guide_actions.py` | 前者是圈出位置的框與說明小卡，後者是 `MainWindow` 的一部分（mixin）：打開說明、新手導覽與「帶我去」的位置 |
 | `courseshelf/ui/window_corners.py`、`ui/glass_plate.py` | 主視窗的大圓角：前者擦掉四角、畫細邊框、讓圓弧邊緣仍可拖曳改變大小；後者是玻璃材質用的圓角底板 |
 | `courseshelf/ui/motion.py`、`ui/ghost.py` | **所有過場動畫**：前者是時間、淡入淡出、平順捲動與各種元件共用的做法；後者是關閉或縮小視窗後留在螢幕上、漸漸消失的那張圖 |
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
+| `courseshelf/fastcampus.py` | Fast Campus 課程頁的資料解析：只處理下載好的網頁，讀不懂時回傳 None，由一般的辨識方式接手 |
 | `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
 | `courseshelf/rclone.py` | Rclone 上傳 |
 | `courseshelf/autostart.py` | 開機時自動啟動：讀寫 Windows 目前使用者的啟動清單。狀態只看 Windows 的記錄，不存進 `settings.json` |
@@ -56,7 +62,7 @@
 
 ## 必須遵守的規則
 
-1. **禁止 WebView**：不可引入 QtWebEngine、QtWebView 或任何網頁元件，只用原生 Qt Widgets。
+1. **介面只用原生 Qt Widgets**：不可引入 QtWebEngine 或 QtWebView，也不可用網頁做介面。唯一的例外是「找課程」，用 Windows 內建的 WebView2 顯示外面的網站（使用者在 2026-12-23 決定），不可用在其他地方。
 2. **介面文字一律放進 `courseshelf/i18n.py`**，繁體中文、簡體中文與英文都要有：
    - 在 `Strings` 加欄位（中文預設值），並在 `ENGLISH` 加同名的英文、在 `SIMPLIFIED` 加同名的簡體中文（順序和 `Strings` 相同）。
    - 簡體中文要用大陸說法（軟體→软件、資料夾→文件夹、雲端→云盘、復原→撤销），引號用“”，不可只換字形。`tests/test_simplified_chinese.py` 會檢查用詞與殘留的繁體字。
@@ -68,7 +74,7 @@
 5. **備份完全向下相容**：舊版備份要能合併與還原。
 6. **不可碰使用者的真實資料夾** `%APPDATA%\CourseShelf`。手動啟動程式測試時，用環境變數 `COURSESHELF_DATA_DIR` 指到暫存資料夾。
 7. **不可覆寫使用者的系統剪貼簿**。測試若一定要用，先存起來、結束後還原；截圖腳本不可呼叫會寫入剪貼簿的功能。
-8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。也不可寫入真正的開機啟動清單，`conftest.py` 會自動換成測試專用的位置。
+8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。也不可寫入真正的開機啟動清單，`conftest.py` 會自動換成測試專用的位置。也不可打開真正的網站，「找課程」的瀏覽器會自動換成 `tests/fake_browser.py`。
 
 9. **刪除課程一律走回收桶**（`MainWindow.move_to_trash`）。`db.delete_course` 是永久刪除，只給 `delete_forever` 使用，它會先詢問並備份。
    - 新增查詢課程的 SQL 時，要排除 `deleted_at` 不是空白的課程；只有孤兒圖片檢查與備份需要包含回收桶。
@@ -109,6 +115,7 @@
 - **玻璃的圓角底板**：系統的玻璃一律畫滿方形，`SetWindowRgn` 也裁不動，所以 `GlassPlate` 用 Windows.UI.Composition 畫一片圓角玻璃，放在主視窗正後方。不能畫在主視窗裡，會蓋住 Qt 的內容。
   - 底板靠主視窗的 `WM_WINDOWPOSCHANGED` 馬上跟上位置、大小與前後順序；切換虛擬桌面沒有訊息，另外聽 `EVENT_OBJECT_CLOAKED`。不要改用計時器或 `moveEvent`，拖曳時會慢半拍。
   - 「透明效果」關閉、省電模式、遠端桌面或建立失敗時，`RoundCorners` 會退回系統的玻璃與小圓角（`plate_supported`、`recheck`）。
+  - 有底板時，系統的玻璃要一直關著，否則圓角外側會露出方形底色。FluentQt 在第一次顯示與螢幕縮放改變後，會用計時器再打開它；`hide_system_glass` 在 Windows 重算外框時（`SWP_FRAMECHANGED`）再關一次。退回系統的玻璃時，要先拿掉底板再呼叫 `reapplySystemBackdrop`。
   - 底板的顏色 `_PLATE_TINT` 不可調得更透明，否則文字對比不夠（`PLATE_OVER` 是實測值）。
   - 改動後要設 `QT_QPA_PLATFORM=windows` 跑 `tests/test_window_corners.py`，離屏模式不會建立真正的底板。
 - **窄視窗的詳細面板**：小於 1100 像素時移進 `DrawerView`。它的 `isOpen()` 要等動畫結束才會變，判斷開關要用 `is_drawer_visible()`。
@@ -156,6 +163,44 @@
   - 解除安裝時會刪除「開機時自動啟動」的項目，名稱與位置要和 `autostart.py` 相同（測試會檢查）。
 - **打包**：`_fluentqt.pyd` 直接連結 Qt6Qml、Qt6Quick 等 DLL（FluentQt 選用的 QML 橋接功能，不是網頁元件，本程式不使用）。`CourseShelf.spec` 裡的執行期掛鉤 `packaging/pyi_rth_fluentqt_dlls.py` 和 `collect_data_files("fluentqt")` 缺一不可，少了任一項，打包後的程式都無法啟動。
 
+## 課程網站的辨識
+
+- **新增一個網站**：寫一個像 `fastcampus.py` 的模組，只解析下載好的網頁，不連網、不碰介面。再接到三個地方：`url_parser.parse_course_url`（站名）、`web_fetcher.parse_html_metadata`（課名、價格、封面…）、`syllabus.extract_course_outline`（介紹與大綱）。
+  - 一律用網址判斷是哪個網站，不要用網頁內容猜，才不會影響其他網站。
+  - 測試的網頁自己編，不要放真實課程的文字或圖片，也不可連網。
+- **Fast Campus**：
+  - 資料在 `self.__next_f.push` 的內嵌程式碼裡，要先把所有片段直接接起來再解析（中間不可加換行）。長文字另外存成一列，長度以 UTF-8 位元組計算。
+  - 網站沒有講師欄位，名字只能從固定寫法判斷。改規則時寧可留空白，也不要認錯人；`tests/test_fastcampus.py` 列出了認得與不認得的寫法。
+  - 封面依序使用橫幅、卡片圖、分享圖（使用者選的是沒有課名的橫幅）；寬度不到 640 像素時會繼續找更大的。
+  - 課程介紹的開頭兩行是「期限 · 時數 · 程度」與 # 標籤。使用者選擇放在這裡，不放進分類標籤，因為 47 門課就有 163 種，標籤清單會太長。
+  - 網站有兩種頁面：`pageTemplate` 是 `AutoCourse` 的，畫面上的文字就是欄位內容；其他是手工排版，時數與程度的欄位常和頁面上寫的不同，所以時數改用影片總長，程度不填。
+  - 對方的 `robots.txt` 不允許程式讀取帶 `?sort=` 的網址。`/category_` 開頭的是分類頁，不讀取，只提醒使用者改貼單一課程。
+- **封面格式**：介面只能顯示 JPG、PNG、WebP 與 GIF，其他格式（例如 AVIF）由 `download_valid_image_bytes` 轉成 WebP。
+
+## 找課程（內建瀏覽器）
+
+- **瀏覽器核心**：直接呼叫 Windows 內建的 WebView2，不安裝套件，也不增加檔案。`webview2.py` 裡的編號是方法在官方 `WebView2.h` 裡的順序，錯一個就會當掉，新增呼叫時要逐一核對。
+- **`_WebHost` 必須是上層元件唯一的子元件**：網頁由 Windows 自己畫，旁邊只要有其他元件，Qt 就會把它們全部變成獨立的 Windows 元件，畫面會明顯變慢。Qt 的元件也不能蓋在網頁上，選單與下拉清單是獨立視窗，不受影響。
+- **網頁大小跟著 `WM_SIZE`，不要用 `resizeEvent`**：藏著時改變大小，`resizeEvent` 來得太早，再顯示時網頁會補不滿。
+- **過場動畫**：Qt 拍下的畫面裡，網頁那一塊是空的，由 `motion.draw_with` 登記的函式補上。
+- **看網頁時沒有選取的課程**（`_selection_for_view`），快捷鍵才不會動到看不見的課程。
+- **加入收藏**：把已經打開的網頁原始碼交給新增視窗（`page_html`），因為 Hahow、Udemy 這類網站不讓程式另外下載。翻譯後的網頁不可當成課程資料。
+- **新增搜尋網站**：放進 `search_sites.py`。先用中文與當地文字各搜尋一次，只認當地文字的網站要標明語言，並補上關鍵字對照。
+- **瀏覽資料**放在 `%LOCALAPPDATA%\CourseShelf\browser`。位置改變時，安裝檔、`scripts/check_installer.ps1` 與三種語言的隱私權政策要一起改（測試會檢查）。
+- **沒有瀏覽器核心的電腦**會改用使用者平常的瀏覽器開啟。
+- 改動 `webview2.py` 或 `com.py` 後，要設 `QT_QPA_PLATFORM=windows` 跑 `tests/test_webview2.py` 與 `tests/test_window_corners.py`；離屏模式不會用到真正的瀏覽器。
+
+## 使用說明與新手導覽
+
+- **內容在 `i18n.py` 的 `help_*`**：`# ` 開頭是小標題；`{btn_add}` 這類會換成那個按鈕目前的名稱，按鈕改名時說明會跟著變。三種語言的小標題數量要相同（測試會檢查）。
+- **新增或修改功能時，說明也要一起改**：在 `help_topics.py` 找到對應的主題。畫面上有位置可以指的，填上 `GuideActions.spot` 認得的名稱，就會有「帶我去」；設定頁寫成 `open:頁面`。
+- **新的工作視窗要設 `help_topic`**，左下角才會有「？」與 F1。不需要說明的視窗要列在 `test_every_work_window_has_help_or_a_reason_not_to`。
+- **快捷鍵一覽直接讀選單**，不要另外寫一份；不在選單裡的操作才加進 `shortcut_groups`。
+- **位置每次重新找**（`Stop.find`），版面改變時才跟得上。收進「更多」的按鈕由 `_spot_or_more` 處理；看板與回收桶沒有的按鈕，會先回到全部課程。
+- **小卡固定指著自己的框，兩張輪流淡入淡出**：FluentQt 的 `CoachMark` 換目標時會滑過去，途中視窗裡只要有元件出現或消失就會跳到終點。框不用時大小是零、不藏起來，也是同樣的原因。
+- **導覽結束時要把焦點還回去**，否則會跑到搜尋框，接著按 Ctrl+V 就會貼到那裡。
+- **第一次使用**：`settings.json` 的 `guide_seen` 是 False 時，沒有課程的人會自動開始導覽，有課程的人只看到一次提示。測試裡的主視窗不會自己開始，要呼叫 `_offer_guide()`。
+
 ## 過場動畫與順暢度
 
 - **做法**：`ui/motion.py` 拍下改變前後的畫面，蓋上一層 `Veil` 漸漸換過去，底下的元件已經是最後的樣子。不要逐格改變寬高或重新排版。
@@ -166,7 +211,7 @@
   - 換內容：`swap`；位置會移動：`flow`；左右兩塊的分界移動：`sliding`；程式捲動：`glide`。
   - 自己寫的清單繼承 `SoftRows`，表格與樹狀繼承 `SoftTable`。FluentQt 自己建立的零件用 `soften_inside`，捲軸用 `soften_bars`（`WorkDialog` 已內建）。
 - **要螢幕上的畫面，一律用 `_on_screen` 或 `_picture_of`**：視窗還沒畫過時，直接向 `backingStore()` 要圖會當掉。帶有特效的 `DrawerView` 用 `render` 拍會是空白，要用 `grab`。
-- **FluentQt 自己建立的下拉清單，用 `findChildren(fluent.Popup)` 找不到**，要用 `motion._flyouts`；視窗裡一多了元件，它還會把自己移回最上層。
+- **FluentQt 自己建立的下拉清單，用 `findChildren(fluent.Popup)` 找不到**，要用 `motion._flyouts`（導覽小卡也算在內）；視窗裡一多了元件，它還會把自己移回最上層。
 - **視窗的不透明度停在 0.999**：設成 1.0 時 Windows 會換一種畫法，那一刻會閃一下。
 - **排版時會呼叫的函式（例如 `_fit`）只能設定真的變了的值**，否則會一直重新排版，把一個處理器核心用滿。
 - **拖動視窗邊緣**：內容沒變的區塊貼著原本的畫面（`corners.keep_still`、`motion.Still`），看板每一步只改一兩欄，放開才平分（`_LaneRow`）。
@@ -187,7 +232,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 801 個測試（離屏模式會另外略過 2 個需要真正視窗的），必須全部通過才能提交。
+- 目前共 1067 個測試（離屏模式會另外略過 7 個需要真正視窗的），必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -212,6 +257,39 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-24 · Claude Code → Codex（使用說明與新手導覽）
+
+- **已完成**：應使用者要求擴充引導與說明，做法見「使用說明與新手導覽」。資料庫結構與備份格式沒有更動，`settings.json` 多了 `guide_seen`。
+- **順便修好**：還沒有課程時，Ctrl+V 會貼到搜尋框；視窗很矮時，收合的側邊欄圖示會疊在一起。
+- **發布**：使用者看過畫面後同意推送、合併並發布，和下面三筆一起放進 v2.1.0（PR #18）；結果以 [v2.1.0 發布頁](https://github.com/a097437/CourseShelf/releases/tag/v2.1.0) 為準。
+- **實測**：31 個「帶我去」在四種視窗大小與中英文都指得到位置，小卡沒有蓋住要說明的地方；玻璃材質、深色與高對比也看過。
+- **尚未驗證**：螢幕閱讀器實際念出小卡的內容。
+- **下一步**：沒有進行中的工作。
+
+### 2026-12-24 · Claude Code → Codex（在程式裡找課程，發布 v2.1.0）
+
+- **已完成**：左側「快速檢視」新增「找課程」，在程式裡搜尋課程網站，按「加入收藏」就帶入課程資料。做法見「找課程（內建瀏覽器）」。資料庫結構與備份格式沒有更動；選的網站與要翻譯的網站存在 `settings.json`。
+- **使用者的決定**：瀏覽器放進程式裡，不用平常的瀏覽器。看過使用者指定的 4K Video Downloader+，它自帶一整個瀏覽器（約 172 MB），所以改用 Windows 內建的，安裝檔不會變大。
+- **發布**：使用者已同意推送、合併並發布，下面兩筆也包含在內；結果以 [v2.1.0 發布頁](https://github.com/a097437/CourseShelf/releases/tag/v2.1.0) 為準。說明頁與網站的截圖已重拍，三種語言的隱私權政策也加上了「找課程」。
+- **實測**：用真實網站搜尋並加入 Fast Campus、Hahow 與 Udemy 的課程；Coloso 與 CLASS101 只確認讀得到課程資料。打包後的程式能打開網頁，關閉後沒有留下程序。
+- **尚未驗證**：在「找課程」裡登入網站，以及沒有瀏覽器核心的電腦（只用替代的瀏覽器測過）。
+- **下一步**：沒有進行中的工作。
+
+### 2026-12-23 · Claude Code → Codex（剛打開時四個圓角露出方形底色）
+
+- **已完成**：使用者回報玻璃材質每次第一次打開時，圓角外側有方形底色。原因與做法見「玻璃的圓角底板」，新增 2 個測試。
+- **目前狀態**：已隨 v2.1.0 發布。v2.0.0 仍有這個問題，縮到工作列再打開就會恢復。
+- **實測**：在真正的視窗上量四個角的顏色，8 種設定的第一次打開，以及換主題、材質、大小、最大化、縮小與還原等狀態都正常。修正前後的玻璃中間會差一點點，因為以前疊了兩層。
+- **尚未驗證**：真的接上縮放比例不同的螢幕，只用模擬的事件測過。
+
+### 2026-12-23 · Claude Code → Codex（支援 Fast Campus 課程網址）
+
+- **已完成**：新增課程、補抓大綱都支援 `fastcampus.co.kr`，做法見「課程網站的辨識」。順便修正 AVIF 封面無法顯示的問題。資料庫結構與備份格式沒有更動。
+- **使用者的決定**：封面用課程頁最上方的橫幅大圖；一次加一門課，不做整個分類頁的匯入；文字維持韓文，不翻譯；# 標籤、期限、時數與程度放在課程介紹的開頭。
+- **目前狀態**：已隨 v2.1.0 發布。
+- **實測**：用 47 門真實課程核對，課名、價格、分類、字幕、素材與封面都讀得到；講師認出 42 門、沒有認錯，其餘留空白；大綱 45 門，另外兩門網站沒有提供；35 門自動排版的頁面，介紹開頭兩行和畫面上的文字完全相同。Coloso 課程頁的結果和修改前相同。
+- **尚未驗證**：只看過網址含 `_online_` 的線上課程，其他類型的頁面會改用一般的辨識方式。
 
 ### 2026-12-23 · Claude Code → Codex（發布 v2.0.0、開放 Google 登入、換新截圖）
 

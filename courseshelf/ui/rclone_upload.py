@@ -438,6 +438,8 @@ class UploadStatusWidget(motion.Appears, QWidget):
 class UploadPlanDialog(WorkDialog):
     """列出每門課「本機資料夾 → 遠端目標」，可改遠端、試跑、預覽與複製指令，按「開始上傳」後交給背景佇列。"""
 
+    help_topic = "cloud"
+
     def __init__(
         self,
         targets: list[tuple[Course, str]],
@@ -579,6 +581,8 @@ class UploadPlanDialog(WorkDialog):
 
 class UploadLogDialog(WorkDialog):
     """非強制回應的視窗：佇列狀態、目前進度與 rclone 輸出。關掉只是隱藏，上傳繼續在背景進行。"""
+
+    help_topic = "cloud"
 
     def __init__(self, manager: UploadManager, parent=None) -> None:
         super().__init__(S.upload_log_title, parent)

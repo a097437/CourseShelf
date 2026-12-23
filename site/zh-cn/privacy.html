@@ -30,7 +30,7 @@
   <main id="main" class="wrap">
     <article class="policy">
       <h1>隐私政策</h1>
-      <p class="fine">最后更新：2026 年 12 月 23 日</p>
+      <p class="fine">最后更新：2026 年 12 月 24 日</p>
       <p>本政策说明 Windows 软件“课程收藏簿（CourseShelf）”和这个网站如何处理数据。</p>
       <ul class="summary">
         <li>课程收藏簿没有自己的服务器，开发者收不到你的课程信息、文件或 Google 账号数据。</li>
@@ -71,9 +71,18 @@
       <ul>
         <li><strong>退出登录：</strong>在“设置 → 云盘上传”点击“退出登录”，会删除电脑上的登录凭证与 Google 账号数据。课程里记下的云盘文件夹网址会保留，可以在编辑课程时删除。</li>
         <li><strong>收回权限：</strong>到 <a href="https://myaccount.google.com/connections">Google 账号的关联页面</a>移除“课程收藏簿”，软件就不能再访问你的云端硬盘。</li>
+        <li><strong>清除浏览数据：</strong>在“找课程”点“清除浏览数据”，会退出你在里面登录的网站，并删除浏览记录和缓存文件。卸载时也会一并删除。</li>
         <li><strong>删除全部数据：</strong>卸载时选择一并删除数据，或自行删除上面提到的文件夹。</li>
       </ul>
       <p>已经上传的文件属于你，会留在你的 Google 云端硬盘，要自己到云端硬盘删除。</p>
+      <h2>用“找课程”浏览网站</h2>
+      <p>“找课程”使用 Windows 内置的浏览器内核（Microsoft Edge WebView2）。网页从你的电脑直接连接到那个网站，开发者看不到你搜索或打开了什么。</p>
+      <ul>
+        <li><strong>保存在电脑里的数据：</strong>网站的登录状态、Cookie、浏览记录和缓存文件保存在 <code>%LOCALAPPDATA%\CourseShelf\browser</code>，不会放进备份文件。程序不会记住你输入的密码。</li>
+        <li><strong>翻译：</strong>只有你对某个网站点“翻译”时，才会把那个网站的网址和网页内容交给 Google 翻译，之后打开同一个网站也会这样做，直到你再点一次关闭。</li>
+        <li><strong>加入收藏：</strong>点击时，程序会在你的电脑上读取当前这一页的课名、讲师、价格、封面和大纲。</li>
+        <li><strong>安全检查：</strong>Windows 的浏览器内核可能会把网址和诊断数据发送给 Microsoft，用来检查网站是否安全和维持浏览器运行，请看 <a href="https://privacy.microsoft.com/privacystatement">Microsoft 隐私声明</a>。</li>
+      </ul>
       <h2>其他会连接网络的时候</h2>
       <ul>
         <li><strong>检查更新：</strong>向 GitHub 查询有没有新版本。可以在设置里关闭自动检查。</li>

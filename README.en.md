@@ -12,10 +12,12 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 
 ## Features
 
-- **100% Native Windows Desktop UI**: Built with Python 3.11–3.13, PySide6 (Qt 6 Widgets) and FluentQt components for a Windows 11 look—zero WebView or Electron overhead.
+- **100% Native Windows Desktop UI**: Built with Python 3.11–3.13, PySide6 (Qt 6 Widgets) and FluentQt components for a Windows 11 look. The interface is not a wrapped web page.
 - **Smart Dual-Mode URL Auto-Fetch & Webpage Screenshot**:
   - Paste a course URL to automatically fetch the page title, artist/instructor name, and official cover image (`og:image`, JSON-LD, `__NEXT_DATA__`, and Coloso URL slug inference) in the background.
+  - Coloso and Fast Campus course pages are read in the most detail: price, categories, subtitles, bundled assets, introduction, and syllabus are filled in as well.
   - Falls back automatically to taking a real `1280×720` webpage screenshot via Windows' built-in headless Microsoft Edge (or Chrome) if no cover image is available, or on demand via the **Capture Webpage Screenshot** button.
+- **Find courses**: search Google, Coloso, Fast Campus, CLASS101, Udemy and Hahow inside the app, then press Save course to fill in the details. Courses you already have are marked. Common keywords are changed to Korean or Japanese where a site needs it, and pages can be translated. Pages are shown by the browser built into Windows, so the installer stays the same size.
 - **Purchase Price & Multi-Currency Spending Summary**:
   - Track purchase price across `TWD`, `CNY`, `USD`, `JPY`, and `KRW` and view live downloaded counts and per-currency totals in the status bar.
 - **Baidu Netdisk & Google Drive Buyer Toolkit**:
@@ -51,14 +53,17 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 - **Glass effect**: switch the window to soft glass (wallpaper tint) or clear glass (shows what is behind it), with a transparency slider. Needs Windows 11 22H2 or later.
 - **English, Traditional Chinese or Simplified Chinese UI**: switch the language in Settings → General; it applies after a restart.
 - **Start with Windows**: turn it on in Settings → General to open CourseShelf automatically after you sign in to Windows (off by default).
+- **Quick tour and user guide**: a short tour points out the main areas the first time you open CourseShelf. Press `F1` to search the guide, and use “Show me” to see where a feature is.
 
 ### Keyboard Shortcuts
 
 | Shortcut | Action |
 | :--- | :--- |
+| `F1` | Open the user guide |
 | `Ctrl+N` | Add a new course |
 | `Ctrl+V` | Quick-add from a copied course URL, Baidu/Google Drive share text, or clipboard image |
 | `Ctrl+F` / `Ctrl+K` | Focus the search bar |
+| `Ctrl+L` | Find courses, or go to the address box while viewing a page |
 | `Ctrl+E` | Edit the selected course |
 | `Ctrl+Shift+C` | Copy the selected course's cover image |
 | `Ctrl+Z` | Undo a move on the board |
@@ -67,7 +72,7 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 | `Ctrl+I` | Show or hide the detail panel |
 | `Ctrl+Shift+D` | Open the batch duplicate check |
 | `Ctrl+A` | Select every course on the page |
-| `F5` / `Ctrl+R` | Reload the library |
+| `F5` / `Ctrl+R` | Reload the library, or the page you are viewing |
 | `Delete` | Move the selected course to the recycle bin |
 
 ---

@@ -14,8 +14,8 @@ from courseshelf.settings_store import SettingsStore
 from courseshelf.ui import window_corners
 from courseshelf.ui.glass_plate import make_plate
 from courseshelf.ui.main_window import MainWindow
-from courseshelf.ui.theme import ThemeManager, theme_colors
-from courseshelf.ui.window_corners import GRIP, RADIUS, RoundCorners, corner_at
+from courseshelf.ui.theme import ThemeManager, glass_supported, theme_colors
+from courseshelf.ui.window_corners import GRIP, RADIUS, SYSTEM_BACKDROP, RoundCorners, WindowPos, corner_at
 
 
 @pytest.fixture
@@ -122,18 +122,40 @@ def test_plate_goes_away_when_the_window_closes(qapp, glass_win, plates) -> None
     assert not plates["made"][0].alive
 
 
-def test_glass_falls_back_to_the_system_corners(glass_win, plates) -> None:
+def test_glass_falls_back_to_the_system_corners(glass_win, plates, monkeypatch) -> None:
     """Windows 的「透明效果」關閉時改用系統的玻璃與小圓角，打開後會自己換回來。"""
-    corners = glass_win.corners
+    corners, given_back = glass_win.corners, []
+    monkeypatch.setattr(glass_win, "reapplySystemBackdrop", lambda: given_back.append(corners.has_plate()))
     plates["supported"] = False
     corners.set_look(_look(WindowMaterial.ACRYLIC))
     assert not corners.is_round() and _alphas(glass_win) == [255] * 4
     plates["supported"] = True
     corners.recheck()
     assert corners.is_round() and corners.has_plate()
+    assert given_back == []  # 有底板時不可打開系統的玻璃
     plates["supported"] = False
     corners.recheck()
     assert not corners.is_round() and not plates["made"][0].alive
+    assert given_back == [False]  # 底板拿掉之後才打開，否則會一起被關掉
+
+
+def test_system_glass_is_hidden_again_when_the_frame_changes(glass_win, monkeypatch) -> None:
+    """FluentQt 重新打開系統的玻璃後，會要求 Windows 重算外框；那時要再關一次。"""
+    hidden = []
+    monkeypatch.setattr(RoundCorners, "hide_system_glass", lambda self: hidden.append(self.has_plate()))
+    corners = glass_win.corners
+    corners.set_look(_look(WindowMaterial.ACRYLIC))
+    corners.hwnd = 1234
+
+    def position_changed(flags: int) -> None:
+        pos = WindowPos(flags=flags)
+        message = wintypes.MSG(hWnd=corners.hwnd, message=0x0047, lParam=ctypes.addressof(pos))
+        corners._filter.nativeEventFilter(b"", ctypes.addressof(message))
+
+    position_changed(0x0003)  # 只是換了前後順序
+    assert hidden == []
+    position_changed(0x0023)
+    assert hidden == [True]
 
 
 def test_broken_plate_is_not_retried(glass_win, plates) -> None:
@@ -175,6 +197,41 @@ def test_real_plate_stays_right_behind_its_window(qapp) -> None:
     hwnd = plate.hwnd
     plate.destroy()
     assert not user32.IsWindow(wintypes.HWND(hwnd))
+
+
+def test_first_open_leaves_no_square_glass(qapp, temp_paths, db, image_store, monkeypatch) -> None:
+    """系統的玻璃會填滿方形，有底板時一直都要關著；離屏模式沒有玻璃，用 QT_QPA_PLATFORM=windows 執行時才會檢查。"""
+    if not glass_supported() or not window_corners.plate_supported():
+        pytest.skip("需要真正的 Windows 視窗")
+    themes = ThemeManager(qapp, ThemeMode.DARK, initial_material=WindowMaterial.ACRYLIC)
+    window = MainWindow(temp_paths, db, image_store, SettingsStore(temp_paths.settings_path), themes,
+                        enable_startup_update_check=False)
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+
+    def system_glass() -> int:
+        _settle(qapp)
+        value = wintypes.DWORD()
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            wintypes.HWND(int(window.winId())), SYSTEM_BACKDROP, ctypes.byref(value), ctypes.sizeof(value)
+        )
+        return value.value
+
+    off, acrylic = 1, 3
+    window.show()
+    assert window.corners.has_plate() and system_glass() == off
+    themes.set_material(WindowMaterial.MICA)
+    themes.set_theme_mode(ThemeMode.LIGHT)
+    assert system_glass() == off
+    themes.set_material(WindowMaterial.ACRYLIC)
+    qapp.sendEvent(window, QEvent(QEvent.Type.DevicePixelRatioChange))  # 換到縮放比例不同的螢幕
+    assert system_glass() == off
+    monkeypatch.setattr(window_corners, "plate_supported", lambda: False)
+    window.corners.recheck()
+    assert not window.corners.has_plate() and system_glass() == acrylic
+    monkeypatch.setattr(window_corners, "plate_supported", lambda: True)
+    window.corners.recheck()
+    assert window.corners.has_plate() and system_glass() == off
+    window.close()
 
 
 def test_drawer_does_not_cover_the_corners(qapp, win) -> None:

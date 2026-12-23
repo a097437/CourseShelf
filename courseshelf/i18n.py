@@ -229,8 +229,9 @@ class Strings:
     web_fetch_done_og: str = "✓ 已自動辨識網頁資訊並載入官方封面圖"
     web_fetch_done_screenshot: str = "✓ 已自動辨識網頁資訊並擷取主視覺橫幅截圖"
     web_fetch_done_text_only: str = "✓ 已自動辨識網頁標題／繪師（未取得封面圖，可改用「擷取網頁截圖」）"
-    web_fetch_failed: str = "無法自動讀取網頁資訊（可能需登入或網站防爬），可手動填寫或按「擷取網頁截圖」"
+    web_fetch_failed: str = "無法自動讀取網頁資訊（可能需登入或網站防爬），可改用「找課程」打開這一頁再加入收藏，或手動填寫"
     web_screenshot_failed: str = "無法擷取網頁截圖（請確認網址正確且本機已安裝 Edge 或 Chrome）。"
+    web_fetch_list_page: str = "這是列出很多門課的分類頁，請點進其中一門課，再貼上那一頁的網址"
     img_ocr_loading: str = "正在離線辨識圖片中的課程標題、繪師與分類..."
     img_ocr_done: str = "✓ 已從圖片辨識文字並自動帶入空白欄位"
     img_ocr_empty: str = "圖片中未偵測到可辨識的課程文字。"
@@ -434,6 +435,57 @@ class Strings:
     nav_all: str = "全部課程"
     nav_board: str = "流程看板"
     nav_board_tip: str = "依保存進度分成五欄，拖曳課程就能改狀態"
+    nav_browser: str = "找課程"
+    nav_browser_tip: str = "在程式裡搜尋課程網站，看到喜歡的就加入收藏"
+    action_view_browser: str = "找課程"
+    browser_title: str = "想找什麼課程？"
+    browser_intro: str = "搜尋課程網站，找到喜歡的就直接加入收藏。"
+    browser_search_hint: str = "輸入關鍵字，或貼上網址"
+    browser_search: str = "搜尋"
+    browser_sites: str = "搜尋哪個網站"
+    browser_words: str = "常用關鍵字"
+    browser_word_tip: str = "搜尋「{word}」"
+    browser_local_note: str = "登入狀態與瀏覽紀錄只存在這台電腦。"
+    browser_site_google: str = "Google"
+    fmt_browser_site: str = "{site} {area}"
+    browser_site_tip: str = "換個網站找同樣的關鍵字"
+    browser_address: str = "網址或關鍵字"
+    browser_back: str = "上一頁"
+    browser_forward: str = "下一頁"
+    browser_reload: str = "重新整理"
+    browser_stop: str = "停止載入"
+    browser_home: str = "回到搜尋頁"
+    browser_page: str = "網頁內容"
+    browser_translate: str = "翻譯"
+    browser_translate_tip: str = "用 Google 翻譯顯示這個網站，下次也會記得。網址和網頁內容會傳給 Google，翻譯時不能登入網站"
+    browser_original_tip: str = "顯示原本的網頁"
+    browser_add: str = "加入收藏"
+    browser_add_tip: str = "用這一頁的網址新增課程"
+    browser_add_list_tip: str = "先點進一門課程，再按這裡加入"
+    browser_add_wishlist: str = "加入願望清單"
+    browser_saved: str = "已收藏"
+    browser_saved_tip: str = "收藏簿裡已經有「{title}」，按一下查看"
+    browser_more: str = "更多瀏覽選項"
+    browser_open_outside: str = "用我的瀏覽器開啟"
+    browser_copy_address: str = "複製網址"
+    browser_address_copied: str = "已複製網址"
+    browser_clear: str = "清除瀏覽資料…"
+    browser_clear_title: str = "清除瀏覽資料？"
+    browser_clear_body: str = "會登出你在「找課程」裡登入的網站，並刪除瀏覽紀錄與暫存檔。收藏的課程不受影響。"
+    browser_clear_btn: str = "清除"
+    browser_cleared: str = "已清除瀏覽資料"
+    browser_clear_failed: str = "現在無法清除，請重新啟動程式後再試一次"
+    browser_korean: str = "韓文"
+    browser_japanese: str = "日文"
+    browser_english: str = "英文"
+    browser_chinese: str = "中文"
+    browser_word_changed: str = "已改用{language}「{words}」搜尋"
+    browser_word_missing: str = "{site} 要用{language}關鍵字才找得到，請改用{language}，或回到搜尋頁點常用關鍵字。"
+    browser_resume: str = "回到剛才的網頁"
+    browser_unavailable: str = "這台電腦的內建瀏覽器無法使用，所以改用你平常的瀏覽器開啟。"
+    browser_crashed: str = "網頁突然停止運作"
+    browser_crashed_body: str = "收藏的課程不受影響，重新載入就能繼續。"
+    browser_retry: str = "重新載入"
     nav_collapse: str = "收合側邊欄（Ctrl+B）"
     nav_expand: str = "展開側邊欄（Ctrl+B）"
     nav_wishlist: str = "願望清單"
@@ -1185,6 +1237,171 @@ class Strings:
     err_folder_name_empty: str = "請輸入資料夾名稱。"
     err_folder_exists: str = "已經有名為「{name}」的資料夾。"
 
+    # v2.1：使用說明與新手導覽。說明文字裡「# 」開頭的是小標題，{名稱} 會換成畫面上那個按鈕的字
+    action_help: str = "使用說明(&C)"
+    action_tour: str = "新手導覽(&T)"
+    action_shortcuts: str = "快捷鍵一覽(&K)"
+    btn_dialog_help: str = "說明（F1）"
+    empty_btn_tour: str = "看看怎麼用"
+    help_title: str = "使用說明"
+    help_nav_name: str = "說明主題"
+    help_search_hint: str = "搜尋說明"
+    help_results: str = "搜尋結果"
+    help_none_title: str = "找不到「{text}」的說明"
+    help_none_body: str = "換個簡單一點的說法試試，例如「封面」、「備份」或「上傳」。"
+    help_show_me: str = "帶我去"
+    help_open_it: str = "打開"
+    help_show_named: str = "{action}：{title}"
+    help_back: str = "回到說明"
+    help_in_more: str = "現在視窗比較窄，這個按鈕收在「{btn_more}」裡。"
+    help_start_title: str = "開始使用"
+    help_add_title: str = "新增課程"
+    help_find_title: str = "搜尋與篩選"
+    help_organize_title: str = "整理收藏"
+    help_steps_title: str = "保存進度"
+    help_files_title: str = "電腦裡的檔案"
+    help_cloud_title: str = "上傳到雲端"
+    help_safe_title: str = "備份與復原"
+    help_look_title: str = "外觀與設定"
+    help_keys_title: str = "快捷鍵"
+    help_keys_other: str = "滑鼠與其他"
+    help_key_wheel: str = "Ctrl+滑鼠滾輪"
+    help_key_wheel_does: str = "放大或縮小卡片"
+    help_key_double: str = "在課程上按兩下"
+    help_key_double_does: str = "編輯課程"
+    help_key_help_does: str = "打開這個視窗的說明"
+    tour_next: str = "下一步"
+    tour_back: str = "上一步"
+    tour_skip: str = "略過"
+    tour_done: str = "完成"
+    tour_got_it: str = "知道了"
+    tour_start: str = "開始導覽"
+    tour_progress: str = "{now}／{total}"
+    tour_add_title: str = "從這裡加入課程"
+    tour_add_text: str = "複製課程頁的網址，再按 Ctrl+V 或這個按鈕，課名、講師、價格與封面會自動填好。"
+    tour_browser_title: str = "在程式裡找課程"
+    tour_browser_text: str = "直接搜尋課程網站，看到喜歡的按「{browser_add}」就好，不用自己複製網址。"
+    tour_side_title: str = "想看哪些課程，點這裡"
+    tour_side_text: str = "例如願望清單、待整理或連結快過期。往下可以建立自己的資料夾，把課程拖過去就能分類。"
+    tour_search_title: str = "很快找到課程"
+    tour_search_text: str = "輸入課名、講師或標籤，繁體字和簡體字會一起找。"
+    tour_drawer_title: str = "詳細資料在右邊"
+    tour_drawer_text: str = "點一下課程，這裡會顯示連結、評分與保存進度。按兩下課程可以編輯。"
+    tour_help_title: str = "隨時都能再看一次"
+    tour_help_text: str = "按這裡或 F1 打開使用說明，每個功能都有簡單的解釋。"
+    guide_tip_title: str = "新增了使用說明"
+    guide_tip_text: str = "不知道某個功能怎麼用時，按這裡或 F1 就能查，也可以先看一次導覽。"
+    help_start: str = """\
+# 花一分鐘認識畫面
+導覽會一步一步告訴你每個位置是做什麼的，隨時可以離開。
+# 加入第一門課程
+複製課程頁的網址，回到這裡按 Ctrl+V。課名、講師、價格與封面會自動填好，看過沒問題再按「{form_btn_save}」。
+# 還不知道要買什麼
+打開左側的「{nav_browser}」，直接在程式裡搜尋課程網站，看到喜歡的就按「{browser_add}」。
+# 換了新電腦
+在舊電腦按「{action_export_backup}」，把檔案複製到新電腦，再用「{action_import_backup}」選那個檔案，課程與封面都會回來。
+# 資料存在哪裡
+課程資料與封面只存在這台電腦，不會自動上傳。更新或解除安裝程式時，資料都會留著。"""
+    help_add: str = """\
+# 貼上網址最快
+複製課程頁的網址，回到這裡按 Ctrl+V。也可以按「{action_add_course}」，貼上網址後再按「{form_btn_fetch_web}」。
+網站沒有寫的欄位會留空白，請自己填上。
+# 網站讀不到資料
+有些網站不讓程式讀取，例如 Hahow 與 Udemy。請從「{nav_browser}」打開那門課，再按「{browser_add}」。
+# 換一張封面
+新增或編輯課程時，可以選擇圖片、直接把圖片拖進來，或從剪貼簿貼上。
+按「{img_btn_web_screenshot}」會拍下課程頁最上方的畫面，當作封面。
+# 只有課程截圖
+把截圖放進封面，再按「{img_btn_ocr}」，就能從圖片裡讀出課名與講師。
+# 先記下想買的課程
+在「{form_section_purchase}」選「{ownership_wishlist}」，就不會算進花費。買了之後按「{drawer_btn_mark_purchased}」，再填價格與日期。
+# 買之前先查有沒有重複
+按「{btn_batch_check}」，把課名或網址一行一行貼上，就會列出可能已經買過的課程。"""
+    help_find: str = """\
+# 搜尋
+按 Ctrl+F，輸入課名、講師或標籤。繁體字和簡體字會一起找。
+打開「{filter_search_outlines}」，連課程介紹與章節都會找。
+# 加上條件
+按「{btn_filter}」可以只看某種狀態、評分、封面顏色或檔案大小，也能同時用好幾個條件。
+# 排序
+可以依價格、評分、購買日期等排列，旁邊的箭頭會換方向。選「{sort_manual}」後，直接拖曳課程就能排順序。
+# 左側的快速檢視
+「{nav_expiring}」是下載連結 3 天內會失效、還沒下載完的課程。
+「{nav_pending_work}」是已經下載，但還沒解壓、整理或上傳的課程。
+「{nav_needs_refill}」是連載還沒完、缺字幕或檔案損毀的課程。
+# 一次看多一點
+拖動拉桿可以調整卡片大小，也能按住 Ctrl 再滾動滑鼠滾輪。想看得更密，可以換成「{seg_view_list}」。"""
+    help_organize: str = """\
+# 用資料夾分類
+按「{nav_section_folders}」旁的 ＋ 新增資料夾，再把課程拖過去。一門課可以放進好幾個資料夾。
+這只是程式裡的分類，不會搬動電腦裡的檔案。
+# 評分
+點一下課程，在右側的詳細面板點星星。再點一次同一顆，就會清除評分。
+# 一次處理很多門課程
+勾選課程角落的方塊，上方會出現一排按鈕，可以一起改狀態、加標籤、放進資料夾或上傳。
+# 把名稱改成自己習慣的
+點一下上方的標題就能改名，快速檢視和資料夾都可以。
+# 複製清單給別人
+按「{action_copy_list_btn}」會複製課名與網址，也可以附上封面圖片。
+# 看看花了多少錢
+左側的「{stats_title}」會列出花費與看完的比例，按旁邊的圖示可以看更多圖表。"""
+    help_steps: str = """\
+# 卡片下方的五段是什麼
+由左到右是下載、解壓、上傳、歸檔、雙備份，每完成一步就多亮一段。
+「{step_upload}」是放到自己的雲端，「{step_archive}」是放到硬碟，兩邊都有就是「{step_dual_backup}」。
+# 更改進度
+在課程上按右鍵，選「{context_mark_download}」。從程式上傳到雲端的課程，完成後會自動更新。
+# 流程看板
+「{nav_board}」依進度把課程分成五欄，拖到別欄就會更改進度。拖錯了，按 Ctrl+Z 就會回到原本的位置。
+# 提醒我連結快過期
+編輯課程時填上「{form_expires_label}」的日期，到期前 3 天會在課程上方提醒你。"""
+    help_files: str = """\
+# 記下檔案放在哪裡
+編輯課程時，在「{form_section_files}」選擇本機資料夾。之後按「{drawer_btn_open_folder}」就能直接打開。
+# 記下資料夾裡有什麼
+按「{drawer_btn_scan}」會算出檔案大小，並記下裡面有哪些檔案。之後就算硬碟沒接上，也看得到。
+# 外接硬碟換了代號
+硬碟從 E: 變成 F: 時，程式會認出是同一顆硬碟，自動改好位置。沒有改到的，可以按「{action_relocate_folders}」。
+# 資料夾一次改名
+「{action_rename_folders}」會照固定的格式改名，例如「講師 - 課名」。改之前會先列出結果讓你確認。
+# 解壓縮
+按「{drawer_btn_extract}」會解開資料夾裡的壓縮檔。需要先安裝 7-Zip 或 Bandizip，兩個都有免費版。"""
+    help_cloud: str = """\
+# 登入 Google 雲端硬碟
+按左側的「{cloud_sign_in}」，會打開你平常用的瀏覽器，在 Google 的網頁上登入。程式看不到你的密碼。
+# 拖過去就會上傳
+登入後，左側會列出雲端資料夾。把課程拖到資料夾上，確認後就在背景上傳，你可以繼續做別的事。
+# 看不到雲端裡原本的資料夾
+為了保護你的資料，程式只能看到它自己建立，或你親自挑選的資料夾。按 ＋ 選「{cloud_pick_folders}」就能加進來。
+# 上傳會不會刪掉檔案
+不會。上傳只會新增與更新檔案，不會刪除電腦或雲端上的東西。"""
+    help_rclone: str = """\
+# 傳到其他雲端（進階）
+想傳到 Google 以外的雲端，要另外安裝並設定 rclone。不熟悉的話可以略過，不影響其他功能。"""
+    help_safe: str = """\
+# 匯出備份
+「{action_export_backup}」會把全部的課程資料與封面存成一個檔案，建議再複製一份到別的硬碟或雲端。課程的影片不在裡面。
+# 匯入備份
+選「{import_mode_merge_label}」會保留現在的課程，只加入新的。
+選「{import_mode_replace_label}」會換成備份裡的內容，換掉之前會自動留一份備份。
+# 刪錯了怎麼辦
+刪除的課程會先放在「{nav_trash}」，按「{trash_restore}」就會回來。永久刪除之前，程式會先問你，也會自動留一份備份。
+# 檢查資料有沒有問題
+「{title_health}」會找出不見的資料夾、重複的課程與沒有用到的圖片。清理之前都會先問你。"""
+    help_look: str = """\
+# 換顏色
+在設定的「{settings_appearance_group}」選擇淺色、深色或高對比，也能換主題色系。
+# 讓視窗透出後面的畫面
+「{settings_material_label}」選玻璃，再用拉桿調整透明程度。Windows 的「透明效果」要打開才看得到。
+# 關閉動畫
+覺得動畫太多，或電腦比較慢時，可以把「{settings_motion_label}」關掉。
+# 換語言
+在設定的「{settings_general_group}」選擇語言，重新打開程式後生效。
+# 開機時自動打開
+打開「{settings_autostart_label}」，登入 Windows 後就會自動打開程式。
+# 更新程式
+有新版本時會跳出視窗，可以馬上更新、下次再說，或略過那一版。"""
+
 
 S = Strings()
 
@@ -1363,8 +1580,9 @@ ENGLISH: dict[str, str] = {
     "web_fetch_done_og": "✓ Filled in from the web page, with its official cover",
     "web_fetch_done_screenshot": "✓ Filled in from the web page, with a banner screenshot",
     "web_fetch_done_text_only": "✓ Filled in the title and artist (no cover found; try \"Take page screenshot\")",
-    "web_fetch_failed": "Couldn't read the page (it may need a login or block bots). Fill it in yourself or click \"Take page screenshot\"",
+    "web_fetch_failed": "Couldn't read the page (it may need a login or block bots). Open it in \"Find courses\" and add it from there, or fill it in yourself",
     "web_screenshot_failed": "Couldn't take a screenshot of the page (check the URL, and that Edge or Chrome is installed).",
+    "web_fetch_list_page": "This page lists many courses. Open one of them and paste the URL of that page",
     "img_ocr_loading": "Reading the title, artist and category from the image offline...",
     "img_ocr_done": "✓ Read text from the image and filled in the empty fields",
     "img_ocr_empty": "No course text found in the image.",
@@ -1535,6 +1753,57 @@ ENGLISH: dict[str, str] = {
     "nav_all": "All courses",
     "nav_board": "Pipeline board",
     "nav_board_tip": "Five columns by backup step; drag a course to change its status",
+    "nav_browser": "Find courses",
+    "nav_browser_tip": "Search course sites here and save the ones you like",
+    "action_view_browser": "Find courses",
+    "browser_title": "What do you want to learn?",
+    "browser_intro": "Search course sites and save the ones you like.",
+    "browser_search_hint": "Enter keywords or paste a link",
+    "browser_search": "Search",
+    "browser_sites": "Where to search",
+    "browser_words": "Common keywords",
+    "browser_word_tip": "Search for “{word}”",
+    "browser_local_note": "Sign-ins and history stay on this computer.",
+    "browser_site_google": "Google",
+    "fmt_browser_site": "{site} {area}",
+    "browser_site_tip": "Search the same keywords on another site",
+    "browser_address": "Address or keywords",
+    "browser_back": "Back",
+    "browser_forward": "Forward",
+    "browser_reload": "Reload",
+    "browser_stop": "Stop loading",
+    "browser_home": "Back to search",
+    "browser_page": "Web page",
+    "browser_translate": "Translate",
+    "browser_translate_tip": "Show this site through Google Translate and remember the choice. The address and page content are sent to Google, and you can’t sign in while translating",
+    "browser_original_tip": "Show the original page",
+    "browser_add": "Save course",
+    "browser_add_tip": "Add a course from this page",
+    "browser_add_list_tip": "Open a course first, then save it here",
+    "browser_add_wishlist": "Add to wishlist",
+    "browser_saved": "Saved",
+    "browser_saved_tip": "“{title}” is already in your library. Select to view it",
+    "browser_more": "More browsing options",
+    "browser_open_outside": "Open in my browser",
+    "browser_copy_address": "Copy link",
+    "browser_address_copied": "Link copied",
+    "browser_clear": "Clear browsing data…",
+    "browser_clear_title": "Clear browsing data?",
+    "browser_clear_body": "This signs you out of sites you used in Find courses and removes history and cached files. Your saved courses are not affected.",
+    "browser_clear_btn": "Clear",
+    "browser_cleared": "Browsing data cleared",
+    "browser_clear_failed": "Couldn’t clear it now. Restart the app and try again",
+    "browser_korean": "Korean",
+    "browser_japanese": "Japanese",
+    "browser_english": "English",
+    "browser_chinese": "Chinese",
+    "browser_word_changed": "Searching in {language}: “{words}”",
+    "browser_word_missing": "{site} needs {language} keywords. Try {language}, or pick a common keyword.",
+    "browser_resume": "Return to the page",
+    "browser_unavailable": "The built-in browser isn’t available on this computer, so the page opened in your usual browser.",
+    "browser_crashed": "The page stopped working",
+    "browser_crashed_body": "Your saved courses are not affected. Reload to continue.",
+    "browser_retry": "Reload",
     "nav_collapse": "Collapse sidebar (Ctrl+B)",
     "nav_expand": "Expand sidebar (Ctrl+B)",
     "nav_wishlist": "Wishlist",
@@ -2274,6 +2543,169 @@ ENGLISH: dict[str, str] = {
     "action_cards_reset": "Default card size",
     "err_folder_name_empty": "Enter a folder name.",
     "err_folder_exists": "A folder named \"{name}\" already exists.",
+    "action_help": "User &guide",
+    "action_tour": "Quick &tour",
+    "action_shortcuts": "&Keyboard shortcuts",
+    "btn_dialog_help": "Help (F1)",
+    "empty_btn_tour": "Show me around",
+    "help_title": "User guide",
+    "help_nav_name": "Help topics",
+    "help_search_hint": "Search help",
+    "help_results": "Search results",
+    "help_none_title": "No help found for “{text}”",
+    "help_none_body": "Try a simpler word, such as “cover”, “backup” or “upload”.",
+    "help_show_me": "Show me",
+    "help_open_it": "Open",
+    "help_show_named": "{action}: {title}",
+    "help_back": "Back to guide",
+    "help_in_more": "The window is narrow right now, so this button is inside “{btn_more}”.",
+    "help_start_title": "Getting started",
+    "help_add_title": "Adding courses",
+    "help_find_title": "Search and filters",
+    "help_organize_title": "Organizing",
+    "help_steps_title": "Backup steps",
+    "help_files_title": "Files on your PC",
+    "help_cloud_title": "Uploading",
+    "help_safe_title": "Backup and restore",
+    "help_look_title": "Look and settings",
+    "help_keys_title": "Shortcuts",
+    "help_keys_other": "Mouse and more",
+    "help_key_wheel": "Ctrl+Mouse wheel",
+    "help_key_wheel_does": "Make cards larger or smaller",
+    "help_key_double": "Double-click a course",
+    "help_key_double_does": "Edit the course",
+    "help_key_help_does": "Open help for this window",
+    "tour_next": "Next",
+    "tour_back": "Back",
+    "tour_skip": "Skip",
+    "tour_done": "Done",
+    "tour_got_it": "Got it",
+    "tour_start": "Start tour",
+    "tour_progress": "{now} of {total}",
+    "tour_add_title": "Add courses here",
+    "tour_add_text": "Copy a course page's address, then press Ctrl+V or this button. The title, instructor, price and cover fill in by themselves.",
+    "tour_browser_title": "Find courses in the app",
+    "tour_browser_text": "Search course sites right here. When you like one, press “{browser_add}” – no need to copy the address.",
+    "tour_side_title": "Choose what to see",
+    "tour_side_text": "For example your wishlist, courses to organize, or links about to expire. Below, make your own folders and drag courses onto them.",
+    "tour_search_title": "Find a course quickly",
+    "tour_search_text": "Type a title, instructor or tag. Traditional and Simplified Chinese both match.",
+    "tour_drawer_title": "Details are on the right",
+    "tour_drawer_text": "Click a course to see its links, rating and backup steps here. Double-click a course to edit it.",
+    "tour_help_title": "Come back any time",
+    "tour_help_text": "Press this button or F1 to open the user guide. It explains every feature in plain words.",
+    "guide_tip_title": "New: a user guide",
+    "guide_tip_text": "Not sure how something works? Press this button or F1 to look it up, or take the quick tour first.",
+    "help_start": """\
+# Take a one-minute tour
+The tour shows you what each part of the window does. You can leave at any time.
+# Add your first course
+Copy the address of a course page, come back here and press Ctrl+V. The title, instructor, price and cover fill in by themselves. Check them, then press “{form_btn_save}”.
+# Not sure what to buy yet
+Open “{nav_browser}” on the left to search course sites inside the app. When you like one, press “{browser_add}”.
+# Moving to a new PC
+Press “{action_export_backup}” on the old PC, copy the file to the new one, then choose it with “{action_import_backup}”. Your courses and covers come back.
+# Where your data is kept
+Course details and covers stay on this PC and are never uploaded by themselves. They are kept when you update or uninstall the app.""",
+    "help_add": """\
+# Pasting an address is fastest
+Copy the address of a course page, come back here and press Ctrl+V. You can also press “{action_add_course}”, paste the address and press “{form_btn_fetch_web}”.
+Anything the site doesn't mention stays blank for you to fill in.
+# A site can't be read
+Some sites, such as Hahow and Udemy, don't let apps read them. Open the course in “{nav_browser}” instead, then press “{browser_add}”.
+# Change the cover
+When adding or editing a course, choose an image, drag one in, or paste it from the clipboard.
+“{img_btn_web_screenshot}” takes a picture of the top of the course page and uses it as the cover.
+# You only have a screenshot
+Use the screenshot as the cover, then press “{img_btn_ocr}” to read the title and instructor from it.
+# Note courses you want to buy
+Choose “{ownership_wishlist}” under “{form_section_purchase}” and the course won't count as spending. After buying it, press “{drawer_btn_mark_purchased}” and enter the price and date.
+# Check for duplicates before buying
+Press “{btn_batch_check}” and paste titles or addresses, one per line, to see which courses you may already own.""",
+    "help_find": """\
+# Search
+Press Ctrl+F and type a title, instructor or tag. Traditional and Simplified Chinese both match.
+Turn on “{filter_search_outlines}” to look inside descriptions and outlines too.
+# Add conditions
+Press “{btn_filter}” to show only certain statuses, ratings, cover colors or file sizes. You can combine several.
+# Sort
+Sort by price, rating, purchase date and more. The arrow next to it reverses the order. Choose “{sort_manual}” to drag courses into any order.
+# Quick views on the left
+“{nav_expiring}”: the download link ends within 3 days and the course isn't fully downloaded.
+“{nav_pending_work}”: downloaded, but not yet extracted, organized or uploaded.
+“{nav_needs_refill}”: unfinished series, missing subtitles or damaged files.
+# See more at once
+Drag the slider to change the card size, or hold Ctrl and turn the mouse wheel. For a denser view, switch to “{seg_view_list}”.""",
+    "help_organize": """\
+# Sort courses into folders
+Press ＋ next to “{nav_section_folders}” to make a folder, then drag courses onto it. A course can be in several folders.
+These folders exist only in the app. Files on your PC are never moved.
+# Rate courses
+Click a course, then click the stars in the details panel on the right. Click the same star again to clear the rating.
+# Change many courses at once
+Tick the box in the corner of each course. A row of buttons appears above for changing status, adding tags, filing or uploading them together.
+# Use your own names
+Click the title at the top to rename a quick view or folder.
+# Share a list
+“{action_copy_list_btn}” copies titles and addresses. You can include the cover images as well.
+# See what you've spent
+“{stats_title}” on the left shows spending and how much you've finished. Press the icon beside it for more charts.""",
+    "help_steps": """\
+# The five segments under each card
+From left to right: download, extract, upload, archive, two copies. One more segment lights up after each step.
+“{step_upload}” means it's in your own cloud, “{step_archive}” means it's on a hard drive, and “{step_dual_backup}” means both.
+# Change the step
+Right-click a course and choose “{context_mark_download}”. Courses you upload from the app are updated automatically.
+# Pipeline board
+“{nav_board}” sorts courses into five columns by step. Drag a course to another column to change its step. Press Ctrl+Z to undo a move.
+# Remind me before a link expires
+Fill in “{form_expires_label}” when editing a course. A reminder appears above your courses 3 days before that date.""",
+    "help_files": """\
+# Note where the files are
+When editing a course, choose its folder under “{form_section_files}”. After that, “{drawer_btn_open_folder}” takes you straight there.
+# Note what's inside a folder
+“{drawer_btn_scan}” adds up the file sizes and lists the files. You can still see the list when the drive isn't connected.
+# An external drive changed its letter
+When a drive changes from E: to F:, the app recognizes it and updates the location. For anything it missed, use “{action_relocate_folders}”.
+# Rename many folders
+“{action_rename_folders}” renames folders in one style, such as “Instructor - Title”. You see the result and confirm before anything changes.
+# Extract archives
+“{drawer_btn_extract}” unpacks the archives in a course folder. Install 7-Zip or Bandizip first; both have a free version.""",
+    "help_cloud": """\
+# Sign in to Google Drive
+Press “{cloud_sign_in}” on the left. Your usual browser opens so you can sign in on Google's own page. The app never sees your password.
+# Drag to upload
+After signing in, your cloud folders appear on the left. Drag a course onto one and confirm. It uploads in the background while you keep working.
+# Your existing Drive folders aren't listed
+To protect your data, the app sees only folders it made or folders you picked yourself. Press ＋ and choose “{cloud_pick_folders}” to add one.
+# Does uploading delete files
+No. Uploading only adds and updates files. Nothing is deleted from your PC or your Drive.""",
+    "help_rclone": """\
+# Upload to another cloud (advanced)
+To use a cloud other than Google, install and set up rclone separately. If you're not familiar with it, skip this. Everything else works without it.""",
+    "help_safe": """\
+# Export a backup
+“{action_export_backup}” saves all course details and covers to one file. Keep a second copy on another drive or in the cloud. Course videos are not included.
+# Import a backup
+“{import_mode_merge_label}” keeps your current courses and adds only new ones.
+“{import_mode_replace_label}” switches to what's in the backup. A safety copy is saved before anything is replaced.
+# You deleted something by mistake
+Deleted courses go to “{nav_trash}” first. Press “{trash_restore}” to bring them back. Before deleting anything for good, the app asks you and saves a safety copy.
+# Check for problems
+“{title_health}” finds missing folders, duplicate courses and unused images. It asks before cleaning anything up.""",
+    "help_look": """\
+# Change colors
+Under “{settings_appearance_group}” in Settings, choose light, dark or high contrast, and pick a color theme.
+# See through the window
+Choose a glass style under “{settings_material_label}”, then use the slider to set how clear it is. “Transparency effects” must be on in Windows.
+# Turn off animations
+If there's too much movement or your PC is slow, turn off “{settings_motion_label}”.
+# Change the language
+Choose a language under “{settings_general_group}” in Settings. It takes effect the next time you open the app.
+# Open when you sign in
+Turn on “{settings_autostart_label}” and the app opens after you sign in to Windows.
+# Update the app
+A window appears when there's a new version. Update now, decide later, or skip that version.""",
 }
 
 # 簡體中文介面文字。用詞採大陸習慣（軟體→软件、資料夾→文件夹、雲端→云盘），不是只換字形。
@@ -2456,8 +2888,9 @@ SIMPLIFIED: dict[str, str] = {
     "web_fetch_done_og": "✓ 已自动识别网页信息并加载官方封面图",
     "web_fetch_done_screenshot": "✓ 已自动识别网页信息并截取主视觉横幅",
     "web_fetch_done_text_only": "✓ 已自动识别网页标题／画师（未获取封面图，可改用“截取网页”）",
-    "web_fetch_failed": "无法自动读取网页信息（可能需登录或网站防爬），可手动填写或按“截取网页”",
+    "web_fetch_failed": "无法自动读取网页信息（可能需登录或网站防爬），可改用“找课程”打开这一页再加入收藏，或手动填写",
     "web_screenshot_failed": "无法截取网页（请确认网址正确且本机已安装 Edge 或 Chrome）。",
+    "web_fetch_list_page": "这是列出很多门课的分类页，请点进其中一门课，再粘贴那一页的网址",
     "img_ocr_loading": "正在离线识别图片中的课程标题、画师与分类...",
     "img_ocr_done": "✓ 已从图片识别文字并自动填入空白字段",
     "img_ocr_empty": "图片中未检测到可识别的课程文字。",
@@ -2620,6 +3053,57 @@ SIMPLIFIED: dict[str, str] = {
     "nav_all": "全部课程",
     "nav_board": "流程看板",
     "nav_board_tip": "按保存进度分成五栏，拖动课程就能改状态",
+    "nav_browser": "找课程",
+    "nav_browser_tip": "在程序里搜索课程网站，看到喜欢的就加入收藏",
+    "action_view_browser": "找课程",
+    "browser_title": "想找什么课程？",
+    "browser_intro": "搜索课程网站，找到喜欢的就直接加入收藏。",
+    "browser_search_hint": "输入关键词，或粘贴网址",
+    "browser_search": "搜索",
+    "browser_sites": "搜索哪个网站",
+    "browser_words": "常用关键词",
+    "browser_word_tip": "搜索“{word}”",
+    "browser_local_note": "登录状态和浏览记录只保存在这台电脑上。",
+    "browser_site_google": "Google",
+    "fmt_browser_site": "{site} {area}",
+    "browser_site_tip": "换个网站找同样的关键词",
+    "browser_address": "网址或关键词",
+    "browser_back": "上一页",
+    "browser_forward": "下一页",
+    "browser_reload": "刷新",
+    "browser_stop": "停止加载",
+    "browser_home": "回到搜索页",
+    "browser_page": "网页内容",
+    "browser_translate": "翻译",
+    "browser_translate_tip": "用 Google 翻译显示这个网站，下次也会记住。网址和网页内容会发送给 Google，翻译时不能登录网站",
+    "browser_original_tip": "显示原来的网页",
+    "browser_add": "加入收藏",
+    "browser_add_tip": "用这一页的网址新增课程",
+    "browser_add_list_tip": "先点进一门课程，再按这里加入",
+    "browser_add_wishlist": "加入心愿单",
+    "browser_saved": "已收藏",
+    "browser_saved_tip": "收藏簿里已经有“{title}”，点击查看",
+    "browser_more": "更多浏览选项",
+    "browser_open_outside": "用我的浏览器打开",
+    "browser_copy_address": "复制网址",
+    "browser_address_copied": "已复制网址",
+    "browser_clear": "清除浏览数据…",
+    "browser_clear_title": "清除浏览数据？",
+    "browser_clear_body": "会退出你在“找课程”里登录的网站，并删除浏览记录和缓存文件。收藏的课程不受影响。",
+    "browser_clear_btn": "清除",
+    "browser_cleared": "已清除浏览数据",
+    "browser_clear_failed": "现在无法清除，请重新启动程序后再试一次",
+    "browser_korean": "韩文",
+    "browser_japanese": "日文",
+    "browser_english": "英文",
+    "browser_chinese": "中文",
+    "browser_word_changed": "已改用{language}“{words}”搜索",
+    "browser_word_missing": "{site} 要用{language}关键词才找得到，请改用{language}，或回到搜索页点常用关键词。",
+    "browser_resume": "回到刚才的网页",
+    "browser_unavailable": "这台电脑的内置浏览器无法使用，所以改用你平时的浏览器打开。",
+    "browser_crashed": "网页突然停止运行",
+    "browser_crashed_body": "收藏的课程不受影响，重新加载就能继续。",
+    "browser_retry": "重新加载",
     "nav_collapse": "收起侧边栏（Ctrl+B）",
     "nav_expand": "展开侧边栏（Ctrl+B）",
     "nav_wishlist": "心愿单",
@@ -3359,6 +3843,169 @@ SIMPLIFIED: dict[str, str] = {
     "action_cards_reset": "恢复默认大小",
     "err_folder_name_empty": "请输入文件夹名称。",
     "err_folder_exists": "已经有名为“{name}”的文件夹。",
+    "action_help": "使用说明(&C)",
+    "action_tour": "新手导览(&T)",
+    "action_shortcuts": "快捷键一览(&K)",
+    "btn_dialog_help": "说明（F1）",
+    "empty_btn_tour": "看看怎么用",
+    "help_title": "使用说明",
+    "help_nav_name": "说明主题",
+    "help_search_hint": "搜索说明",
+    "help_results": "搜索结果",
+    "help_none_title": "找不到“{text}”的说明",
+    "help_none_body": "换个简单一点的说法试试，例如“封面”、“备份”或“上传”。",
+    "help_show_me": "带我去",
+    "help_open_it": "打开",
+    "help_show_named": "{action}：{title}",
+    "help_back": "回到说明",
+    "help_in_more": "现在窗口比较窄，这个按钮收在“{btn_more}”里。",
+    "help_start_title": "开始使用",
+    "help_add_title": "添加课程",
+    "help_find_title": "搜索与筛选",
+    "help_organize_title": "整理收藏",
+    "help_steps_title": "保存进度",
+    "help_files_title": "电脑里的文件",
+    "help_cloud_title": "上传到云盘",
+    "help_safe_title": "备份与还原",
+    "help_look_title": "外观与设置",
+    "help_keys_title": "快捷键",
+    "help_keys_other": "鼠标与其他",
+    "help_key_wheel": "Ctrl+鼠标滚轮",
+    "help_key_wheel_does": "放大或缩小卡片",
+    "help_key_double": "双击课程",
+    "help_key_double_does": "编辑课程",
+    "help_key_help_does": "打开这个窗口的说明",
+    "tour_next": "下一步",
+    "tour_back": "上一步",
+    "tour_skip": "跳过",
+    "tour_done": "完成",
+    "tour_got_it": "知道了",
+    "tour_start": "开始导览",
+    "tour_progress": "{now}／{total}",
+    "tour_add_title": "从这里添加课程",
+    "tour_add_text": "复制课程页的网址，再按 Ctrl+V 或点击这个按钮，课名、讲师、价格与封面会自动填好。",
+    "tour_browser_title": "在程序里找课程",
+    "tour_browser_text": "直接搜索课程网站，看到喜欢的点击“{browser_add}”就好，不用自己复制网址。",
+    "tour_side_title": "想看哪些课程，点这里",
+    "tour_side_text": "例如心愿单、待整理或链接快过期。往下可以创建自己的文件夹，把课程拖过去就能分类。",
+    "tour_search_title": "很快找到课程",
+    "tour_search_text": "输入课名、讲师或标签，简体字和繁体字会一起找。",
+    "tour_drawer_title": "详细信息在右边",
+    "tour_drawer_text": "点一下课程，这里会显示链接、评分与保存进度。双击课程可以编辑。",
+    "tour_help_title": "随时都能再看一次",
+    "tour_help_text": "点击这里或按 F1 打开使用说明，每个功能都有简单的解释。",
+    "guide_tip_title": "新增了使用说明",
+    "guide_tip_text": "不知道某个功能怎么用时，点击这里或按 F1 就能查，也可以先看一次导览。",
+    "help_start": """\
+# 花一分钟认识界面
+导览会一步一步告诉你每个位置是做什么的，随时可以离开。
+# 添加第一门课程
+复制课程页的网址，回到这里按 Ctrl+V。课名、讲师、价格与封面会自动填好，看过没问题再点击“{form_btn_save}”。
+# 还不知道要买什么
+打开左侧的“{nav_browser}”，直接在程序里搜索课程网站，看到喜欢的就点击“{browser_add}”。
+# 换了新电脑
+在旧电脑上点击“{action_export_backup}”，把文件复制到新电脑，再用“{action_import_backup}”选择那个文件，课程与封面都会回来。
+# 数据存在哪里
+课程数据与封面只保存在这台电脑上，不会自动上传。更新或卸载程序时，数据都会留着。""",
+    "help_add": """\
+# 粘贴网址最快
+复制课程页的网址，回到这里按 Ctrl+V。也可以点击“{action_add_course}”，粘贴网址后再点击“{form_btn_fetch_web}”。
+网站没有写的内容会留空白，请自己填上。
+# 网站读不到数据
+有些网站不让程序读取，例如 Hahow 与 Udemy。请从“{nav_browser}”打开那门课，再点击“{browser_add}”。
+# 换一张封面
+添加或编辑课程时，可以选择图片、直接把图片拖进来，或从剪贴板粘贴。
+点击“{img_btn_web_screenshot}”会拍下课程页最上方的画面，当作封面。
+# 只有课程截图
+把截图放进封面，再点击“{img_btn_ocr}”，就能从图片里读出课名与讲师。
+# 先记下想买的课程
+在“{form_section_purchase}”选择“{ownership_wishlist}”，就不会算进花费。买了之后点击“{drawer_btn_mark_purchased}”，再填价格与日期。
+# 买之前先查有没有重复
+点击“{btn_batch_check}”，把课名或网址一行一行粘贴进去，就会列出可能已经买过的课程。""",
+    "help_find": """\
+# 搜索
+按 Ctrl+F，输入课名、讲师或标签。简体字和繁体字会一起找。
+打开“{filter_search_outlines}”，连课程介绍与章节都会找。
+# 加上条件
+点击“{btn_filter}”可以只看某种状态、评分、封面颜色或文件大小，也能同时用好几个条件。
+# 排序
+可以按价格、评分、购买日期等排列，旁边的箭头会换方向。选择“{sort_manual}”后，直接拖动课程就能排顺序。
+# 左侧的快速查看
+“{nav_expiring}”是下载链接 3 天内会失效、还没下载完的课程。
+“{nav_pending_work}”是已经下载，但还没解压、整理或上传的课程。
+“{nav_needs_refill}”是连载还没完、缺字幕或文件损坏的课程。
+# 一次看多一点
+拖动滑块可以调整卡片大小，也能按住 Ctrl 再滚动鼠标滚轮。想看得更密，可以换成“{seg_view_list}”。""",
+    "help_organize": """\
+# 用文件夹分类
+点击“{nav_section_folders}”旁的 ＋ 新建文件夹，再把课程拖过去。一门课可以放进好几个文件夹。
+这只是程序里的分类，不会移动电脑里的文件。
+# 评分
+点一下课程，在右侧的详细面板点星星。再点一次同一颗，就会清除评分。
+# 一次处理很多门课程
+勾选课程角落的方块，上方会出现一排按钮，可以一起改状态、加标签、放进文件夹或上传。
+# 把名称改成自己习惯的
+点一下上方的标题就能改名，快速查看和文件夹都可以。
+# 复制清单给别人
+点击“{action_copy_list_btn}”会复制课名与网址，也可以附上封面图片。
+# 看看花了多少钱
+左侧的“{stats_title}”会列出花费与看完的比例，点击旁边的图标可以看更多图表。""",
+    "help_steps": """\
+# 卡片下方的五段是什么
+由左到右是下载、解压、上传、归档、双备份，每完成一步就多亮一段。
+“{step_upload}”是放到自己的云盘，“{step_archive}”是放到硬盘，两边都有就是“{step_dual_backup}”。
+# 更改进度
+右键点击课程，选择“{context_mark_download}”。从程序上传到云盘的课程，完成后会自动更新。
+# 流程看板
+“{nav_board}”按进度把课程分成五栏，拖到别的栏就会更改进度。拖错了，按 Ctrl+Z 就会回到原来的位置。
+# 提醒我链接快过期
+编辑课程时填上“{form_expires_label}”的日期，到期前 3 天会在课程上方提醒你。""",
+    "help_files": """\
+# 记下文件放在哪里
+编辑课程时，在“{form_section_files}”选择本地文件夹。之后点击“{drawer_btn_open_folder}”就能直接打开。
+# 记下文件夹里有什么
+点击“{drawer_btn_scan}”会算出文件大小，并记下里面有哪些文件。之后就算硬盘没接上，也看得到。
+# 移动硬盘换了盘符
+硬盘从 E: 变成 F: 时，程序会认出是同一个硬盘，自动改好位置。没有改到的，可以点击“{action_relocate_folders}”。
+# 文件夹一次改名
+“{action_rename_folders}”会按固定的格式改名，例如“讲师 - 课名”。改之前会先列出结果让你确认。
+# 解压缩
+点击“{drawer_btn_extract}”会解开文件夹里的压缩包。需要先安装 7-Zip 或 Bandizip，两个都有免费版。""",
+    "help_cloud": """\
+# 登录 Google 云端硬盘
+点击左侧的“{cloud_sign_in}”，会打开你平常用的浏览器，在 Google 的网页上登录。程序看不到你的密码。
+# 拖过去就会上传
+登录后，左侧会列出云端硬盘里的文件夹。把课程拖到文件夹上，确认后就在后台上传，你可以继续做别的事。
+# 看不到云端硬盘里原来的文件夹
+为了保护你的数据，程序只能看到它自己创建，或你亲自挑选的文件夹。点击 ＋ 选择“{cloud_pick_folders}”就能加进来。
+# 上传会不会删掉文件
+不会。上传只会添加与更新文件，不会删除电脑或云端硬盘上的东西。""",
+    "help_rclone": """\
+# 传到其他云盘（高级）
+想传到 Google 以外的云盘，要另外安装并设置 rclone。不熟悉的话可以跳过，不影响其他功能。""",
+    "help_safe": """\
+# 导出备份
+“{action_export_backup}”会把全部的课程数据与封面存成一个文件，建议再复制一份到别的硬盘或云盘。课程的视频不在里面。
+# 导入备份
+选择“{import_mode_merge_label}”会保留现在的课程，只加入新的。
+选择“{import_mode_replace_label}”会换成备份里的内容，换掉之前会自动留一份备份。
+# 删错了怎么办
+删除的课程会先放在“{nav_trash}”，点击“{trash_restore}”就会回来。永久删除之前，程序会先问你，也会自动留一份备份。
+# 检查数据有没有问题
+“{title_health}”会找出不见的文件夹、重复的课程与没有用到的图片。清理之前都会先问你。""",
+    "help_look": """\
+# 换颜色
+在设置的“{settings_appearance_group}”选择浅色、深色或高对比度，也能换主题色系。
+# 让窗口透出后面的画面
+“{settings_material_label}”选择玻璃，再用滑块调整透明程度。Windows 的“透明效果”要打开才看得到。
+# 关闭动画
+觉得动画太多，或电脑比较慢时，可以把“{settings_motion_label}”关掉。
+# 换语言
+在设置的“{settings_general_group}”选择语言，重新打开程序后生效。
+# 开机时自动打开
+打开“{settings_autostart_label}”，登录 Windows 后就会自动打开程序。
+# 更新程序
+有新版本时会弹出窗口，可以马上更新、下次再说，或跳过那一版。""",
 }
 
 # v1.4 起新增的區段起點（保留給舊測試使用；現在所有欄位都必須有英文）

@@ -89,6 +89,7 @@ class BatchCheckWorker(QThread):
 class BatchCheckDialog(WorkDialog):
     """非強制回應視窗：可以一邊比對結果、一邊在主視窗查看課程。"""
 
+    help_topic = "add"
     course_activated = Signal(int)
     status_message = Signal(str)
 

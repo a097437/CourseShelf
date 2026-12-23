@@ -138,6 +138,8 @@ class BarChart(QWidget):
 
 
 class StatsDialog(WorkDialog):
+    help_topic = "organize"
+
     def __init__(self, db: CourseDatabase, paths: DataPaths, parent: QWidget | None = None) -> None:
         super().__init__(S.stats_title, parent, size=QSize(860, 660))
         self._paths = paths

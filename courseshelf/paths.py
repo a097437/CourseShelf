@@ -62,6 +62,13 @@ class DataPaths:
     def log_path(self) -> Path:
         return self.base_dir / "courseshelf.log"
 
+    @property
+    def browser_dir(self) -> Path:
+        """「找課程」的登入狀態與暫存檔：只留在這台電腦（Local），不放進會跟著帳號同步的資料夾，也不備份。"""
+        if os.environ.get("COURSESHELF_DATA_DIR", "").strip() or self.base_dir != get_default_data_dir():
+            return self.base_dir / "browser"
+        return Path(platformdirs.user_data_dir(__app_name__, appauthor=False, roaming=False)) / "browser"
+
     def ensure_dirs(self) -> None:
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self.images_dir.mkdir(parents=True, exist_ok=True)

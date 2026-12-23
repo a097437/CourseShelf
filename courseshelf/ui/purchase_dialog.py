@@ -34,6 +34,8 @@ def _format_amount(value: float | None) -> str:
 
 
 class PurchaseDialog(WorkDialog):
+    help_topic = "add"
+
     def __init__(self, course: Course, *, channels: list[str] | None = None, today: date | None = None, parent=None) -> None:
         super().__init__(S.purchase_dialog_title, parent)
         self.setMinimumWidth(520)

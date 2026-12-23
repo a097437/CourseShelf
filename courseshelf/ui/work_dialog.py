@@ -7,23 +7,30 @@ from __future__ import annotations
 
 import fluentqt as fluent
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
 
+from courseshelf.i18n import S
 from courseshelf.ui import motion
-from courseshelf.ui.fluent import tint_icons
+from courseshelf.ui.fluent import ButtonStyle, button, tint_icons
 from courseshelf.ui.theme import current_colors, set_caption_color
 
 MARGIN = 24
 
 
 class WorkDialog(QDialog):
-    """`body` 放內容，`add_action`／`add_side_action` 把按鈕放到底部右側與左側。"""
+    """`body` 放內容，`add_action`／`add_side_action` 把按鈕放到底部右側與左側。
+
+    `help_topic` 填上使用說明的主題，左下角就會有說明按鈕，也能按 F1。
+    """
+
+    help_topic = ""
 
     def __init__(self, title: str, parent: QWidget | None = None, *, size: QSize | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
         self._tinted = None
+        self.btn_dialog_help = None
         motion.animate_flyouts(self)
         motion.stage(self)
 
@@ -66,6 +73,24 @@ class WorkDialog(QDialog):
             btn.setAutoDefault(default)
             btn.setDefault(default)
 
+    def _add_help(self) -> None:
+        """第一次顯示時才加：Tab 鍵的順序照建立的先後，太早建立會搶走第一個輸入框的焦點。"""
+        if self.btn_dialog_help is not None or not self.help_topic:
+            return
+        self.btn_dialog_help = button(
+            "", self.footer, icon="help", style=ButtonStyle.Subtle, tip=S.btn_dialog_help, on_click=self.show_help
+        )
+        self._actions.insertWidget(0, self.btn_dialog_help)
+        QShortcut(QKeySequence(Qt.Key.Key_F1), self).activated.connect(self.show_help)
+
+    def show_help(self) -> None:
+        """把這個視窗的說明開在它上面；找得到主視窗時，說明裡會多出快捷鍵。"""
+        host = self.parentWidget()
+        while host is not None and not hasattr(host, "open_help"):
+            host = host.parentWidget()
+        if host is not None:
+            host.open_help(self.help_topic, over=self)
+
     def fit_to_screen(self, size: QSize) -> None:
         """不超過螢幕可用範圍；放大顯示比例或螢幕較矮時，底部按鈕才不會跑到畫面外。"""
         screen = self.screen() or QGuiApplication.primaryScreen()
@@ -75,6 +100,7 @@ class WorkDialog(QDialog):
         self.resize(size)
 
     def showEvent(self, event) -> None:  # noqa: N802
+        self._add_help()
         self._sync_theme()
         super().showEvent(event)
         if not event.spontaneous():  # 從工作列還原時也會收到

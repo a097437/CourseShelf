@@ -21,6 +21,7 @@ from urllib.request import Request, urlopen
 
 from PIL import Image, UnidentifiedImageError
 
+from courseshelf import fastcampus
 from courseshelf.db import utc_now_iso
 from courseshelf.i18n import S
 from courseshelf.models import CURRENCY_PREFIXES, CourseSnapshot, CurrencyCode, SubtitleType, WebPageMetadata
@@ -38,11 +39,14 @@ _MAX_IMAGE_BYTES = 15 * 1024 * 1024  # 15 MB
 _SCREENSHOT_WIDTH = 1920  # 版面寬度不變，用較高的像素密度拍，標題與講師名字才清楚
 _MIN_COVER_WIDTH = 120
 _MIN_COVER_HEIGHT = 80
+_GOOD_COVER_WIDTH = 640  # 至少這麼寬，放大到詳細面板才不會模糊
+_DISPLAYABLE_FORMATS = frozenset({"JPEG", "PNG", "WEBP", "GIF"})  # 介面能顯示、也能存檔的格式
 
 _SITE_SUFFIX_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\s*[\|\-–—·•_]\s*(?:Coloso\.?(?:\s*(?:Global|Japan|Korea|台灣|日本|韓國))?)\s*$", re.I),
     re.compile(r"\s*[\|\-–—·•_]\s*(?:CLASS101(?:\+|Plus)?)\s*$", re.I),
     re.compile(r"\s*[\|\-–—·•_]\s*(?:Wingfox|翼狐网|翼狐網)\s*$", re.I),
+    re.compile(r"(?:\s*-\s*線上教學課程)?\s*-\s*Hahow 好學校\s*$"),
     re.compile(r"\s*[\|\-–—·•_]\s*(?:Udemy|Palmie|パルミー|Gumroad|BOOTH|Domestika|Hahow|PressPlay)\s*$", re.I),
     re.compile(r"\s*[\|\-–—·•_]\s*(?:哔哩哔哩|bilibili|嗶哩嗶哩|虎课网|藍鉛筆|蓝铅笔).*$", re.I),
 )
@@ -69,10 +73,14 @@ _BRAND_ONLY_TITLES: frozenset[str] = frozenset(
         "palmie",
         "domestika",
         "hahow",
+        "hahow 好學校",
         "gumroad",
         "booth",
     }
 )
+
+# 網站懷疑不是真人時先擋下來的「請稍候」頁面，不是課程內容
+_WAITING_TITLE_RE = re.compile(r"<title>\s*(?:Just a moment|請稍候|请稍候|しばらくお待ち|잠시만 기다리)", re.I)
 
 _IGNORED_BREADCRUMB_LABELS: frozenset[str] = frozenset(
     {
@@ -855,7 +863,10 @@ def _infer_subtitle_and_assets(
 
 
 def parse_html_metadata(html_text: str, base_url: str) -> dict[str, object]:
-    """純函式解析 HTML 字串，回傳標題、繪師、主分類標籤、非 Logo 封面圖網址、價格、字幕與素材。"""
+    """純函式解析 HTML 字串，回傳標題、繪師、主分類標籤、非 Logo 封面圖網址、價格、字幕與素材。
+
+    `cover_urls` 是依優先順序排列的封面圖網址，第一個和 `image_url` 相同。
+    """
     parser = _CourseMetaHTMLParser()
     try:
         parser.feed(html_text)
@@ -900,6 +911,8 @@ def parse_html_metadata(html_text: str, base_url: str) -> dict[str, object]:
         or instructor.casefold() in _BRAND_ONLY_TITLES
     ):
         instructor = parsed_url.guessed_instructor or ""
+    if instructor:  # 有些網站把講師接在課名後面
+        title = re.sub(rf"\s*\|\s*{re.escape(instructor)}\s*$", "", title) or title
 
     # 挑選真實封面圖（嚴格過濾官網通用預設 Logo 如 coloso-opengraph.png）
     image_candidates = [
@@ -956,15 +969,39 @@ def parse_html_metadata(html_text: str, base_url: str) -> dict[str, object]:
         next_f_has_assets=bool(next_f.get("has_assets")),
     )
 
-    return {
+    result: dict[str, object] = {
         "title": title,
         "instructor": instructor,
         "image_url": image_url,
+        "cover_urls": (image_url,) if image_url else (),
         "price_amount": price_amount,
         "price_currency": price_currency,
         "tags": tags,
         "subtitle_type": subtitle_type,
         "has_assets": has_assets,
+    }
+    if fastcampus.is_fastcampus_url(base_url) and (course := fastcampus.parse_course_page(html_text)):
+        result.update(_fastcampus_fields(course, share_image_url=image_url))
+    return result
+
+
+def _fastcampus_fields(course: fastcampus.FastCampusCourse, *, share_image_url: str) -> dict[str, object]:
+    """Fast Campus 的課程資料換成 `parse_html_metadata` 的欄位。"""
+    subtitle_type = ""
+    if course.has_captions is not None:
+        subtitle_type = (SubtitleType.FOREIGN if course.has_captions else SubtitleType.NONE).value
+    # 分享用的圖上面有課名與網站標誌，而且比較小，只在沒有更好的圖時使用
+    cover_urls = tuple(dict.fromkeys(filter(None, (*course.cover_urls, share_image_url))))
+    return {
+        "title": course.title,
+        "instructor": course.instructor,
+        "image_url": cover_urls[0] if cover_urls else "",
+        "cover_urls": cover_urls,
+        "price_amount": course.price,
+        "price_currency": course.currency,
+        "tags": _dedup_clean_tags(list(course.tags), title=course.title, max_tags=2),
+        "subtitle_type": subtitle_type,
+        "has_assets": True if course.has_assets else None,
     }
 
 
@@ -984,8 +1021,14 @@ def _fetch_url_bytes(url: str, *, max_bytes: int, timeout: float, referer: str =
         return data, charset
 
 
+def _as_webp(img: Image.Image) -> bytes:
+    out = io.BytesIO()
+    img.convert("RGBA" if img.has_transparency_data else "RGB").save(out, format="WEBP", quality=95)
+    return out.getvalue()
+
+
 def download_valid_image_bytes(image_url: str, *, referer: str = "", timeout: float = 10.0) -> bytes | None:
-    """下載網路圖片並以 Pillow 驗證為有效且非過小圖示的封面圖。"""
+    """下載網路圖片並以 Pillow 驗證為有效且非過小圖示的封面圖；AVIF 等介面不會顯示的格式轉成 WebP。"""
     if not _is_http_url(image_url) or is_generic_logo_image_url(image_url):
         return None
     try:
@@ -995,14 +1038,36 @@ def download_valid_image_bytes(image_url: str, *, referer: str = "", timeout: fl
             timeout=timeout,
             referer=referer,
         )
-        if not raw:
+        if not raw or len(raw) >= _MAX_IMAGE_BYTES:  # 達到上限表示沒有下載完整
             return None
         with Image.open(io.BytesIO(raw)) as img:
             if img.width < _MIN_COVER_WIDTH or img.height < _MIN_COVER_HEIGHT:
                 return None
-        return raw
+            return raw if img.format in _DISPLAYABLE_FORMATS else _as_webp(img)
     except (HTTPError, URLError, TimeoutError, OSError, UnidentifiedImageError, ValueError):
         return None
+
+
+def _image_width(raw: bytes) -> int:
+    try:
+        with Image.open(io.BytesIO(raw)) as img:
+            return img.width
+    except (UnidentifiedImageError, OSError):
+        return 0
+
+
+def _download_best_cover(urls: tuple[str, ...], *, referer: str, timeout: float) -> bytes | None:
+    """依序下載，用第一張夠大的；每一張都太小時，用其中最寬的。"""
+    best: bytes | None = None
+    best_width = -1
+    for url in urls:
+        raw = download_valid_image_bytes(url, referer=referer, timeout=timeout)
+        width = _image_width(raw) if raw else -1
+        if width > best_width:
+            best, best_width = raw, width
+        if best_width >= _GOOD_COVER_WIDTH:
+            break
+    return best
 
 
 def find_headless_browsers() -> list[Path]:
@@ -1438,10 +1503,10 @@ def fetch_course_outline(url: str, *, timeout: float = 12.0) -> CourseSnapshot:
     if _is_http_url(cleaned_url):
         try:
             raw_html, charset = _fetch_url_bytes(cleaned_url, max_bytes=_MAX_HTML_BYTES, timeout=timeout)
-            description, syllabus = extract_course_outline(raw_html.decode(charset, errors="replace"))
+            description, syllabus = extract_course_outline(raw_html.decode(charset, errors="replace"), cleaned_url)
         except (HTTPError, URLError, TimeoutError, OSError, ValueError, LookupError):
             pass
-        if not syllabus:
+        if not syllabus and not fastcampus.is_fastcampus_url(cleaned_url):  # 它的內容都已經在靜態網頁裡
             rendered = extract_course_outline(dump_rendered_dom_via_browser(cleaned_url, timeout=timeout))
             description, syllabus = description or rendered[0], rendered[1]
     if not description and not syllabus:
@@ -1454,16 +1519,22 @@ def fetch_course_web_info(
     *,
     force_screenshot: bool = False,
     timeout: float = 12.0,
+    page_html: str = "",
 ) -> WebPageMetadata:
-    """深度擷取課程網頁標題、繪師、主分類標籤、價格、字幕、素材與無頂欄主視覺截圖／官方封面。"""
+    """深度擷取課程網頁標題、繪師、主分類標籤、價格、字幕、素材與無頂欄主視覺截圖／官方封面。
+
+    `page_html` 是「找課程」裡已經打開的網頁內容。有些網站不讓程式下載，只有這樣才讀得到。
+    """
     cleaned_url = url.strip()
     if not _is_http_url(cleaned_url):
         return WebPageMetadata(url=cleaned_url, error_message=S.err_invalid_url)
+    if fastcampus.is_list_url(cleaned_url) and not force_screenshot:
+        return WebPageMetadata(url=cleaned_url, is_list_page=True)
 
     parsed_url = parse_course_url(cleaned_url)
     title = ""
     instructor = ""
-    image_url = ""
+    cover_urls: tuple[str, ...] = ()
     price_amount: float | None = None
     price_currency = ""
     tags: tuple[str, ...] = ()
@@ -1474,12 +1545,16 @@ def fetch_course_web_info(
 
     # 1. 擷取靜態 HTML 與內嵌 JSON-LD / Next.js 結構化資料
     try:
-        raw_html, charset = _fetch_url_bytes(cleaned_url, max_bytes=_MAX_HTML_BYTES, timeout=timeout)
-        html_text = raw_html.decode(charset, errors="replace")
+        html_text = page_html
+        if not html_text:
+            raw_html, charset = _fetch_url_bytes(cleaned_url, max_bytes=_MAX_HTML_BYTES, timeout=timeout)
+            html_text = raw_html.decode(charset, errors="replace")
+        if _WAITING_TITLE_RE.search(html_text):
+            html_text = ""
         parsed = parse_html_metadata(html_text, cleaned_url)
         title = str(parsed.get("title") or "")
         instructor = str(parsed.get("instructor") or "")
-        image_url = str(parsed.get("image_url") or "")
+        cover_urls = tuple(parsed.get("cover_urls") or ())  # type: ignore[arg-type]
         price_amount = parsed.get("price_amount")  # type: ignore[assignment]
         price_currency = str(parsed.get("price_currency") or "")
         tags = tuple(parsed.get("tags") or ())  # type: ignore[arg-type]
@@ -1491,13 +1566,15 @@ def fetch_course_web_info(
     # 2. 若靜態 HTML 抓不到標題，嘗試以本機無頭瀏覽器補抓渲染後 DOM
     if not title:
         rendered_html = dump_rendered_dom_via_browser(cleaned_url, timeout=min(timeout, 12.0))
+        if _WAITING_TITLE_RE.search(rendered_html) and not force_screenshot:
+            return WebPageMetadata(url=cleaned_url)  # 截圖也只會拍到「請稍候」
         if rendered_html:
             parsed = parse_html_metadata(rendered_html, cleaned_url)
             title = str(parsed.get("title") or "")
             if not instructor:
                 instructor = str(parsed.get("instructor") or "")
-            if not image_url:
-                image_url = str(parsed.get("image_url") or "")
+            if not cover_urls:
+                cover_urls = tuple(parsed.get("cover_urls") or ())  # type: ignore[arg-type]
             if price_amount is None:
                 price_amount = parsed.get("price_amount")  # type: ignore[assignment]
                 price_currency = str(parsed.get("price_currency") or "")
@@ -1511,14 +1588,14 @@ def fetch_course_web_info(
     if not instructor:
         instructor = parsed_url.guessed_instructor
 
-    description, syllabus = extract_course_outline(rendered_html or html_text)
+    description, syllabus = extract_course_outline(rendered_html or html_text, cleaned_url)
 
     # 3. 決定封面圖片：
     # - Coloso 課程或強制截圖模式，或網頁沒有非 Logo 封面圖時：優先拍攝「去除頂部導覽列與遮罩」的主視覺橫幅截圖
     # - 若無頭瀏覽器不可用則退回下載非 Logo 課程原畫圖
     image_bytes: bytes | None = None
     image_source = ""
-    prefer_hero_screenshot = force_screenshot or parsed_url.is_coloso or not image_url
+    prefer_hero_screenshot = force_screenshot or parsed_url.is_coloso or not cover_urls
 
     if prefer_hero_screenshot:
         image_bytes = capture_webpage_screenshot_bytes(
@@ -1528,20 +1605,12 @@ def fetch_course_web_info(
         )
         if image_bytes is not None:
             image_source = "screenshot"
-        elif not force_screenshot and image_url:
-            image_bytes = download_valid_image_bytes(
-                image_url,
-                referer=cleaned_url,
-                timeout=min(timeout, 10.0),
-            )
+        elif not force_screenshot and cover_urls:
+            image_bytes = _download_best_cover(cover_urls, referer=cleaned_url, timeout=min(timeout, 10.0))
             if image_bytes is not None:
                 image_source = "og_image"
     else:
-        image_bytes = download_valid_image_bytes(
-            image_url,
-            referer=cleaned_url,
-            timeout=min(timeout, 10.0),
-        )
+        image_bytes = _download_best_cover(cover_urls, referer=cleaned_url, timeout=min(timeout, 10.0))
         if image_bytes is not None:
             image_source = "og_image"
         else:

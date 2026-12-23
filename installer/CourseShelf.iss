@@ -2,7 +2,7 @@
 ; 支援建立開始功能表與桌面捷徑，並於解除安裝時詢問使用者是否保留個人課程資料。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.0.0"
+  #define MyAppVersion "2.1.0"
 #endif
 
 ; 名稱跟著安裝語言走，內容在 [CustomMessages]
@@ -95,6 +95,9 @@ Filename: "{app}\install.ini"; Section: "Setup"; Key: "Language"; String: "{cm:A
 
 [UninstallDelete]
 Type: files; Name: "{app}\install.ini"
+; 「找課程」的登入狀態與瀏覽紀錄；位置要和 courseshelf/paths.py 的 browser_dir 相同
+Type: filesandordirs; Name: "{localappdata}\CourseShelf\browser"
+Type: dirifempty; Name: "{localappdata}\CourseShelf"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent

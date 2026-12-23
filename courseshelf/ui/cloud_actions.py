@@ -56,7 +56,7 @@ class CloudActions(_Base):
         side.checked_count = lambda: len(self._checked_id_list())
         side.cloud_sign_in_requested.connect(lambda: self.drive.sign_in())
         side.cloud_cancel_requested.connect(self.drive.cancel_sign_in)
-        side.cloud_folder_changed.connect(self._on_nav_filter_changed)
+        side.cloud_folder_changed.connect(self._on_side_filter_changed)
         side.cloud_action_requested.connect(self._on_cloud_action)
         side.courses_to_cloud.connect(self._on_dropped_to_cloud)
         QTimer.singleShot(self.CLOUD_START_DELAY_MS, self, self.drive.refresh)

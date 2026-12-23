@@ -556,6 +556,7 @@ class WebPageMetadata:
     error_message: str = ""
     description: str = ""  # 課程介紹純文字
     syllabus: str = ""  # 章節大綱純文字
+    is_list_page: bool = False  # 貼到的是列出很多門課的分類頁，沒有讀取
 
 
 @dataclass(frozen=True)
