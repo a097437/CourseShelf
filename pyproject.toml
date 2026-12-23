@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "courseshelf"
-version = "2.0.0"
+version = "2.1.0"
 description = "課程收藏簿（CourseShelf）— Windows 免費開源已購線上課程桌面管理工具"
 readme = "README.md"
 license = { file = "LICENSE" }
