@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QPoint, QTimer
 
 from courseshelf.db import QUICK_VIEW_ALL, QUICK_VIEW_BROWSER
 from courseshelf.models import Course
@@ -37,6 +37,16 @@ class BrowserActions:
 
     def shows_browser(self) -> bool:
         return self.sidebar.current_quick_view() == QUICK_VIEW_BROWSER
+
+    def _before_courses_change(self) -> None:
+        """課程區馬上要換內容：要在重畫之前一起平順地變過去。"""
+        if self.shelf_head.isHidden() == self.shows_browser():
+            motion.changing(self.content_stack)
+            return
+        # 進出找課程時，上方的指令列、右側的詳細面板與底部的訊息列也會一起出現或消失
+        root = self.contentWidget()
+        left = self.shelf.mapTo(root, QPoint(0, 0)).x()
+        motion.changing(self.content_stack, area=root, part=root.rect().adjusted(left, 0, 0, 0), how=motion.swap)
 
     def open_browser(self) -> None:
         """切到「找課程」並把游標放進搜尋框；已經在看網頁時是網址列。"""

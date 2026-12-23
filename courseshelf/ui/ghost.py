@@ -12,7 +12,7 @@ from functools import lru_cache
 import threading
 import time
 
-from PySide6.QtCore import QCoreApplication, QTimer
+from PySide6.QtCore import QCoreApplication, QPoint, QTimer
 from PySide6.QtGui import QImage
 
 _FRAME = 16
@@ -64,8 +64,10 @@ class Ghost:
 
     alive: set[Ghost] = set()
 
-    def __init__(self, hwnd: int, picture: QImage, *, opacity: float = 1.0, topmost: bool = False) -> None:
-        """hwnd 是原本的視窗，picture 是它的整張畫面。
+    def __init__(
+        self, hwnd: int, picture: QImage, *, opacity: float = 1.0, topmost: bool = False, at: QPoint | None = None
+    ) -> None:
+        """hwnd 是原本的視窗，picture 是它的整張畫面；只蓋其中一塊時，at 是左上角在視窗裡的位置（螢幕像素）。
 
         選單用 topmost。其他視窗排在自己的正上方就好，才不會蓋到原本擋在前面的別的程式。
         """
@@ -79,7 +81,7 @@ class Ghost:
         )
         if not self._hwnd:
             return
-        corner = wintypes.POINT(0, 0)
+        corner = wintypes.POINT(*(at.toTuple() if at is not None else (0, 0)))
         user.ClientToScreen(hwnd, ctypes.byref(corner))
         self._fill(picture, corner)
         above = -1 if topmost else user.GetWindow(hwnd, 3) or 0

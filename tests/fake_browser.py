@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QSize, Signal
 
 
 class FakeWeb(QObject):
@@ -30,6 +30,8 @@ class FakeWeb(QObject):
         self.opened: list[str] = []
         self.did: list[str] = []
         self.visible = True
+        self.on_screen = True  # False：過場期間暫時離開螢幕
+        self.painted = True  # 新打開的網頁已經畫出內容
         self.closed = False
         self.source: str | None = ""  # None：網頁沒有回應
         self.cleared = True
@@ -70,8 +72,20 @@ class FakeWeb(QObject):
     def moved(self) -> None:
         self.did.append("moved")
 
-    def fit(self, radius: int = 0) -> None:
-        pass
+    def fit(self, radius: int, *, on_screen: bool = True) -> None:
+        self.on_screen = on_screen
+
+    def size(self) -> QSize:
+        return QSize(640, 480)
+
+    def is_shown(self) -> bool:
+        return self.visible
+
+    def leave_behind(self, picture, radius: int) -> None:
+        self.did.append("leave behind")
+
+    def has_painted(self, done) -> None:
+        done(self.painted)
 
     def set_visible(self, visible: bool) -> None:
         self.visible = visible

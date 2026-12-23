@@ -301,6 +301,7 @@ class Veil(QWidget):
         if self in _veils:
             _veils.remove(self)
             stop(self, "veil")
+            let_back(self.parentWidget())  # 先請網頁回來，才拿掉蓋著的這一層
             self.hide()
             self.deleteLater()
 
@@ -345,27 +346,72 @@ def _aligned(seen: QRect, window: QWidget) -> QRect:
     return QRect(left, top, right - left, bottom - top) & window.rect()
 
 
-_outside: list[tuple[QWidget, Callable[[], QImage | None]]] = []
+_outside: list[QWidget] = []
 
 
-def draw_with(widget: QWidget, picture: Callable[[], QImage | None]) -> None:
-    """這個元件由 Windows 自己畫（「找課程」的網頁），Qt 的圖裡是空的；過場要用時改向 picture 要。"""
-    _outside.append((widget, picture))
+def drawn_outside(widget: QWidget) -> None:
+    """這個元件由 Windows 自己畫（「找課程」的網頁）：Qt 的圖裡是空的，而且它一改變就馬上出現在螢幕上，不等 Qt 畫好。
+
+    所以過場期間要先離開螢幕，結束後再回來。元件要有 `picture`（目前的畫面，離開時是最後的樣子）、`is_aside`（離開了沒）、
+    `step_aside` 與 `come_back`；自己在出現、消失或移動之前，用 `is_changing` 判斷要不要先離開。
+    """
+    _outside.append(widget)
+
+
+def is_changing(window: QWidget) -> bool:
+    """視窗正在過場裡改變，新的樣子還沒畫出來。"""
+    return any(other is window for other, _box in _busy)
+
+
+def _outside_of(window: QWidget, *, hidden: bool = False) -> list[tuple[QWidget, QRect]]:
+    """視窗裡不是 Qt 畫的元件與所在位置；hidden 是連沒有顯示的也算。"""
+    _outside[:] = [widget for widget in _outside if shiboken6.isValid(widget)]
+    return [
+        (widget, QRect(widget.mapTo(window, QPoint(0, 0)), widget.size())) for widget in _outside
+        if widget.window() is window and (hidden or widget.isVisible())
+    ]
+
+
+def let_back(window: QWidget) -> None:
+    """沒有過場蓋著了，暫時離開的網頁就回到螢幕上。"""
+    if is_changing(window):
+        return
+    for widget, area in _outside_of(window):
+        if widget.is_aside() and not any(veil.geometry().intersects(area) for veil in _veils_of(window)):
+            widget.come_back()
+
+
+@contextmanager
+def _held(area: QWidget, part: QRect | None = None) -> Iterator[None]:
+    """不播動畫時，不是 Qt 畫的元件一樣先離開，等其他地方都畫好才一起換，否則它會先跳一下。"""
+    window = area.window()
+    if _on or not area.isVisible() or is_changing(window) or not _outside_of(window, hidden=True):
+        yield
+        return
+    seen = _seen(area, part, window)
+    for widget, box in _outside_of(window):
+        if box.intersects(seen):
+            widget.step_aside()  # 改到一半才離開的話，拍照時 Windows 會要求先畫一次，就會看到換到一半的樣子
+    entry = (window, QRect())
+    _busy.append(entry)
+    try:
+        yield
+        settle(window)
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.UpdateRequest.value)
+    finally:
+        _busy.remove(entry)
+        let_back(window)
 
 
 _Part = tuple[QWidget, QPoint, QImage]  # 元件、它在視窗裡的位置、畫面
 
 
-def _outside_parts(window: QWidget, box: QRect) -> list[_Part]:
-    """box 裡不是 Qt 畫的部分，現在是什麼樣子。"""
-    _outside[:] = [pair for pair in _outside if shiboken6.isValid(pair[0])]
-    parts = []
-    for widget, picture in _outside:
-        if widget.window() is window and widget.isVisible():
-            area = QRect(widget.mapTo(window, QPoint(0, 0)), widget.size())
-            if box.intersects(area) and (image := picture()) is not None:
-                parts.append((widget, area.topLeft(), image))
-    return parts
+def _outside_parts(window: QWidget, box: QRect, *, aside: bool = False) -> list[_Part]:
+    """box 裡不是 Qt 畫的部分，現在是什麼樣子；aside 是暫時離開、過場結束才會回來的那些。"""
+    return [
+        (widget, area.topLeft(), image) for widget, area in _outside_of(window)
+        if widget.is_aside() == aside and box.intersects(area) and (image := widget.picture()) is not None
+    ]
 
 
 def _fill_in(image: QImage, parts: list[_Part], origin: QPoint, ratio: float) -> QImage:
@@ -632,7 +678,8 @@ def transition(
     seen = _seen(area, part, window) if can_show(area) else QRect()
     box = _aligned(seen, window)
     if box.isEmpty() or _is_busy(window, box):
-        yield
+        with _held(area, part):
+            yield
         return
     before = _on_screen(window, box)
     outside = _outside_parts(window, box)
@@ -645,11 +692,22 @@ def transition(
         if before is None or time.perf_counter() - started > late or not (shiboken6.isValid(area) and can_show(area)):
             return
         settle(area)
+        _play(area, seen, box, make, ms, before, outside, moving)
     finally:
         _busy.remove(entry)
-    # 還看得到的會蓋在過場上面，補進去反而會留下舊位置的影子
-    before = _fill_in(before, [part for part in outside if not part[0].isVisible()], box.topLeft(), window.devicePixelRatioF())
-    after = _shot(area, box, before)
+        let_back(window)
+
+
+def _play(
+    area: QWidget, seen: QRect, box: QRect, make: Callable[[QImage, QImage, float, QRect], Draw], ms: int,
+    before: QImage, outside: list[_Part], moving: dict[QWidget, QRect],
+) -> None:
+    window = area.window()
+    ratio = window.devicePixelRatioF()
+    # 還在螢幕上的會蓋在過場上面，補進去反而會留下影子
+    gone = [part for part in outside if not part[0].isVisible() or part[0].is_aside()]
+    before = _fill_in(before, gone, box.topLeft(), ratio)
+    after = _fill_in(_shot(area, box, before), _outside_parts(window, box, aside=True), box.topLeft(), ratio)
     running = _running(window, seen)
     outer = _outer(running, seen, box)
     if outer is not None:
@@ -658,7 +716,6 @@ def transition(
     changed = _changed_rows(before, after)
     if changed is None:
         return
-    ratio = window.devicePixelRatioF()
     draw = make(before, after, ratio, box)
     for veil in running:
         veil.drop()
@@ -817,7 +874,8 @@ def _tops(area: QWidget, window: QWidget) -> dict[int, int]:
 def flow(area: QWidget, *, part: QRect | None = None, ms: int = SWAP) -> Iterator[None]:
     """在 with 裡讓一塊內容出現、消失或變高：下面的內容平順地移到新位置；都沒有移動時就是淡入淡出。"""
     if not can_show(area):
-        yield
+        with _held(area, part):
+            yield
         return
     window = area.window()
     old = _tops(area, window)
@@ -849,6 +907,12 @@ class _TurnEnd(QObject):
         return True
 
 
+def _until_turn_end(change: AbstractContextManager[None]) -> None:
+    turn = ExitStack()
+    turn.enter_context(change)
+    _TurnEnd(turn.close)
+
+
 class _Stage(QObject):
     def __init__(self, area: QWidget) -> None:
         super().__init__(area)
@@ -867,26 +931,30 @@ def stage(area: QWidget) -> None:
     area.motion_stage = _Stage(area)
 
 
-def changing(widget: QWidget, *, area: QWidget | None = None, part: QRect | None = None) -> None:
+def changing(
+    widget: QWidget, *, area: QWidget | None = None, part: QRect | None = None,
+    how: Callable[..., AbstractContextManager[None]] | None = None,
+) -> None:
     """widget 馬上要出現、消失或換文字：這一輪一起改的，會在重畫之前收集起來，一起平順地變過去。
 
-    範圍預設是 widget 所在的那一塊（見 stage）；會影響到別處時用 area 與 part 指定。
+    範圍預設是 widget 所在的那一塊（見 stage）；會影響到別處時用 area 與 part 指定。how 預設是 flow，整塊換掉時用 swap。
     """
     parent = widget.parentWidget()
-    if not _on or parent is None or widget.isWindow() or not can_show(parent):
+    if parent is None or widget.isWindow() or not (can_show(parent) or not _on and _outside):
         return
     if area is None:
         area = parent
         while not area.isWindow() and not hasattr(area, "motion_stage"):
             area = area.parentWidget()
+    if not _on:
+        _until_turn_end(_held(area, part))
+        return
     if hasattr(area, "motion_stage") and time.perf_counter() - area.motion_stage.resized < 0.1:
         return
     window = area.window()
     box = _aligned(_seen(area, part, window), window)
     if not (box.isEmpty() or _is_busy(window, box)):
-        turn = ExitStack()
-        turn.enter_context(flow(area, part=part))
-        _TurnEnd(turn.close)
+        _until_turn_end((how or flow)(area, part=part))
 
 
 @contextmanager
@@ -909,7 +977,7 @@ def _on_focus_changed(old: QWidget | None, new: QWidget | None) -> None:
     if not _on:
         return
     for widget in (old, new):
-        if widget is not None and shiboken6.isValid(widget) and all(widget is not own for own, _picture in _outside):
+        if widget is not None and shiboken6.isValid(widget) and all(widget is not own for own in _outside):
             outer = widget.parentWidget()
             if isinstance(outer, (fluent.ComboBox, fluent.AutoSuggestBox)):  # 底線畫在外面那一層
                 blend(outer)
@@ -1405,6 +1473,16 @@ def leave_behind(window: QWidget) -> Callable[..., None] | None:
     return Ghost(int(window.winId()), image).leave
 
 
+def fade_over(widget: QWidget, picture: QImage) -> None:
+    """由 Windows 自己畫的元件馬上要換成別的樣子：picture 先蓋在它的位置，再漸漸淡去。Qt 畫的東西蓋不到它上面。"""
+    window = widget.window()
+    if can_show(window) and QGuiApplication.platformName() == "windows":
+        ratio = window.devicePixelRatioF()
+        place = widget.mapTo(window, QPoint(0, 0))
+        at = QPoint(nearest_pixel(place.x() * ratio), nearest_pixel(place.y() * ratio))
+        Ghost(int(window.winId()), picture, at=at).leave(ms=SWAP)
+
+
 # ----------------------------------------------------------------------
 # 選單與下拉清單
 # ----------------------------------------------------------------------
@@ -1412,9 +1490,12 @@ def leave_behind(window: QWidget) -> Callable[..., None] | None:
 
 def popup_out(popup: QWidget) -> None:
     """選單這類獨立的彈出元件，隱藏之前或剛隱藏時呼叫。選單本身要立刻關掉，點選的功能才不會延後。"""
-    image = _picture_of(popup, stale=True) if _on and QGuiApplication.platformName() == "windows" else None
+    # 選了項目以後，選單會先關閉再隱藏一次，那時已經沒有視窗了。這時不可以問 winId：Qt 會重新建立視窗，
+    # 還會把上層的所有元件都變成獨立視窗，結果網頁跑到別的位置，按鈕也收不到點擊
+    hwnd = int(popup.internalWinId())
+    image = _picture_of(popup, stale=True) if _on and hwnd and QGuiApplication.platformName() == "windows" else None
     if image is not None:
-        Ghost(int(popup.winId()), image, opacity=popup.windowOpacity(), topmost=True).leave(ms=CLOSE)
+        Ghost(hwnd, image, opacity=popup.windowOpacity(), topmost=True).leave(ms=CLOSE)
 
 
 def popup_in(popup: QWidget) -> None:

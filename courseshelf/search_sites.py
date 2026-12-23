@@ -18,6 +18,7 @@ class SearchSite:
     key: str
     search: str  # 搜尋網址，{q} 是關鍵字
     language: str = ""  # 只認得這種語言的關鍵字；空白是什麼語言都可以
+    translates: bool = True  # False：搜尋結果翻譯後會是空的，只有課程頁能翻譯
 
     @property
     def host(self) -> str:
@@ -56,13 +57,14 @@ def search_sites(language: str) -> tuple[SearchSite, ...]:
             "coloso_global",
             f"https://coloso.global/{'en' if english else 'zh-TW'}/search?keyword={{q}}",
             ENGLISH if english else CHINESE,
+            translates=False,
         ),
         SearchSite("coloso_kr", "https://coloso.co.kr/search?keyword={q}", KOREAN),
-        SearchSite("coloso_jp", "https://coloso.jp/search?keyword={q}", JAPANESE),
+        SearchSite("coloso_jp", "https://coloso.jp/search?keyword={q}", JAPANESE, translates=False),
         SearchSite("fastcampus", "https://fastcampus.co.kr/search?keyword={q}", KOREAN),
-        SearchSite("class101", "https://class101.net/ko/search?query={q}", KOREAN),
+        SearchSite("class101", "https://class101.net/ko/search?query={q}", KOREAN, translates=False),
         SearchSite("udemy", "https://www.udemy.com/courses/search/?q={q}"),
-        SearchSite("hahow", "https://hahow.in/search?query={q}", CHINESE),
+        SearchSite("hahow", "https://hahow.in/search?query={q}", CHINESE, translates=False),
     )
 
 
@@ -245,6 +247,26 @@ def can_translate(address: str) -> bool:
     """一般的 https 網頁才能翻譯；Google 自己的網頁不行。"""
     name = _host(address)
     return is_safe_https_url(address) and "." in name and "google." not in name and not is_translated(address)
+
+
+def no_translation_reason(address: str, language: str) -> str:
+    """翻譯這一頁沒有用的原因；可以翻譯時是空白。`language` 是介面語言。"""
+    site = next((s for s in search_sites(language) if s.host == _host(address)), None)
+    if site is None:
+        return ""
+    if site.language == {"zh_TW": CHINESE, "en": ENGLISH}.get(language):  # 簡體介面仍可把繁體網站換成簡體
+        area, shown = (urlsplit(text).path.lower().split("/")[1:2] for text in (site.search, address))
+        if area == shown or area[0] not in _LOCALES:  # 同一個網站也可能有別的語言，例如 /en/
+            return S.browser_translate_same
+    return "" if site.translates or searched_site(address) is None else S.browser_translate_search
+
+
+def searched_site(address: str) -> SearchSite | None:
+    """這一頁是哪個網站的搜尋結果；不是搜尋結果時是 None。"""
+    address = original_address(address) if _host(address) else ""
+    if urlsplit(address).path.rstrip("/").rpartition("/")[2] != "search":
+        return None
+    return next((s for s in search_sites("") if s.host == _host(address)), None)
 
 
 def translated_address(address: str, language: str) -> str:

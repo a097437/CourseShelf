@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 import sysconfig
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QSize, Signal
 from PySide6.QtGui import QImage
 
 from courseshelf.logging_setup import get_logger
@@ -48,6 +48,7 @@ FOCUS_HERE, FOCUS_FIRST, FOCUS_LAST = range(3)  # 焦點進到網頁時停在哪
 _KEY_DOWN, _SYSTEM_KEY_DOWN = 0, 2
 _BROWSER_EXITED, _RENDERER_EXITED = 0, 1
 _PAGE_SOURCE = "document.documentElement.outerHTML.slice(0, 6000000)"
+_PAINTS = "performance.getEntriesByType('paint').length"
 
 
 class _BitmapHead(ctypes.Structure):
@@ -246,16 +247,63 @@ class WebView(QObject):
     def stop(self) -> None:
         self._do(self._web, 43)
 
-    def fit(self, radius: int = 0) -> None:
-        """填滿所在的視窗，四個角裁成小圓角；單位都是螢幕像素。"""
+    def fit(self, radius: int, *, on_screen: bool = True) -> None:
+        """填滿所在的視窗，四個角裁成小圓角；單位都是螢幕像素。
+
+        on_screen 是 False 時從螢幕上拿掉，網頁仍在背後照新的大小更新，回來時馬上就是最後的樣子。
+        """
         user32, gdi32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
-        hwnd, box = wintypes.HWND(self._hwnd), wintypes.RECT()
-        user32.GetClientRect(hwnd, ctypes.byref(box))
-        if radius > 0:
-            gdi32.CreateRoundRectRgn.restype = wintypes.HRGN
-            shape = gdi32.CreateRoundRectRgn(0, 0, box.right + 1, box.bottom + 1, 2 * radius, 2 * radius)
-            user32.SetWindowRgn(hwnd, wintypes.HRGN(shape), False)  # 之後由 Windows 保管，不用歸還
+        size = self.size()
+        gdi32.CreateRoundRectRgn.restype = gdi32.CreateRectRgn.restype = wintypes.HRGN
+        if on_screen:
+            shape = gdi32.CreateRoundRectRgn(0, 0, size.width() + 1, size.height() + 1, 2 * radius, 2 * radius)
+        else:
+            shape = gdi32.CreateRectRgn(0, 0, 0, 0)
+        user32.SetWindowRgn(wintypes.HWND(self._hwnd), wintypes.HRGN(shape), False)  # 之後由 Windows 保管，不用歸還
+        box = wintypes.RECT(0, 0, size.width(), size.height())
         self._do(self._controller, 6, box, types=(wintypes.RECT,))
+
+    def size(self) -> QSize:
+        """網頁現在的大小，單位是螢幕像素。"""
+        box = wintypes.RECT()
+        ctypes.WinDLL("user32").GetClientRect(wintypes.HWND(self._hwnd), ctypes.byref(box))
+        return QSize(box.right, box.bottom)
+
+    def is_shown(self) -> bool:
+        """所在的視窗是不是顯示著；Qt 的狀態在藏起來的途中會早一步改變，所以直接問 Windows。"""
+        return bool(ctypes.WinDLL("user32").IsWindowVisible(wintypes.HWND(self._hwnd)))
+
+    def leave_behind(self, picture: QImage, radius: int) -> None:
+        """把 picture 畫在主視窗上、網頁的正後方：網頁拿掉的那一刻露出來的就是它，看起來沒有任何變化。
+
+        不能等 Qt 來畫：網頁還在的時候，Qt 畫不到它後面；拿掉以後才畫，中間會閃一下。
+        """
+        user32, gdi32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
+        for make in (
+            user32.GetAncestor, user32.GetDCEx, gdi32.CreateCompatibleDC, gdi32.CreateDIBSection, gdi32.SelectObject,
+            gdi32.CreateRoundRectRgn,
+        ):
+            make.restype = P
+        hwnd = wintypes.HWND(self._hwnd)
+        top = P(user32.GetAncestor(hwnd, 2))  # 最外層的視窗
+        picture = picture.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        width, height, at = picture.width(), picture.height(), wintypes.POINT(0, 0)
+        user32.MapWindowPoints(hwnd, top, ctypes.byref(at), 1)
+        screen = P(user32.GetDCEx(top, None, 0x2 | 0x10))  # 不排除子視窗佔住的地方
+        canvas = P(gdi32.CreateCompatibleDC(screen))
+        head, bits = _BitmapHead(ctypes.sizeof(_BitmapHead), width, -height, 1, 32), P()
+        bitmap = P(gdi32.CreateDIBSection(canvas, ctypes.byref(head), 0, ctypes.byref(bits), None, 0))
+        if bitmap:
+            ctypes.memmove(bits, bytes(picture.constBits()), width * height * 4)
+            before = P(gdi32.SelectObject(canvas, bitmap))
+            shape = P(gdi32.CreateRoundRectRgn(at.x, at.y, at.x + width + 1, at.y + height + 1, 2 * radius, 2 * radius))
+            gdi32.SelectClipRgn(screen, shape)
+            gdi32.BitBlt(screen, at.x, at.y, width, height, canvas, 0, 0, 0x00CC0020)
+            gdi32.DeleteObject(shape)
+            gdi32.SelectObject(canvas, before)
+            gdi32.DeleteObject(bitmap)
+        gdi32.DeleteDC(canvas)
+        user32.ReleaseDC(top, screen)
 
     def moved(self) -> None:
         """整個視窗移動了：網頁自己的下拉清單才會出現在對的位置。"""
@@ -291,32 +339,46 @@ class WebView(QObject):
             get_logger().warning("WebView2 data was not cleared: %s", exc)
             done(False)
 
-    def read_page(self, done: Callable[[str], None]) -> None:
-        """讀取目前網頁的原始碼（包含之後才載入的內容）；讀不到時是空字串。"""
+    def _ask_page(self, script: str, done: Callable[[object], None]) -> None:
+        """在網頁裡計算 script，把結果交給 done；問不到時是 None。"""
         def finish(result: int, pointer: int) -> None:
-            source = ""
+            answer = None
             if pointer and not _failed(result):
                 try:
-                    source = json.loads(ctypes.wstring_at(pointer))
+                    answer = json.loads(ctypes.wstring_at(pointer))
                 except ValueError:
                     pass
+            done(answer)
+
+        try:
+            self._web.ask(29, _SCRIPT_DONE, finish, script, types=(ctypes.c_wchar_p,))
+        except (OSError, AttributeError) as exc:
+            get_logger().info("WebView2 could not read the page: %s", exc)
+            done(None)
+
+    def read_page(self, done: Callable[[str], None]) -> None:
+        """讀取目前網頁的原始碼（包含之後才載入的內容）；讀不到時是空字串。"""
+        def finish(source: object) -> None:
             # 不成對的表情符號無法存進資料庫
             done(source.encode("utf-16", "surrogatepass").decode("utf-16", "replace") if isinstance(source, str) else "")
 
-        try:
-            self._web.ask(29, _SCRIPT_DONE, finish, _PAGE_SOURCE, types=(ctypes.c_wchar_p,))
-        except (OSError, AttributeError) as exc:
-            get_logger().info("WebView2 could not read the page: %s", exc)
-            done("")
+        self._ask_page(_PAGE_SOURCE, finish)
+
+    def has_painted(self, done: Callable[[bool], None]) -> None:
+        """目前的網頁是不是已經畫出內容；剛開始載入時還是一片空白。"""
+        self._ask_page(_PAINTS, lambda count: done(bool(count)))
 
     def picture(self) -> QImage | None:
         """目前顯示的畫面，大約 10 毫秒；就算被別的視窗蓋住，也只會拍到網頁。"""
         user32, gdi32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
-        for make in (user32.GetDC, gdi32.CreateCompatibleDC, gdi32.CreateCompatibleBitmap, gdi32.SelectObject):
+        for make in (
+            user32.GetWindow, user32.GetDC, gdi32.CreateCompatibleDC, gdi32.CreateCompatibleBitmap, gdi32.SelectObject,
+        ):
             make.restype = P
-        hwnd, box = wintypes.HWND(self._hwnd), wintypes.RECT()
-        user32.GetClientRect(hwnd, ctypes.byref(box))
-        width, height = box.right, box.bottom
+        hwnd = wintypes.HWND(self._hwnd)
+        # 拍的時候 Windows 會要求 Qt 馬上把主視窗畫好，所以一定要在畫面改變之前拍，否則會看到換到一半的樣子
+        hwnd = P(user32.GetWindow(hwnd, 5)) or hwnd
+        width, height = self.size().toTuple()
         if width <= 0 or height <= 0:
             return None
         screen = P(user32.GetDC(hwnd))

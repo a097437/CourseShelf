@@ -272,7 +272,7 @@ class FadingMenu(fluent.FluentMenu):
         super().leaveEvent(event)
 
     def setVisible(self, visible: bool) -> None:  # noqa: N802
-        if not visible:
+        if not visible and self.isVisible():  # 選了項目以後，Qt 會再隱藏一次
             motion.popup_out(self)
         super().setVisible(visible)
 

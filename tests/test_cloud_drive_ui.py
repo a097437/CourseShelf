@@ -304,8 +304,8 @@ def test_drop_is_refused_in_trash_and_on_read_only_folders(qapp, google, make_wi
     assert not win.sidebar._can_drop_on_cloud(ok)
 
 
-def test_sidebar_scrolls_while_dragging(qapp, google, make_window) -> None:
-    """雲端資料夾在側欄下方，拖到邊緣要能捲過去。"""
+def test_sidebar_scrolls_while_dragging(qapp, google, make_window, monkeypatch) -> None:
+    """雲端資料夾在側欄下方，拖到邊緣停一下，要能捲過去；只是經過、或停在完整的一列上時不可以捲走。"""
     for n in range(12):
         google.add_folder(f"資料夾 {n}")
     win = make_window()
@@ -314,10 +314,19 @@ def test_sidebar_scrolls_while_dragging(qapp, google, make_window) -> None:
     side, bar = win.sidebar, win.sidebar.scroll.verticalScrollBar()
     bottom = side.scroll.viewport().height() - 1
     assert bar.value() == 0 and bar.maximum() > 0
-    side.scroll_for_drag(QPoint(50, bottom // 2))
-    assert bar.value() == 0
-    for _ in range(200):
+    for _ in range(30):
         side.scroll_for_drag(QPoint(50, bottom))
+    assert bar.value() == 0
+    monkeypatch.setattr(side, "DRAG_PAUSE", 0)
+    row = side.cloud_list.visualRect(side.cloud_list.model().index(0, 0)).height()
+    for y in (bottom // 2, bottom - row // 2):
+        side.scroll_for_drag(QPoint(50, y))
+        assert bar.value() == 0, y
+    for _ in range(400):
+        side.scroll_for_drag(QPoint(50, bottom + 10))
+    assert bar.value() == bar.maximum()
+    side.scroll_for_drag(QPoint(50, bottom + 200))  # 已經離開側欄
+    side.scroll_for_drag(QPoint(-5, 0))
     assert bar.value() == bar.maximum()
     side.scroll_for_drag(QPoint(50, 0))
     assert bar.value() < bar.maximum()

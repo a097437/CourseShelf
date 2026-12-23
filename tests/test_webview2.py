@@ -68,7 +68,7 @@ def web(qapp, tmp_path):
     view.title_changed.connect(lambda title: seen.append(title))
     view.seen = seen
     _until(lambda: view.is_ready)
-    view.fit()
+    view.fit(0)
     yield view
     view.close()
     QTest.qWait(200)
@@ -101,17 +101,17 @@ def test_page_fills_its_place_after_changing_size_while_hidden(qapp):
     if QGuiApplication.platformName() != "windows":
         pytest.skip("需要真正的 Windows 視窗")
 
-    class Page:
-        def fit(self, _radius: int) -> None:
+    class Page(FakeWeb):
+        def fit(self, _radius: int, *, on_screen: bool = True) -> None:
             box = wintypes.RECT()
             ctypes.windll.user32.GetClientRect(wintypes.HWND(int(host.winId())), ctypes.byref(box))
-            self.size = box.right, box.bottom
+            self.box = box.right, box.bottom
 
     outer = QWidget()
     outer.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     outer.resize(500, 400)
     host = _WebHost(outer)
-    host.web = Page()
+    host.web = Page(0, None, False)
     host.resize(400, 200)
     outer.show()
     host.hide()
@@ -119,7 +119,7 @@ def test_page_fills_its_place_after_changing_size_while_hidden(qapp):
     host.show()
     QTest.qWait(20)
     ratio = host.devicePixelRatioF()
-    assert host.web.size == pytest.approx((480 * ratio, 380 * ratio), abs=1)
+    assert host.web.box == pytest.approx((480 * ratio, 380 * ratio), abs=1)
     outer.close()
 
 
