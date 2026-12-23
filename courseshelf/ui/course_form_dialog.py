@@ -856,6 +856,8 @@ class CourseFormDialog(WorkDialog):
             self._web_status_text = S.web_fetch_done_og
         elif applied_any:
             self._web_status_text = S.web_fetch_done_text_only
+        elif meta.is_list_page:
+            self._web_status_text = S.web_fetch_list_page
         elif force_screenshot:
             self._web_status_text = S.web_screenshot_failed
         else:

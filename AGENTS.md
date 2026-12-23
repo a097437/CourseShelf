@@ -38,6 +38,7 @@
 | `courseshelf/ui/window_corners.py`、`ui/glass_plate.py` | 主視窗的大圓角：前者擦掉四角、畫細邊框、讓圓弧邊緣仍可拖曳改變大小；後者是玻璃材質用的圓角底板 |
 | `courseshelf/ui/motion.py`、`ui/ghost.py` | **所有過場動畫**：前者是時間、淡入淡出、平順捲動與各種元件共用的做法；後者是關閉或縮小視窗後留在螢幕上、漸漸消失的那張圖 |
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
+| `courseshelf/fastcampus.py` | Fast Campus 課程頁的資料解析：只處理下載好的網頁，讀不懂時回傳 None，由一般的辨識方式接手 |
 | `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
 | `courseshelf/rclone.py` | Rclone 上傳 |
 | `courseshelf/autostart.py` | 開機時自動啟動：讀寫 Windows 目前使用者的啟動清單。狀態只看 Windows 的記錄，不存進 `settings.json` |
@@ -156,6 +157,18 @@
   - 解除安裝時會刪除「開機時自動啟動」的項目，名稱與位置要和 `autostart.py` 相同（測試會檢查）。
 - **打包**：`_fluentqt.pyd` 直接連結 Qt6Qml、Qt6Quick 等 DLL（FluentQt 選用的 QML 橋接功能，不是網頁元件，本程式不使用）。`CourseShelf.spec` 裡的執行期掛鉤 `packaging/pyi_rth_fluentqt_dlls.py` 和 `collect_data_files("fluentqt")` 缺一不可，少了任一項，打包後的程式都無法啟動。
 
+## 課程網站的辨識
+
+- **新增一個網站**：寫一個像 `fastcampus.py` 的模組，只解析下載好的網頁，不連網、不碰介面。再接到三個地方：`url_parser.parse_course_url`（站名）、`web_fetcher.parse_html_metadata`（課名、價格、封面…）、`syllabus.extract_course_outline`（介紹與大綱）。
+  - 一律用網址判斷是哪個網站，不要用網頁內容猜，才不會影響其他網站。
+  - 測試的網頁自己編，不要放真實課程的文字或圖片，也不可連網。
+- **Fast Campus**：
+  - 資料在 `self.__next_f.push` 的內嵌程式碼裡，要先把所有片段直接接起來再解析（中間不可加換行）。長文字另外存成一列，長度以 UTF-8 位元組計算。
+  - 網站沒有講師欄位，名字只能從固定寫法判斷。改規則時寧可留空白，也不要認錯人；`tests/test_fastcampus.py` 列出了認得與不認得的寫法。
+  - 封面依序使用橫幅、卡片圖、分享圖（使用者選的是沒有課名的橫幅）；寬度不到 640 像素時會繼續找更大的。
+  - 對方的 `robots.txt` 不允許程式讀取帶 `?sort=` 的網址。`/category_` 開頭的是分類頁，不讀取，只提醒使用者改貼單一課程。
+- **封面格式**：介面只能顯示 JPG、PNG、WebP 與 GIF，其他格式（例如 AVIF）由 `download_valid_image_bytes` 轉成 WebP。
+
 ## 過場動畫與順暢度
 
 - **做法**：`ui/motion.py` 拍下改變前後的畫面，蓋上一層 `Veil` 漸漸換過去，底下的元件已經是最後的樣子。不要逐格改變寬高或重新排版。
@@ -187,7 +200,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 801 個測試（離屏模式會另外略過 2 個需要真正視窗的），必須全部通過才能提交。
+- 目前共 884 個測試（離屏模式會另外略過 2 個需要真正視窗的），必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -212,6 +225,15 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-23 · Claude Code → Codex（支援 Fast Campus 課程網址）
+
+- **已完成**：新增課程、補抓大綱都支援 `fastcampus.co.kr`，做法見「課程網站的辨識」。順便修正 AVIF 封面無法顯示的問題。資料庫結構與備份格式沒有更動。
+- **使用者的決定**：封面用課程頁最上方的橫幅大圖；一次加一門課，不做整個分類頁的匯入；文字維持韓文，不翻譯。
+- **目前狀態**：分支 `feat/fast-campus`，已提交、尚未推送。修改列在更新紀錄的「未發布」，版本仍是 v2.0.0。
+- **實測**：用 47 門真實課程核對，課名、價格、分類、字幕、素材與封面都讀得到；講師認出 42 門、沒有認錯，其餘留空白；大綱 45 門，另外兩門網站沒有提供。Coloso 課程頁的結果和修改前相同。
+- **尚未驗證**：只看過網址含 `_online_` 的線上課程，其他類型的頁面會改用一般的辨識方式。
+- **下一步**：等使用者決定是否推送、開 PR 與發布新版。
 
 ### 2026-12-23 · Claude Code → Codex（發布 v2.0.0、開放 Google 登入、換新截圖）
 

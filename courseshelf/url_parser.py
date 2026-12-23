@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from courseshelf import fastcampus
 from courseshelf.i18n import S
 from courseshelf.models import ParsedCloudShare, ParsedUrlInfo
 
@@ -228,7 +229,7 @@ def guess_coloso_instructor_from_slug(slug: str) -> str:
 
 
 def extract_site_label(url: str) -> str:
-    """從網址取得顯示用站別（Coloso 顯示韓國站／國際站／日本站，其餘顯示網域名稱）。"""
+    """從網址取得顯示用站別（Coloso 顯示韓國站／國際站／日本站，Fast Campus 顯示站名，其餘顯示網域名稱）。"""
     return parse_course_url(url).site_label
 
 
@@ -295,7 +296,7 @@ def parse_course_url(url: str) -> ParsedUrlInfo:
         raw_url=raw,
         normalized_url=normalized,
         is_https=is_https,
-        site_label=clean_host,
+        site_label=fastcampus.SITE_NAME if clean_host == fastcampus.HOST else clean_host,
         is_coloso=False,
         guessed_instructor="",
     )

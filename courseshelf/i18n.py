@@ -231,6 +231,7 @@ class Strings:
     web_fetch_done_text_only: str = "✓ 已自動辨識網頁標題／繪師（未取得封面圖，可改用「擷取網頁截圖」）"
     web_fetch_failed: str = "無法自動讀取網頁資訊（可能需登入或網站防爬），可手動填寫或按「擷取網頁截圖」"
     web_screenshot_failed: str = "無法擷取網頁截圖（請確認網址正確且本機已安裝 Edge 或 Chrome）。"
+    web_fetch_list_page: str = "這是列出很多門課的分類頁，請點進其中一門課，再貼上那一頁的網址"
     img_ocr_loading: str = "正在離線辨識圖片中的課程標題、繪師與分類..."
     img_ocr_done: str = "✓ 已從圖片辨識文字並自動帶入空白欄位"
     img_ocr_empty: str = "圖片中未偵測到可辨識的課程文字。"
@@ -1365,6 +1366,7 @@ ENGLISH: dict[str, str] = {
     "web_fetch_done_text_only": "✓ Filled in the title and artist (no cover found; try \"Take page screenshot\")",
     "web_fetch_failed": "Couldn't read the page (it may need a login or block bots). Fill it in yourself or click \"Take page screenshot\"",
     "web_screenshot_failed": "Couldn't take a screenshot of the page (check the URL, and that Edge or Chrome is installed).",
+    "web_fetch_list_page": "This page lists many courses. Open one of them and paste the URL of that page",
     "img_ocr_loading": "Reading the title, artist and category from the image offline...",
     "img_ocr_done": "✓ Read text from the image and filled in the empty fields",
     "img_ocr_empty": "No course text found in the image.",
@@ -2458,6 +2460,7 @@ SIMPLIFIED: dict[str, str] = {
     "web_fetch_done_text_only": "✓ 已自动识别网页标题／画师（未获取封面图，可改用“截取网页”）",
     "web_fetch_failed": "无法自动读取网页信息（可能需登录或网站防爬），可手动填写或按“截取网页”",
     "web_screenshot_failed": "无法截取网页（请确认网址正确且本机已安装 Edge 或 Chrome）。",
+    "web_fetch_list_page": "这是列出很多门课的分类页，请点进其中一门课，再粘贴那一页的网址",
     "img_ocr_loading": "正在离线识别图片中的课程标题、画师与分类...",
     "img_ocr_done": "✓ 已从图片识别文字并自动填入空白字段",
     "img_ocr_empty": "图片中未检测到可识别的课程文字。",

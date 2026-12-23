@@ -15,6 +15,7 @@ All data stays locally on your PC—**it is a real installable desktop app, not 
 - **100% Native Windows Desktop UI**: Built with Python 3.11–3.13, PySide6 (Qt 6 Widgets) and FluentQt components for a Windows 11 look—zero WebView or Electron overhead.
 - **Smart Dual-Mode URL Auto-Fetch & Webpage Screenshot**:
   - Paste a course URL to automatically fetch the page title, artist/instructor name, and official cover image (`og:image`, JSON-LD, `__NEXT_DATA__`, and Coloso URL slug inference) in the background.
+  - Coloso and Fast Campus course pages are read in the most detail: price, categories, subtitles, bundled assets, introduction, and syllabus are filled in as well.
   - Falls back automatically to taking a real `1280×720` webpage screenshot via Windows' built-in headless Microsoft Edge (or Chrome) if no cover image is available, or on demand via the **Capture Webpage Screenshot** button.
 - **Purchase Price & Multi-Currency Spending Summary**:
   - Track purchase price across `TWD`, `CNY`, `USD`, `JPY`, and `KRW` and view live downloaded counts and per-currency totals in the status bar.
