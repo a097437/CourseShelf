@@ -110,6 +110,7 @@
 - **玻璃的圓角底板**：系統的玻璃一律畫滿方形，`SetWindowRgn` 也裁不動，所以 `GlassPlate` 用 Windows.UI.Composition 畫一片圓角玻璃，放在主視窗正後方。不能畫在主視窗裡，會蓋住 Qt 的內容。
   - 底板靠主視窗的 `WM_WINDOWPOSCHANGED` 馬上跟上位置、大小與前後順序；切換虛擬桌面沒有訊息，另外聽 `EVENT_OBJECT_CLOAKED`。不要改用計時器或 `moveEvent`，拖曳時會慢半拍。
   - 「透明效果」關閉、省電模式、遠端桌面或建立失敗時，`RoundCorners` 會退回系統的玻璃與小圓角（`plate_supported`、`recheck`）。
+  - 有底板時，系統的玻璃要一直關著，否則圓角外側會露出方形底色。FluentQt 在第一次顯示與螢幕縮放改變後，會用計時器再打開它；`hide_system_glass` 在 Windows 重算外框時（`SWP_FRAMECHANGED`）再關一次。退回系統的玻璃時，要先拿掉底板再呼叫 `reapplySystemBackdrop`。
   - 底板的顏色 `_PLATE_TINT` 不可調得更透明，否則文字對比不夠（`PLATE_OVER` 是實測值）。
   - 改動後要設 `QT_QPA_PLATFORM=windows` 跑 `tests/test_window_corners.py`，離屏模式不會建立真正的底板。
 - **窄視窗的詳細面板**：小於 1100 像素時移進 `DrawerView`。它的 `isOpen()` 要等動畫結束才會變，判斷開關要用 `is_drawer_visible()`。
@@ -202,7 +203,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 913 個測試（離屏模式會另外略過 2 個需要真正視窗的），必須全部通過才能提交。
+- 目前共 914 個測試（離屏模式會另外略過 3 個需要真正視窗的），必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -227,6 +228,13 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-23 · Claude Code → Codex（剛打開時四個圓角露出方形底色）
+
+- **已完成**：使用者回報玻璃材質每次第一次打開時，圓角外側有方形底色。原因與做法見「玻璃的圓角底板」，新增 2 個測試。
+- **目前狀態**：和下一筆在同一個分支 `feat/fast-campus`，已提交、尚未推送。已發布的 v2.0.0 仍有這個問題，縮到工作列再打開就會恢復。
+- **實測**：在真正的視窗上量四個角的顏色，8 種設定的第一次打開，以及換主題、材質、大小、最大化、縮小與還原等狀態都正常。修正前後的玻璃中間會差一點點，因為以前疊了兩層。
+- **尚未驗證**：真的接上縮放比例不同的螢幕，只用模擬的事件測過。
 
 ### 2026-12-23 · Claude Code → Codex（支援 Fast Campus 課程網址）
 
