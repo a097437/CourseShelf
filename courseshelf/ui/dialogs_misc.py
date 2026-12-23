@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 import fluentqt as fluent
-from PySide6.QtCore import QProcess, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QProcess, QSignalBlocker, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from courseshelf import __version__
+from courseshelf import __version__, autostart
 from courseshelf.extractors import detect_extractors
 from courseshelf.i18n import DEFAULT_LANGUAGE, LANGUAGE_CHOICES, S, normalize_language
 from courseshelf.naming import DEFAULT_FOLDER_TEMPLATE
@@ -207,6 +207,16 @@ class SettingsDialog(WorkDialog):
             page, fluent.Icons.World, S.settings_language_label, S.settings_language_restart, self.language_combo
         )
         self.language_combo.setMinimumWidth(220)
+
+        can_autostart = autostart.available()
+        self.switch_autostart = ToggleSwitch(page)
+        self.switch_autostart.setIsOn(can_autostart and autostart.is_enabled())
+        self.switch_autostart.setEnabled(can_autostart)
+        self.switch_autostart.toggled.connect(self._set_autostart)
+        note = S.settings_autostart_desc if can_autostart else S.settings_autostart_unavailable
+        self.card_autostart = self._card(
+            page, fluent.Icons.Power, S.settings_autostart_label, note, self.switch_autostart
+        )
 
         self.path_edit = line_edit(page, str(self._data_dir))
         self.path_edit.setReadOnly(True)
@@ -518,6 +528,18 @@ class SettingsDialog(WorkDialog):
         else:
             text = S.settings_extractor_missing
         self.card_extractor.setDescription(text)
+
+    def _set_autostart(self, on: bool) -> None:
+        """按下就馬上設定；沒有成功時把開關撥回實際的狀態，並在旁邊寫出原因。"""
+        note = S.settings_autostart_desc
+        try:
+            autostart.set_enabled(on)
+        except OSError as exc:
+            note = S.settings_autostart_failed.format(error=exc.strerror or exc)
+            with QSignalBlocker(self.switch_autostart):
+                self.switch_autostart.setIsOn(autostart.is_enabled())
+        self.card_autostart.setDescription(note)
+        self.switch_autostart.setAccessibleDescription(note)
 
     def _open_data_folder(self) -> None:
         self._data_dir.mkdir(parents=True, exist_ok=True)

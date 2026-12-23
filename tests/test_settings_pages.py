@@ -41,7 +41,7 @@ def test_every_setting_is_in_its_category(dialog) -> None:
         for i in range(dialog.pages.count())
     ]
     assert cards == [
-        [S.settings_language_label, S.settings_data_title],
+        [S.settings_language_label, S.settings_autostart_label, S.settings_data_title],
         [
             S.settings_theme_label, S.settings_family_label, S.settings_material_label, S.settings_transparency_label,
             S.settings_motion_label,

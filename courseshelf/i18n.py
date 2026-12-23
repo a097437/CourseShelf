@@ -848,6 +848,10 @@ class Strings:
     filter_search_outlines_tip: str = "搜尋時一併比對課程介紹與章節大綱"
     settings_language_label: str = "語言／Language"
     settings_language_restart: str = "重新啟動 CourseShelf 後才會套用新語言。"
+    settings_autostart_label: str = "開機時自動啟動"
+    settings_autostart_desc: str = "登入 Windows 後，自動打開課程收藏簿。"
+    settings_autostart_unavailable: str = "安裝版才能使用這個功能。"
+    settings_autostart_failed: str = "沒有設定成功：{error}"
     settings_language_changed: str = "介面語言已改為 {language}，重新啟動 CourseShelf 後套用"
     price_free: str = "免費"
     badge_sub_zh_tw: str = "繁中"
@@ -1937,6 +1941,10 @@ ENGLISH: dict[str, str] = {
     "filter_search_outlines_tip": "Also search course descriptions and syllabuses",
     "settings_language_label": "Language / 語言",
     "settings_language_restart": "The new language applies after you restart CourseShelf.",
+    "settings_autostart_label": "Start with Windows",
+    "settings_autostart_desc": "Open CourseShelf automatically after you sign in to Windows.",
+    "settings_autostart_unavailable": "Only available in the installed version.",
+    "settings_autostart_failed": "Couldn't change this setting: {error}",
     "settings_language_changed": "Language changed to {language}. Restart CourseShelf to apply it",
     "price_free": "Free",
     "badge_sub_zh_tw": "Trad. CN subs",
@@ -3018,6 +3026,10 @@ SIMPLIFIED: dict[str, str] = {
     "filter_search_outlines_tip": "搜索时一并对比课程介绍与章节大纲",
     "settings_language_label": "语言／Language",
     "settings_language_restart": "重启 CourseShelf 后才会应用新语言。",
+    "settings_autostart_label": "开机时自动启动",
+    "settings_autostart_desc": "登录 Windows 后，自动打开课程收藏簿。",
+    "settings_autostart_unavailable": "安装版才能使用这个功能。",
+    "settings_autostart_failed": "没有设置成功：{error}",
     "settings_language_changed": "界面语言已改为 {language}，重启 CourseShelf 后应用",
     "price_free": "免费",
     "badge_sub_zh_tw": "繁中",

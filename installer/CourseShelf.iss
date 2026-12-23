@@ -107,6 +107,9 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
+    // 使用者在程式裡打開「開機時自動啟動」時寫入的項目，名稱要和 courseshelf/autostart.py 相同
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'CourseShelf');
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'CourseShelf');
     DataDir := ExpandConstant('{userappdata}\CourseShelf');
     if DirExists(DataDir) and (not UninstallSilent) then
     begin

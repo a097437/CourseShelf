@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 import sys
@@ -26,6 +27,7 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
 
+from courseshelf import autostart
 from courseshelf.db import CourseDatabase
 from courseshelf.image_store import ImageStore
 from courseshelf.models import AnimationMode
@@ -62,6 +64,22 @@ def db(temp_paths: DataPaths) -> CourseDatabase:
 @pytest.fixture()
 def image_store(temp_paths: DataPaths) -> ImageStore:
     return ImageStore(temp_paths.images_dir)
+
+
+@pytest.fixture(autouse=True)
+def _own_startup_list(monkeypatch: pytest.MonkeyPatch):
+    """不可動到使用者真正的開機啟動清單：測試改用自己的位置，結束後刪除。"""
+    root = rf"Software\CourseShelf-Tests-{os.getpid()}"
+    keys = [rf"{root}\Run", rf"{root}\StartupApproved"]
+    monkeypatch.setattr(autostart, "RUN_KEY", keys[0])
+    monkeypatch.setattr(autostart, "APPROVED_KEY", keys[1])
+    yield
+    if sys.platform == "win32":
+        import winreg
+
+        for key in [*keys, root]:
+            with contextlib.suppress(FileNotFoundError):
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
 
 
 @pytest.fixture(autouse=True)

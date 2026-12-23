@@ -40,6 +40,7 @@
 | `courseshelf/syllabus.py` | 從網頁原始碼擷取課程介紹與章節大綱（純文字） |
 | `courseshelf/folder_scan.py`、`naming.py`、`extractors.py`、`volumes.py` | 本機資料夾工具（掃描、改名、解壓、外接硬碟代號） |
 | `courseshelf/rclone.py` | Rclone 上傳 |
+| `courseshelf/autostart.py` | 開機時自動啟動：讀寫 Windows 目前使用者的啟動清單。狀態只看 Windows 的記錄，不存進 `settings.json` |
 | `courseshelf/gdrive.py` | Google 雲端硬碟：瀏覽器登入、加密保存憑證、列資料夾、可續傳的上傳（只用標準函式庫，不碰介面） |
 | `courseshelf/ui/cloud_drive.py`、`ui/cloud_actions.py` | 前者是登入狀態與背景連線 `DriveController`，後者是 `MainWindow` 的一部分（mixin）：左側欄的雲端資料夾、拖曳上傳與選單 |
 | `courseshelf/url_parser.py`、`web_fetcher.py`、`image_ocr.py` | 網址辨識、網頁擷取、Windows 離線 OCR |
@@ -67,7 +68,7 @@
 5. **備份完全向下相容**：舊版備份要能合併與還原。
 6. **不可碰使用者的真實資料夾** `%APPDATA%\CourseShelf`。手動啟動程式測試時，用環境變數 `COURSESHELF_DATA_DIR` 指到暫存資料夾。
 7. **不可覆寫使用者的系統剪貼簿**。測試若一定要用，先存起來、結束後還原；截圖腳本不可呼叫會寫入剪貼簿的功能。
-8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。
+8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。也不可寫入真正的開機啟動清單，`conftest.py` 會自動換成測試專用的位置。
 
 9. **刪除課程一律走回收桶**（`MainWindow.move_to_trash`）。`db.delete_course` 是永久刪除，只給 `delete_forever` 使用，它會先詢問並備份。
    - 新增查詢課程的 SQL 時，要排除 `deleted_at` 不是空白的課程；只有孤兒圖片檢查與備份需要包含回收桶。
@@ -152,6 +153,7 @@
   - 安裝語言有繁體中文、簡體中文與英文，文字放在 `[CustomMessages]`，三種都要有。選好的語言寫進 `{app}\install.ini`，程式只在還沒有 `settings.json` 時讀取（`settings_store.installed_language`）。
   - 捷徑名稱會跟著安裝語言變，改名時 `[InstallDelete]` 裡要刪的舊名稱也要一起改。
   - `scripts/check_installer.ps1` 會在 GitHub Actions 上實際安裝、換語言升級、啟動與解除安裝；不要在自己的電腦執行。
+  - 解除安裝時會刪除「開機時自動啟動」的項目，名稱與位置要和 `autostart.py` 相同（測試會檢查）。
 - **打包**：`_fluentqt.pyd` 直接連結 Qt6Qml、Qt6Quick 等 DLL（FluentQt 選用的 QML 橋接功能，不是網頁元件，本程式不使用）。`CourseShelf.spec` 裡的執行期掛鉤 `packaging/pyi_rth_fluentqt_dlls.py` 和 `collect_data_files("fluentqt")` 缺一不可，少了任一項，打包後的程式都無法啟動。
 
 ## 過場動畫與順暢度
@@ -185,7 +187,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 792 個測試（離屏模式會另外略過 2 個需要真正視窗的），必須全部通過才能提交。
+- 目前共 801 個測試（離屏模式會另外略過 2 個需要真正視窗的），必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -209,11 +211,18 @@ $env:QT_QPA_PLATFORM = "offscreen"
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
 
+### 2026-12-23 · Claude Code → Codex（開機時自動啟動，推送並開 PR）
+
+- **已完成**：設定的「一般」頁新增「開機時自動啟動」，預設關閉，按下就馬上生效。使用者在工作管理員停用時，開關會顯示關閉；在程式裡重新打開會取消那個停用。
+- **從原始碼執行時不能打開**：登入後會用未發布的版本開啟使用者的真實資料，所以開關是灰色的，旁邊寫明安裝版才能使用。
+- **目前狀態**：使用者已同意推送並開 PR，分支 `feat/google-drive` 包含下面兩筆的全部內容。合併與發布都還沒有詢問，版本仍為 v1.9.5。
+- **尚未驗證**：真的重新登入 Windows 後的啟動；只確認過寫入的內容正確，以及用同樣的指令可以打開程式。
+
 ### 2026-12-23 · Claude Code → Codex（過場動畫與每秒 60 格）
 
 - **已完成**：應使用者要求，全部視窗、選單、側邊欄與元件加上過場動畫，並把操作加快到約每秒 60 格。設定的「外觀」頁新增「動畫效果」（`settings.json` 的 `animation_mode`），預設開啟；使用者的 Windows 把動畫關掉了，所以沒有預設成跟隨 Windows。
 - **順便修好**：這個分支的頂部篩選列會一直重新排版，閒置時用滿一個處理器核心。只有這個未發布的分支有，v1.9.5 沒有。
-- **目前狀態**：和下一筆在同一個分支 `feat/google-drive`，尚未推送。
+- **目前狀態**：和下一筆在同一個分支 `feat/google-drive`，已推送。
 - **實測**（使用者的電腦、玻璃材質）：捲動、調整卡片大小與拖動視窗左右邊緣約 60 格，拖動視窗四角約 46～54 格，換課程約 55 格。
 - **已知限制**：切換主題前約有 0.2 秒停頓（Qt 重新套用樣式）；Windows 自己的選檔視窗不在控制範圍內。
 - **尚未驗證**：只看過這一台電腦（125% 縮放、144Hz）；其他縮放比例只用隱藏的視窗測過。
@@ -222,7 +231,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 
 - **已完成**：左側新增「Google 雲端硬碟」，在瀏覽器登入後列出雲端資料夾，把課程拖過去就在背景上傳。也能從右鍵、批次列、「更多 → 工具」與詳細面板上傳；設定的「雲端上傳」頁可以登入與登出。資料庫結構與備份格式沒有更動。
 - **使用者的決定**：看不懂 rclone，選擇在程式裡線上登入。rclone 保留為進階選項。百度網盤這次不做：官方介面只能傳到固定的資料夾，還要實名審核。
-- **目前狀態**：分支 `feat/google-drive`，版本仍為 v1.9.5，尚未推送。726 個測試通過，打包後的程式能啟動並顯示登入按鈕。使用者已在 Google Cloud 建立專案與登入代碼，並用真實帳號登入、拖曳上傳成功（含 40 MB 的檔案）。
+- **目前狀態**：分支 `feat/google-drive`，版本仍為 v1.9.5，已推送。726 個測試通過，打包後的程式能啟動並顯示登入按鈕。使用者已在 Google Cloud 建立專案與登入代碼，並用真實帳號登入、拖曳上傳成功（含 40 MB 的檔案）。
 - **拖曳修正**：使用者實測時發現卡片拖不動，從 v1.9.0 就有，已發布的版本也受影響；已在這個分支修好。
 - **編輯課程視窗**：應使用者要求改成分類顯示，並依 `ui-ux-pro-max` 的表單檢查項目，把必填提醒放到欄位旁、關閉前先問要不要放棄修改。
 - **流程看板**：應使用者要求，把方案 B 做成左側「快速檢視」的一項（`QUICK_VIEW_BOARD`，`ui/board_view.py` 與 `ui/board_actions.py`）。使用者看過後要求移到快速檢視、放大卡片、加回概念稿的彩色進度條，並讓側欄可以收合（Ctrl+B）。沒有做概念稿的傳輸佇列，傳輸進度沿用原本的進度列。
