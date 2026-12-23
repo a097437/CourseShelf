@@ -8,6 +8,7 @@ import pytest
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLineEdit
+from shiboken6 import isValid
 
 from courseshelf import help_topics
 from courseshelf.db import QUICK_VIEW_BOARD, QUICK_VIEW_BROWSER, QUICK_VIEW_TRASH
@@ -176,8 +177,8 @@ def test_show_me_always_points_at_something_visible(qapp, make_window, width, co
         window._prepare_for_guide()
         spot = window.spot(key)
         if spot is None:
-            assert key == "size" and width < 1100, key  # 空間不夠時，拉桿會先收起來
-            continue
+            assert width < 1100, key  # 空間不夠時，有些按鈕會收進「更多」
+            spot = window._spot_or_more(key)
         spot.scroll_into_view()
         area = spot.rect_in(window)
         assert area.width() > 10 and area.height() > 10, key
@@ -219,6 +220,28 @@ def test_show_me_opens_the_right_settings_page(qapp, win, monkeypatch) -> None:
     win.open_help("look")
     win.show_from_help(look.sections[0])
     assert opened == [SettingsDialog.PAGE_APPEARANCE] and not win.tour.is_running()
+
+
+def test_show_me_works_from_every_view(qapp, win) -> None:
+    """看板與回收桶沒有篩選、排序這些按鈕，要先回到課程清單。"""
+    sections = {s.show: s for t in topics() for s in t.sections if s.show and s.show not in ("cloud", TOUR)}
+    for view in (QUICK_VIEW_BOARD, QUICK_VIEW_TRASH, QUICK_VIEW_BROWSER):
+        for key, section in sections.items():
+            if key.startswith(OPEN):
+                continue
+            win.sidebar.set_quick_view(view)
+            win.open_help(section.topic)
+            win.show_from_help(section)
+            assert win.tour.is_running(), (view, key)
+            assert win.tour.current().find().widget is not win.btn_more, (view, key)
+            win.tour.close()
+
+
+def test_card_explanations_point_at_one_card(qapp, win, make_window) -> None:
+    spot = win.spot("cards")
+    assert spot.part == win.course_view.visualRect(win.course_model.index(0, 0))
+    win.sidebar.set_quick_view(QUICK_VIEW_TRASH)  # 裡面沒有課程
+    assert win.spot("cards").widget is win.content_stack
 
 
 def test_narrow_window_says_the_button_is_inside_more(qapp, make_window) -> None:
@@ -383,15 +406,20 @@ def test_tour_leaves_the_browser_first(qapp, win) -> None:
     win.sidebar.set_quick_view(QUICK_VIEW_BROWSER)
     win.start_tour()
     assert not win.shows_browser() and win.tour.is_running()
+    assert win.content_stack.currentWidget() is win.course_view and win.btn_add.isVisible()
+    assert len(win.tour._stops) == 6
 
 
 # ---------------------------------------------------------------- 第一次使用
 
 
-def test_new_user_gets_the_tour_once(qapp, make_window) -> None:
+def test_new_user_gets_the_tour_once(qapp, make_window, monkeypatch) -> None:
     window = make_window()
+    raised = []
+    monkeypatch.setattr(window, "activateWindow", lambda: raised.append(True))
     window._offer_guide()
     assert window.tour.is_running() and len(window.tour._stops) == 6
+    assert not raised, "開機後自動打開時，不要把正在用的程式蓋掉"
     window.tour.close()
     assert window.settings_store.load().guide_seen
     window._offer_guide()
@@ -470,6 +498,17 @@ def test_help_opens_over_a_window_in_use(qapp, win, db, image_store) -> None:
     assert not [e for e in helper.findChildren(type(win.btn_batch_check)) if e.text() == S.help_show_me]
     helper.accept()
     dlg.done(0)
+
+
+def test_help_over_a_window_opens_once_and_closes_with_it(qapp, win, db, image_store) -> None:
+    dlg = CourseFormDialog(db, image_store, parent=win)
+    dlg.show()
+    dlg.btn_dialog_help.click()
+    dlg.show_help()
+    helpers = dlg.findChildren(HelpDialog)
+    assert len(helpers) == 1 and helpers[0].isVisible()
+    dlg.done(0)
+    assert not isValid(helpers[0]) or not helpers[0].isVisible()
 
 
 def test_settings_help_matches_the_page(qapp, tmp_path) -> None:

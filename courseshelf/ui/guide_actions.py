@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QWidget
 
 from courseshelf.db import (
+    QUICK_VIEW_ALL,
     QUICK_VIEW_BOARD,
     QUICK_VIEW_BROWSER,
     QUICK_VIEW_CLOUD,
@@ -17,8 +18,9 @@ from courseshelf.db import (
 )
 from courseshelf.help_topics import KEYS, OPEN, TOUR, Section, plain, with_names
 from courseshelf.i18n import S
+from courseshelf.ui import motion
 from courseshelf.ui.help_dialog import HelpDialog, ShortcutGroup
-from courseshelf.ui.tour import Side, Spot, Stop, Tour
+from courseshelf.ui.tour import Card, Side, Spot, Stop, Tour
 
 _ROWS = {
     "browser": QUICK_VIEW_BROWSER,
@@ -61,8 +63,11 @@ class GuideActions:
         """打開（或叫回）使用說明。`over` 是正在使用的工作視窗，說明要開在它上面才按得到。"""
         cloud = self.drive.available
         if over is not None:
-            dlg = HelpDialog(over, cloud=cloud, shortcuts=self.shortcut_groups())
-            dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            dlg = next((d for d in over.findChildren(HelpDialog) if d.isVisible()), None)
+            if dlg is None:
+                dlg = HelpDialog(over, cloud=cloud, shortcuts=self.shortcut_groups())
+                dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+                over.finished.connect(dlg.close)
         else:
             if self._help_dialog is None:
                 self._help_dialog = HelpDialog(
@@ -97,6 +102,7 @@ class GuideActions:
 
     def show_from_help(self, section: Section) -> None:
         self._help_dialog.accept()
+        self.activateWindow()
         if section.show == TOUR:
             self.start_tour()
         elif section.show.startswith(OPEN):
@@ -106,12 +112,13 @@ class GuideActions:
 
     def _point_at(self, section: Section) -> None:
         self._prepare_for_guide()
+        if self.spot(section.show) is None:  # 看板與回收桶沒有篩選、排序這些按鈕
+            self._show_all_courses()
         text = section.body
-        if section.show in ("backup", "health", "folder_tools") and self._title_button(section.show) is self.btn_more:
+        if self.spot(section.show) is None:
             text += "\n" + with_names(S.help_in_more)
-        self.activateWindow()
         self.tour.start(
-            [Stop(section.title, text, lambda: self.spot(section.show), self._side_of(section.show))],
+            [Stop(section.title, text, lambda: self._spot_or_more(section.show), self._side_of(section.show))],
             extra=(S.help_back, lambda: self.open_help(section.topic)),
             blocked=self._guide_blocked,
         )
@@ -120,7 +127,6 @@ class GuideActions:
 
     def start_tour(self) -> None:
         self._prepare_for_guide()
-        self.activateWindow()
         stops = [
             Stop(title, with_names(text), lambda key=key: self.spot(key), self._side_of(key))
             for key, title, text in (
@@ -152,7 +158,7 @@ class GuideActions:
             self.start_tour()
             return
         self.tour.start(
-            [Stop(S.guide_tip_title, S.guide_tip_text, lambda: self.spot("help"))],
+            [Stop(S.guide_tip_title, S.guide_tip_text, lambda: self._spot_or_more("help"))],
             extra=(S.tour_start, self.start_tour),
             blocked=self._guide_blocked,
         )
@@ -161,8 +167,13 @@ class GuideActions:
         """網頁由 Windows 自己畫，會蓋住小卡。"""
         return self._closing or (self.shows_browser() and self.browser.shows_page())
 
+    def _show_all_courses(self) -> None:
+        self.sidebar.set_quick_view(QUICK_VIEW_ALL)
+        motion.settle(self)  # 排版好才知道哪些按鈕放得下
+
     def _prepare_for_guide(self) -> None:
-        self.leave_browser()
+        if self.shows_browser():
+            self._show_all_courses()
         self._overlay_timer.stop()
         if not self._docked:
             self._close_overlay()
@@ -171,17 +182,27 @@ class GuideActions:
 
     # ---- 畫面上的位置 ----
 
-    def _title_button(self, key: str) -> QWidget:
-        """視窗比較窄時，頂部的按鈕會收進「更多」。"""
-        btn = {
-            "backup": self.btn_backup, "health": self.btn_health, "folder_tools": self.btn_folder_tools,
-            "help": self.btn_help,
-        }[key]
-        return btn if btn.isVisible() else self.btn_more
+    def _spot_or_more(self, key: str) -> Spot:
+        """視窗比較窄時，放不下的按鈕會收進「更多」。"""
+        return self.spot(key) or Spot(self.btn_more)
+
+    def _course_spot(self) -> Spot:
+        """第一門完整看得到的課程；沒有的話就是整個課程區。"""
+        view = self.course_view
+        if view.isVisible():
+            seen = view.viewport().rect()
+            for y in range(20, seen.height(), 40):
+                index = view.indexAt(QPoint(60, y))
+                if index.isValid() and seen.contains(view.visualRect(index)):
+                    return Spot(view.viewport(), view.visualRect(index))
+        return Spot(self.content_stack)
 
     def _side_of(self, key: str) -> Side:
         if key in _ROWS or key in ("quick", "folders", "cloud", "stats"):
             return Side.Right
+        if key == "cards":  # 上下通常放不下，會蓋住要說明的卡片
+            room = self.width() - self.spot(key).rect_in(self).right()
+            return Side.Right if room > Card.WIDTH + 40 else Side.Auto
         return Side.Left if key in ("panel", "drawer") else Side.Auto
 
     def spot(self, key: str) -> Spot | None:
@@ -192,8 +213,8 @@ class GuideActions:
         if key in _ROWS:
             index = nav.model().index(nav.row_of(_ROWS[key]), 0)
             spot = Spot(nav.viewport(), nav.visualRect(index))
-        elif key in ("backup", "health", "folder_tools", "help"):
-            spot = Spot(self._title_button(key))
+        elif key == "cards":
+            spot = self._course_spot()
         elif key == "drawer" and not self.drawer.isVisible():
             spot = Spot(self.btn_toggle_drawer)
         else:
@@ -206,7 +227,10 @@ class GuideActions:
                 "filter": self.btn_filter,
                 "sort": self.sort_combo,
                 "size": self.card_slider,
-                "cards": self.content_stack,
+                "backup": self.btn_backup,
+                "health": self.btn_health,
+                "folder_tools": self.btn_folder_tools,
+                "help": self.btn_help,
                 "drawer": self.drawer,
                 "panel": self.drawer,
                 "quick": nav,

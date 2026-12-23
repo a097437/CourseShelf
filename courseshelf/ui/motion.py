@@ -572,7 +572,7 @@ def _changed_rows(before: QImage, after: QImage) -> tuple[int, int] | None:
     return next(filter(differs, rows)), next(filter(differs, reversed(rows)))
 
 
-def _settle(area: QWidget) -> None:
+def settle(area: QWidget) -> None:
     """把還沒做完的排版做完，拍下來的才是最後的樣子。"""
     for _ in range(5):  # 裡層排好才會通知外層，每呼叫一次只處理一層
         QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest.value)
@@ -644,7 +644,7 @@ def transition(
         yield
         if before is None or time.perf_counter() - started > late or not (shiboken6.isValid(area) and can_show(area)):
             return
-        _settle(area)
+        settle(area)
     finally:
         _busy.remove(entry)
     # 還看得到的會蓋在過場上面，補進去反而會留下舊位置的影子
