@@ -1098,7 +1098,7 @@ def _step_bar(bar: QScrollBar, action: int) -> None:
 
 def soften_bars(root: QWidget) -> None:
     """root 裡全部的捲軸都有過場。視窗出現時呼叫，內容這時已經建好了；重複呼叫沒有關係。"""
-    softener = root.findChild(_BarSoftener) or _BarSoftener(root)
+    softener = root.findChild(_BarSoftener, options=Qt.FindChildOption.FindDirectChildrenOnly) or _BarSoftener(root)
     for bar in root.findChildren(QScrollBar):
         if not bar.property("softened"):
             bar.setProperty("softened", True)
