@@ -637,6 +637,26 @@ def test_new_page_waits_until_it_has_content(win, browser, film, page_on_windows
     assert web.on_screen
 
 
+@pytest.mark.parametrize("answers", [True, False])
+def test_slow_page_still_appears_by_itself(win, browser, film, page_on_windows, monkeypatch, answers):
+    """網站很慢或沒有回應時，時間到了就直接顯示；不能等到下一次切換畫面才出現。"""
+    monkeypatch.setattr(browser_view._WebHost, "LONGEST_BLANK", 200)
+    film.show(win)
+    web = _open(browser)
+    film.tick(30)
+    browser.show_start()
+    film.tick(30)
+    QTest.qWait(400)  # 在搜尋頁停留得比期限還久
+    web.painted = False
+    if not answers:
+        monkeypatch.setattr(web, "has_painted", lambda _done: None)
+    web.show(SEARCH)
+    film.tick(30)  # 過場先播完
+    assert browser.shows_page() and not web.on_screen
+    QTest.qWait(400)
+    assert web.on_screen
+
+
 @pytest.mark.parametrize(("width", "height"), [(700, 480), (560, 520), (640, 400)])
 def test_old_picture_fits_the_new_size(qapp, width, height):
     """網頁變寬時，捲軸仍在右邊，中間用旁邊的顏色補滿，不會露出縫隙。"""

@@ -181,7 +181,10 @@ class _WebHost(QWidget):
                 self.web.leave_behind(self._still, self._radius())
         self._aside = True
         self.fit()
-        # 不管發生什麼事，例如網頁沒有回應，最後都要回來
+        self._return_at_last()
+
+    def _return_at_last(self) -> None:
+        """不管發生什麼事，例如網頁沒有回應，最後都要回來。"""
         QTimer.singleShot(self.LONGEST_BLANK + 100, self, lambda: motion.let_back(self.window()))
 
     def come_back(self) -> None:
@@ -222,6 +225,7 @@ class _WebHost(QWidget):
             self._unseen = False
             self._blank_until = time.perf_counter() + self.LONGEST_BLANK / 1000
             QTimer.singleShot(0, self, self._wait_for_content)
+            self._return_at_last()  # 網頁可能早就離開了，那時排的已經過期
         waiting = time.perf_counter() < self._blank_until
         if hides or shows and waiting or motion.is_changing(self.window()) and (shows or not same_place):
             self.step_aside()
