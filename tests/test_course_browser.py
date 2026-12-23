@@ -543,15 +543,22 @@ def test_transitions_use_a_picture_of_the_page(win, browser, film, page_on_windo
     from courseshelf.ui import motion
 
     _open(browser)
-    used = []
-    fill = motion._fill_in
-    monkeypatch.setattr(motion, "_fill_in", lambda image, parts, *at: used.append(len(parts)) or fill(image, parts, *at))
+    host, used, fill = browser._host, [], motion._fill_in
+
+    def count(image, parts, origin, ratio):
+        page = QRect(host.mapTo(win, QPoint(0, 0)), host.size())
+        if QRect(origin, image.size() / ratio).intersects(page):  # 別的地方可能同時有小動畫，和網頁無關
+            used.append(len(parts))
+        return fill(image, parts, origin, ratio)
+
+    monkeypatch.setattr(motion, "_fill_in", count)
     film.show(win)
+    used.clear()
     film.play(win, lambda: win.set_sidebar_collapsed(True))
     assert used == [1, 1]
     used.clear()
     film.play(win, lambda: win.sidebar.set_quick_view(QUICK_VIEW_ALL))
-    assert max(used) == 1 and used[-1] == 0  # 離開前補上網頁，離開後就沒有了
+    assert used == [1, 0]  # 離開前補上網頁，離開後就沒有了
 
 
 @pytest.fixture
