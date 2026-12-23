@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLineEdit
 
@@ -19,8 +19,10 @@ from courseshelf.ui.course_form_dialog import CourseFormDialog
 from courseshelf.ui.dialogs_misc import SettingsDialog
 from courseshelf.ui.help_dialog import HelpDialog
 from courseshelf.ui.main_window import MainWindow
+from courseshelf.ui.motion import blend
 from courseshelf.ui.theme import ThemeManager
 from courseshelf.ui.work_dialog import WorkDialog
+from film import enter, is_gradual, leave, without_motion
 
 SETTINGS_PAGES = {
     SettingsDialog.PAGE_GENERAL, SettingsDialog.PAGE_APPEARANCE, SettingsDialog.PAGE_FOLDER, SettingsDialog.PAGE_CLOUD,
@@ -205,8 +207,8 @@ def test_show_me_closes_help_and_can_come_back(qapp, win) -> None:
     win.show_from_help(section)
     assert not dlg.isVisible() and win.tour.is_running()
     assert win.tour.current().title == section.title
-    assert win.tour.btn_next.text() == S.tour_got_it and win.tour.lbl_progress.text() == ""
-    win.tour.btn_extra.click()
+    assert win.tour.card.btn_next.text() == S.tour_got_it and win.tour.card.lbl_progress.text() == ""
+    win.tour.card.btn_extra.click()
     assert not win.tour.is_running() and dlg.isVisible() and dlg.current_topic() == "organize"
 
 
@@ -224,7 +226,7 @@ def test_narrow_window_says_the_button_is_inside_more(qapp, make_window) -> None
     window.btn_health.setVisible(False)
     window.open_help("safe")
     window.show_from_help(next(t for t in topics() if t.key == "safe").sections[3])
-    assert S.btn_more in window.tour.lbl_text.text()
+    assert S.btn_more in window.tour.card.lbl_text.text()
     assert window.tour.current().find().widget is window.btn_more
 
 
@@ -241,25 +243,110 @@ def test_show_me_unfolds_a_folded_section(qapp, win) -> None:
 def test_tour_goes_forward_back_and_ends(qapp, win) -> None:
     win.start_tour()
     tour, seen = win.tour, []
-    assert not tour.btn_back.isVisibleTo(tour.mark) and tour.btn_skip.isVisibleTo(tour.mark)
+    assert not tour.card.btn_back.isVisibleTo(tour.card.mark) and tour.card.btn_skip.isVisibleTo(tour.card.mark)
     while tour.is_running() and len(seen) < 10:
         seen.append(tour.current().title)
-        assert tour.mark.isOpen()
-        tour.btn_next.click()
+        assert tour.card.mark.isOpen()
+        tour.card.btn_next.click()
     assert len(seen) == 6 and len(set(seen)) == 6
-    assert not any(ring.isVisible() for ring in tour._rings)
+    assert not any(card.ring.is_on() for card in tour._cards)
     win.start_tour()
-    tour.btn_next.click()
-    tour.btn_back.click()
+    tour.card.btn_next.click()
+    tour.card.btn_back.click()
     assert tour.current().title == seen[0]
-    tour.btn_skip.click()
-    assert not tour.is_running() and not tour.mark.isOpen()
+    tour.card.btn_skip.click()
+    assert not tour.is_running() and not tour.card.mark.isOpen()
 
 
 def test_escape_ends_the_tour(qapp, win) -> None:
     win.start_tour()
-    QTest.keyClick(win.tour.btn_next, Qt.Key.Key_Escape)
-    assert not win.tour.is_running() and not any(ring.isVisible() for ring in win.tour._rings)
+    QTest.keyClick(win.tour.card.btn_next, Qt.Key.Key_Escape)
+    assert not win.tour.is_running() and not any(card.ring.is_on() for card in win.tour._cards)
+
+
+def test_keyboard_goes_back_to_where_it_was(qapp, win) -> None:
+    win.course_view.setFocus()
+    win.start_tour()
+    assert win.tour.card.mark.isAncestorOf(win.focusWidget())
+    win.tour.card.btn_next.click()
+    win.tour.card.btn_skip.click()
+    assert win.focusWidget() is win.course_view
+
+
+def test_paste_is_ready_after_the_first_tour(qapp, make_window) -> None:
+    """導覽教人按 Ctrl+V 加入課程；焦點留在搜尋框的話，網址會貼到那裡。"""
+    window = make_window()
+    window._offer_guide()
+    while window.tour.is_running():
+        window.tour.card.btn_next.click()
+    assert not isinstance(window.focusWidget(), QLineEdit)
+
+
+def test_closing_the_tour_leaves_the_keyboard_alone_when_in_use(qapp, win) -> None:
+    win.start_tour()
+    win.search_edit.setFocus()
+    typing_in = win.focusWidget()
+    win.tour.close()
+    assert win.focusWidget() is typing_in
+
+
+def test_cards_stay_in_place_while_they_fade(qapp, win, moving) -> None:
+    """按鈕的過場結束時，小卡不可以跟著跳動；上一張在原地淡出，下一張一開始就在定位。"""
+    win.start_tour()
+    QTest.qWait(300)
+    old, moved = win.tour.card, []
+
+    class Watch(QObject):
+        def eventFilter(self, mark, event) -> bool:  # noqa: N802
+            if event.type() == QEvent.Type.Paint:
+                moved.append((mark is old.mark, mark.pos()))
+            return False
+
+    watch = Watch()
+    for card in win.tour._cards:
+        card.mark.installEventFilter(watch)
+    blend(win.btn_add)
+    win.tour.next()
+    QTest.qWait(400)
+    assert win.tour.card is not old and not old.mark.isVisible() and old.ring.size().isEmpty()
+    assert {was_old for was_old, _pos in moved} == {True, False}
+    assert len({(was_old, pos.x(), pos.y()) for was_old, pos in moved}) == 2
+
+
+def test_ring_fades_in_and_out(qapp, win, film) -> None:
+    win.start_tour()
+    ring, seen = win.tour.card.ring, []
+    for _ in range(20):
+        film.tick()
+        seen.append(ring._strength)
+    assert 0 < seen[0] < 1 and seen == sorted(seen) and seen[-1] == 1
+    assert without_motion(win.tour.card.mark) == []
+    win.tour.close()
+    film.tick()
+    assert ring.is_on() and ring._strength < 1
+    film.tick(20)
+    assert not ring.is_on()
+    QTest.qWait(300)  # 小卡的淡出由 FluentQt 自己計時
+    assert ring.size().isEmpty()
+
+
+def test_buttons_on_the_card_react_gradually(qapp, win, film) -> None:
+    """小卡會把自己移到最上層，按鈕的過場不可以被它蓋住。"""
+    win.start_tour()
+    QTest.qWait(300)
+    film.tick(20)
+    for btn in (win.tour.card.btn_next, win.tour.card.btn_skip):
+        assert is_gradual(film.play(btn, lambda btn=btn: enter(btn))), btn.text()
+        assert is_gradual(film.play(btn, lambda btn=btn: leave(btn))), btn.text()
+
+
+def test_tour_can_start_again_right_after_closing(qapp, win, moving) -> None:
+    """上一次還在淡出時又打開，不可被晚到的關閉通知結束。"""
+    win._offer_guide()
+    QTest.qWait(50)
+    win.tour.card.btn_extra.click()
+    QTest.qWait(300)
+    assert win.tour.is_running() and win.tour.card.mark.isOpen() and len(win.tour._stops) == 6
 
 
 def test_tour_does_not_block_the_button_it_points_at(qapp, win) -> None:
@@ -271,12 +358,12 @@ def test_tour_does_not_block_the_button_it_points_at(qapp, win) -> None:
 def test_tour_follows_the_layout_and_skips_what_disappears(qapp, win) -> None:
     win.start_tour()
     tour = win.tour
-    before = tour._rings[0].geometry()
+    before = tour.card.ring.geometry()
     win.resize(1250, 800)
     qapp.processEvents()
     tour._follow()
-    assert tour._rings[0].geometry() != before
-    assert tour._rings[0].geometry().contains(tour.current().find().rect_in(win))
+    assert tour.card.ring.geometry() != before
+    assert tour.card.ring.geometry().contains(tour.current().find().rect_in(win))
     while tour.current().title != S.tour_drawer_title:
         tour.next()
     win.set_drawer_visible(False)
@@ -314,8 +401,27 @@ def test_new_user_gets_the_tour_once(qapp, make_window) -> None:
 def test_existing_user_only_gets_a_pointer_to_help(qapp, win) -> None:
     win._offer_guide()
     assert [stop.title for stop in win.tour._stops] == [S.guide_tip_title]
-    win.tour.btn_extra.click()
+    win.tour.card.btn_extra.click()
     assert win.tour.is_running() and len(win.tour._stops) == 6
+
+
+def test_paste_shortcut_works_on_the_welcome_page(qapp, make_window, db) -> None:
+    """歡迎頁寫著可以按 Ctrl+V；焦點在搜尋框的話，會貼到那裡。"""
+    window = make_window()
+    assert window.focusWidget() is window.btn_first_course
+    course = db.add_course(CourseInput(title="插畫"))
+    window.refresh_all()
+    window.course_view.setFocus()
+    window.move_to_trash([course.id])
+    assert window.content_stack.currentWidget() is window.empty_page
+    assert window.focusWidget() is window.btn_first_course
+
+
+def test_help_closes_together_with_the_main_window(qapp, win) -> None:
+    dlg = win.open_help()
+    win.start_tour()
+    win.close()
+    assert not dlg.isVisible()
 
 
 def test_guide_waits_while_another_window_is_open(qapp, win) -> None:

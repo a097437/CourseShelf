@@ -521,8 +521,9 @@ def hold_still(stills: Iterable[Still]) -> None:
 
 
 def _flyouts(window: QWidget) -> list[QWidget]:
-    """正在顯示的下拉清單與日曆。FluentQt 自己建立的，用 findChildren 找不到，要一個一個看。"""
-    return [child for child in window.children() if isinstance(child, fluent.Popup) and child.isVisible()]
+    """正在顯示的下拉清單、日曆與導覽小卡。FluentQt 自己建立的，用 findChildren 找不到，要一個一個看。"""
+    floating = fluent.Popup, fluent.CoachMark
+    return [child for child in window.children() if isinstance(child, floating) and child.isVisible()]
 
 
 def _shot(area: QWidget, box: QRect, like: QImage) -> QImage:

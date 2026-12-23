@@ -46,7 +46,7 @@ class GuideActions:
     GUIDE_DELAY_MS = 900
 
     def _init_guide(self) -> None:
-        self.tour = Tour(self)
+        self.tour = Tour(self, self.corners.stay_above)
         self._help_dialog: HelpDialog | None = None
 
     # ---- 使用說明 ----

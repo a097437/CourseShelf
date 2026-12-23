@@ -319,14 +319,19 @@ class MainWindow(BoardActions, BrowserActions, GuideActions, LibraryActions, Clo
         self._restore_saved_state()
 
         self.refresh_all()
-        # 預設焦點放在課程清單區，讓剛開啟程式時直接按 Ctrl+V 即可觸發快速新增
-        if self.shows_board():
-            self.board.focus_list()
-        else:
-            self.course_view.setFocus()
+        self._focus_content()
 
         if enable_startup_update_check and self._settings.auto_check_updates:
             QTimer.singleShot(800, self, lambda: self.start_update_check(manual=False))
+
+    def _focus_content(self) -> None:
+        """焦點放在課程清單，沒有課程時放在歡迎頁；留在搜尋框的話，Ctrl+V 會貼到那裡，不會新增課程。"""
+        if self.shows_board():
+            self.board.focus_list()
+        elif self.content_stack.currentWidget() is self.empty_page:
+            self.btn_first_course.setFocus()
+        else:
+            self.course_view.setFocus()
 
     def _handle_version_transition_safety_backup(self) -> None:
         """若偵測到程式版本與上次執行不同（已完成升級），自動建立一份資料與圖片快照備份。"""
@@ -1038,11 +1043,14 @@ class MainWindow(BoardActions, BrowserActions, GuideActions, LibraryActions, Clo
 
     def _create_empty_welcome_page(self) -> QWidget:
         self.welcome_icon = QLabel(self)
+        self.btn_first_course = button(
+            S.empty_btn_add_first, self, style=ButtonStyle.Accent, on_click=self.action_add_course
+        )
         return self._message_page(
             S.empty_welcome_title,
             S.empty_welcome_body,
             [
-                button(S.empty_btn_add_first, self, style=ButtonStyle.Accent, on_click=self.action_add_course),
+                self.btn_first_course,
                 button(S.empty_btn_import, self, on_click=self.action_import_backup),
                 button(S.empty_btn_tour, self, on_click=self.start_tour),
             ],
@@ -1306,7 +1314,10 @@ class MainWindow(BoardActions, BrowserActions, GuideActions, LibraryActions, Clo
         if self.shows_browser():
             self.content_stack.setCurrentWidget(self.browser)
         elif total_count == 0:
+            in_use = self.course_view.hasFocus()
             self.content_stack.setCurrentWidget(self.trash_page if in_trash else self.empty_page)
+            if in_use and not in_trash:  # 剛刪掉最後一門課程
+                self._focus_content()
         elif len(courses) == 0:
             self.content_stack.setCurrentWidget(self.no_match_page)
         else:
@@ -3002,7 +3013,7 @@ class MainWindow(BoardActions, BrowserActions, GuideActions, LibraryActions, Clo
             self.upload_manager.kill_now()
         self._closing = True
         with motion.paused():
-            for dialog in (self._batch_check_dialog, self._health_dialog):
+            for dialog in (self._batch_check_dialog, self._health_dialog, self._help_dialog):
                 if dialog is not None:
                     dialog.close()
         motion.main_window_out(self, self.corners.fade)
