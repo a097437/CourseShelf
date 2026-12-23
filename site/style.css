@@ -76,7 +76,6 @@ footer { margin-top: 5rem; padding-block: 1.25rem 2.5rem; border-top: 1px solid 
 .quiet { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .fine { margin-top: 1rem; color: var(--ink-soft); font-size: 0.9375rem; }
 .hero .fine { max-width: 44em; }
-picture img { border: 1px solid var(--line); border-radius: 10px; }
 .hero picture { display: block; margin-top: 2.5rem; }
 
 main > section + section { margin-top: clamp(4rem, 9vw, 6.5rem); }
