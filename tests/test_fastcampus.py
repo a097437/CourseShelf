@@ -192,11 +192,87 @@ def test_changed_page_format_is_left_to_the_general_reader(page) -> None:
     assert fastcampus.parse_course_page(page) is None
 
 
-@pytest.mark.parametrize("field", ["detail", "products", "category", "publicTeacherDescription", "desktopCoverAsset"])
-@pytest.mark.parametrize("value", [None, 7, "글", ["글"], [{"title": 3, "child": 5}], {"title": {}}])
+@pytest.mark.parametrize(
+    "field",
+    ["detail", "products", "category", "publicTeacherDescription", "desktopCoverAsset", "keywords", "runningTime", "qualification"],
+)
+@pytest.mark.parametrize("value", [None, 7, "글", ["글"], [{"title": 3, "child": 5, "extras": 1}], {"title": {}}])
 def test_unexpected_values_never_break_the_title(field, value) -> None:
-    page = _page(**{field: value}) if field in ("detail", "products") else _page({field: value}, long_texts=False)
+    course = {"pageTemplate": "AutoCourse", field: value}
+    page = _page(**{field: value}) if field in ("detail", "products") else _page(course, long_texts=False)
     assert fastcampus.parse_course_page(page).title == "홍길동의 빛과 색 드로잉"
+
+
+# ----------------------------------------------------------------------
+# 課程介紹開頭的兩行：期限 · 時數 · 程度，以及 # 標籤
+# ----------------------------------------------------------------------
+
+LIFETIME = [{"salePrice": 210000, "extras": {"publicPeriodCard": "평생소장 "}}]
+FACTS = {
+    "pageTemplate": "AutoCourse",
+    "totalClassHours": 16,
+    "runningTime": "15:59",
+    "qualification": "사전지식 필요",
+    "keywords": [
+        {"name": "빛", "displayStatus": "DISPLAY"},
+        {"name": "검색용", "displayStatus": "HIDDEN"},
+        {"name": "색 이론", "displayStatus": "DISPLAY"},
+        {"name": "빛", "displayStatus": "DISPLAY"},
+    ],
+}
+
+
+def _headline(course=None, **parts) -> str:
+    """課程介紹裡，網站原本的說明之前的文字。"""
+    intro, _ = extract_course_outline(_page(course, **parts), URL)
+    head, found, _ = intro.partition(COURSE["publicDescription"])
+    assert found
+    return head
+
+
+def test_introduction_starts_with_what_the_page_shows_under_the_title() -> None:
+    assert _headline(FACTS, products=LIFETIME) == "평생소장 · 약 15시간 · 사전지식 필요\n#빛 #색 이론\n\n"
+    course = fastcampus.parse_course_page(_page(FACTS, products=LIFETIME))
+    assert course.tags == ("디자인", "드로잉/일러스트")  # 只放進介紹，不加進分類標籤
+
+
+def test_period_follows_the_first_offer_like_the_page() -> None:
+    hidden = {"salePrice": 300000, "extras": {"publicPeriodCard": "미노출"}}
+    assert _headline(FACTS | {"keywords": None}, products=[hidden, *LIFETIME]) == "약 15시간 · 사전지식 필요\n\n"
+
+
+@pytest.mark.parametrize(
+    ("template", "running", "seconds", "shown"),
+    [
+        ("AutoCourse", "10:0", 90_000, "약 10시간"),  # 還沒全部上架的課，影片總長比較短，以網頁為準
+        ("AutoCourse", "0:45", None, "약 45분"),
+        ("AutoCourse", "0:0", None, ""),
+        ("AutoCourse", None, 5400, "약 1시간"),
+        ("Composer", "18:5", 31_752, "약 9시간"),  # 手工排版的頁面，欄位常和實際不同
+        ("Composer", "18:5", 1500, "약 25분"),
+        ("Composer", "18:5", None, ""),
+    ],
+)
+def test_course_length(template, running, seconds, shown) -> None:
+    course = {"pageTemplate": template, "runningTime": running}
+    assert _headline(course, detail=DETAIL | {"totalContentsPlayTime": seconds}).strip() == shown
+
+
+def test_hand_made_pages_use_the_printed_hashtags() -> None:
+    """手工排版的頁面：程度的欄位不可靠，標籤寫在版面裡。"""
+    tag = '<span class="tag" style="color: #fff">\n {} </span>\n'
+    top = "".join(map(tag.format, ("#\b캐릭터 투시", "#선 &amp; 색", "#캐릭터 투시")))
+    below = "<p>" + "설명 " * 300 + "</p>" + tag.format("#아래쪽")
+    course = FACTS | {"pageTemplate": "Composer"}
+    page = {"products": LIFETIME, "detail": DETAIL | {"totalContentsPlayTime": 104_700}}
+    assert _headline(course, blocks=[tag.format("#1"), top + below], **page) == "평생소장 · 약 29시간\n#캐릭터 투시 #선 & 색\n\n"
+    assert _headline(course, **page) == "평생소장 · 약 29시간\n\n"
+    # 自動排版的頁面只用欄位，不從版面上找
+    assert "캐릭터 투시" not in _headline(FACTS, blocks=[top], **page)
+
+
+def test_introduction_is_unchanged_when_nothing_is_shown() -> None:
+    assert _headline() == "" and _headline({"pageTemplate": "AutoCourse"}) == ""
 
 
 # ----------------------------------------------------------------------

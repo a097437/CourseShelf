@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 HOST = "fastcampus.co.kr"
 SITE_NAME = "Fast Campus"
 
+_SPACES_RE = re.compile(r"[\s\x00-\x1f\x7f\u200b-\u200f\u2028\u2029\ufeff]+")
 _CHUNK_RE = re.compile(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)', re.S)
 _ROW_KEY_RE = re.compile(rb"[0-9a-f]*")
 _VIDEO_SUFFIXES = (".mp4", ".webm", ".mov")
@@ -62,6 +63,11 @@ _COMMON_WORD_RE = re.compile(
     r"|애니메이션|애니|유튜브|콘텐츠|브랜드|세상|나만|ai|2d|3d|vfx",
     re.I,
 )
+# 手工排版的頁面把 # 標籤直接寫在版面的 HTML 裡：<span> #標籤 </span>
+_HASHTAG_RE = re.compile(r'>(?:\s|\\[bfnrt])*#((?:[^<>"\\#]|\\.){1,60}?)</')
+_HASHTAG_GAP = 600  # 同一排標籤之間只隔著樣式；隔得更遠的是頁面其他地方的文字
+_MAX_HASHTAGS = 12
+_PERIOD_NOT_SHOWN = "미노출"
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,7 +80,7 @@ class FastCampusCourse:
     cover_urls: tuple[str, ...]  # 依優先順序：橫幅大圖、卡片圖、手機版橫幅
     has_captions: bool | None
     has_assets: bool
-    intro: tuple[str, ...]  # 簡短說明、課程目標與重點、講師簡介，都是網站上的原文
+    intro: tuple[str, ...]  # 期限與 # 標籤、簡短說明、課程目標與重點、講師簡介，都是網站上的原文
     outline: str
 
 
@@ -106,7 +112,8 @@ def parse_course_page(html_text: str) -> FastCampusCourse | None:
         detail = queries.get("getCourseDetailById")
         detail = detail if isinstance(detail, dict) else {}
         intro = [_text(course, f"public{part}Description", texts) for part in ("", "Class", "Teacher")]
-        price, currency = _lowest_price(queries.get("getCourseProducts"))
+        products = queries.get("getCourseProducts")
+        price, currency = _lowest_price(products)
         captions = detail.get("caption")
         return FastCampusCourse(
             title=title,
@@ -121,10 +128,10 @@ def parse_course_page(html_text: str) -> FastCampusCourse | None:
             cover_urls=_covers(course),
             has_captions=captions if isinstance(captions, bool) else None,
             has_assets=detail.get("courseAssets") is True,
-            intro=tuple(filter(None, intro)),
+            intro=tuple(filter(None, [_headline(course, detail, products, flight), *intro])),
             outline="\n\n".join("\n".join(_outline([part])) for part in _dicts(detail.get("curriculum"))),
         )
-    except (ValueError, TypeError, AttributeError, KeyError, RecursionError):
+    except (ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError):
         return None
 
 
@@ -176,7 +183,7 @@ def _dicts(value: object) -> list[dict]:
 
 
 def _one_line(value: object) -> str:
-    return re.sub(r"[\s\u200b-\u200f\u2028\u2029\ufeff]+", " ", value).strip() if isinstance(value, str) else ""
+    return _SPACES_RE.sub(" ", value).strip() if isinstance(value, str) else ""
 
 
 def _text(course: dict, key: str, texts: dict[str, str]) -> str:
@@ -214,6 +221,54 @@ def _covers(course: dict) -> tuple[str, ...]:
         and url.startswith("https://")
         and not urlsplit(url).path.lower().endswith(_VIDEO_SUFFIXES)  # 有些課的橫幅是影片
     )
+
+
+def _headline(course: dict, detail: dict, products: object, flight: str) -> str:
+    """課名下方的兩行：「觀看期限 · 時數 · 程度」與 # 標籤。
+
+    大多數頁面由網站自動排版，畫面上的文字就是這些欄位。手工排版的頁面，時數與程度的欄位常和頁面上寫的不同，
+    所以時數改用影片總長，程度不填，標籤從頁面上讀。
+    """
+    extras = next((item.get("extras") for item in _dicts(products)), None)  # 和網頁一樣看第一個方案
+    period = _one_line(extras.get("publicPeriodCard")) if isinstance(extras, dict) else ""
+    facts = [period if period != _PERIOD_NOT_SHOWN else ""]
+    seconds = detail.get("totalContentsPlayTime")
+    minutes = int(seconds // 60) if isinstance(seconds, (int, float)) else 0
+    if course.get("pageTemplate") == "AutoCourse":
+        if running := re.match(r"(\d+):(\d+)", _one_line(course.get("runningTime"))):
+            minutes = int(running[1]) * 60 + int(running[2])
+        facts += [_about(minutes), _one_line(course.get("qualification"))]
+        keywords = (item for item in _dicts(course.get("keywords")) if item.get("displayStatus") == "DISPLAY")
+        tags = [_one_line(item.get("name")) for item in keywords]
+    else:
+        facts.append(_about(minutes + 30 if minutes >= 60 else minutes))  # 四捨五入到小時
+        tags = _printed_hashtags(flight)
+    tags = list(filter(None, dict.fromkeys(tags)))[:_MAX_HASHTAGS]
+    return "\n".join(filter(None, [" · ".join(filter(None, facts)), " ".join(f"#{tag}" for tag in tags)]))
+
+
+def _about(minutes: int) -> str:
+    """網站的寫法：大約幾小時，不到一小時寫分鐘。"""
+    if minutes >= 60:
+        return f"약 {minutes // 60}시간"
+    return f"약 {minutes}분" if minutes > 0 else ""
+
+
+def _printed_hashtags(flight: str) -> list[str]:
+    """只取最前面連在一起的那一排。"""
+    tags: list[str] = []
+    end = 0
+    for match in _HASHTAG_RE.finditer(flight):
+        if tags and match.start() - end > _HASHTAG_GAP:
+            break
+        try:
+            tag = _one_line(html.unescape(json.loads(f'"{match[1]}"')))
+        except ValueError:
+            continue
+        if re.search(r"[^\W\d_]", tag):  # 「#1」這類編號不是標籤
+            tags.append(tag)
+            end = match.end()
+    return tags
 
 
 def _outline(items: list[dict], depth: int = 0) -> list[str]:
