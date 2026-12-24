@@ -136,8 +136,8 @@ def test_dialog_texts_names_and_layout(qapp, make_dialog, name, language):
         _show(qapp, dlg)
         wrong = re.compile(r"[A-Za-z]{4,}") if language != "en" else re.compile(r"[\u4e00-\u9fff]")
         allowed = {
-            "CourseShelf", "Rclone", "rclone", "GitHub", "Google", "gdrive", "Language", "English", "Courses", "copy",
-            "Word", "OneNote", "Gmail", "Notion", "Zip", "backups", "courses", "images", "transfers", "bwlimit",
+            "CourseShelf", "Rclone", "rclone", "GitHub", "Google", "Windows", "gdrive", "Language", "English", "Courses",
+            "copy", "Word", "OneNote", "Gmail", "Notion", "Zip", "backups", "courses", "images", "transfers", "bwlimit",
             "https", "instructor", "title", "platform", "channel", "purchase_date", "year", "media", "purchase", "date",
         }
         found, unnamed, squeezed = [], [], []

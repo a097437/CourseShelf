@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import winreg
 
 from fluentqt import Theme
 from fluentqt.windowing import BackdropEffect
@@ -17,7 +18,7 @@ from courseshelf.image_store import ImageStore
 from courseshelf.models import ColorFamily, ThemeMode, WindowMaterial
 from courseshelf.paths import DataPaths
 from courseshelf.settings_store import AppSettings, SettingsStore
-from courseshelf.ui import dialogs_misc, theme
+from courseshelf.ui import dialogs_misc, glass_plate, theme
 from courseshelf.ui.dialogs_misc import SettingsDialog
 from courseshelf.ui.fluent import Surface
 from courseshelf.ui.main_window import MainWindow
@@ -56,6 +57,7 @@ def _contrast(a: str, b: str) -> float:
 def glass_available(monkeypatch):
     for module in (theme, dialogs_misc):
         monkeypatch.setattr(module, "glass_supported", lambda: True)
+    monkeypatch.setattr(theme, "transparency_enabled", lambda: True)  # 測試用的電腦可能關掉了「透明效果」
 
 
 @pytest.fixture
@@ -144,6 +146,92 @@ def test_unsupported_windows_stays_solid_and_says_why(make_window) -> None:
     # 換到支援的電腦時，仍會沿用原本的選擇
     win._save_current_state()
     assert win.settings_store.load().get_window_material() == WindowMaterial.ACRYLIC
+
+
+@pytest.fixture
+def windows_switch(monkeypatch):
+    """用測試專用的位置代替 Windows 的「透明效果」，一開始是關閉的；回傳的函式模擬在 Windows 裡開關。"""
+    monkeypatch.setattr(theme, "transparency_enabled", glass_plate.transparency_enabled)
+    monkeypatch.setattr(glass_plate, "transparency_paused", lambda: False)
+
+    def switch(on: bool) -> None:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, glass_plate.PERSONALIZE_KEY) as key:
+            winreg.SetValueEx(key, "EnableTransparency", 0, winreg.REG_DWORD, int(on))
+
+    switch(False)
+    return switch
+
+
+def test_settings_can_switch_transparency_in_windows(qapp, glass_available, make_window, windows_switch) -> None:
+    """設定裡的開關就是 Windows 的「透明效果」：打開變成玻璃，關掉換回實色。"""
+    win = make_window(initial_transparency=60)
+    dlg = SettingsDialog(win.paths.base_dir, win.theme_manager, page=SettingsDialog.PAGE_APPEARANCE, parent=win)
+    dlg.show()
+    assert dlg.switch_transparency.isEnabled() and not dlg.switch_transparency.isOn()
+    assert dlg.card_material.description() == S.settings_material_desc
+
+    dlg.material_combo.setCurrentIndex(dlg.material_combo.findData(WindowMaterial.ACRYLIC.value))
+    assert win.backdropEffect() == BackdropEffect.Solid
+    assert dlg.card_material.description() == S.settings_material_windows_off
+    assert dlg.card_transparency.description() == S.settings_transparency_off
+    assert dlg.material_combo.isEnabled() and not dlg.transparency_slider.isEnabled()
+    win._save_current_state()
+    assert win.settings_store.load().get_window_material() == WindowMaterial.ACRYLIC
+    assert not glass_plate.transparency_switched_on()  # 選了玻璃也不可以自己改 Windows 的設定
+
+    dlg.switch_transparency.setIsOn(True)
+    assert glass_plate.transparency_switched_on() and win.backdropEffect() == BackdropEffect.Acrylic
+    assert dlg.transparency_slider.isEnabled() and dlg.card_material.description() == S.settings_material_desc
+
+    dlg.switch_transparency.setIsOn(False)
+    assert not glass_plate.transparency_switched_on() and win.backdropEffect() == BackdropEffect.Solid
+    assert not dlg.transparency_slider.isEnabled()
+    assert dlg.card_material.description() == S.settings_material_windows_off
+    assert win.theme_manager.material == WindowMaterial.ACRYLIC  # 選好的材質仍會記著
+
+
+def test_switch_follows_changes_made_in_windows(qapp, glass_available, make_window, windows_switch) -> None:
+    win = make_window()
+    dlg = SettingsDialog(win.paths.base_dir, win.theme_manager, page=SettingsDialog.PAGE_APPEARANCE, parent=win)
+    dlg.show()
+    windows_switch(True)
+    win.activateWindow()
+    qapp.processEvents()
+    dlg.activateWindow()  # 從 Windows 的設定切回來
+    qapp.processEvents()
+    assert dlg.switch_transparency.isOn() and glass_plate.transparency_switched_on()
+
+    dlg.material_combo.setCurrentIndex(dlg.material_combo.findData(WindowMaterial.ACRYLIC.value))
+    windows_switch(False)
+    win.theme_manager.recheck_material()  # Windows 通知設定改了
+    assert not dlg.switch_transparency.isOn() and win.backdropEffect() == BackdropEffect.Solid
+
+
+def test_power_saver_is_explained_instead(qapp, glass_available, make_window, windows_switch, monkeypatch) -> None:
+    """省電模式與遠端桌面時，「透明效果」開著也不會變成玻璃，要說明原因。"""
+    monkeypatch.setattr(glass_plate, "transparency_paused", lambda: True)
+    monkeypatch.setattr(dialogs_misc, "transparency_paused", lambda: True)
+    windows_switch(True)
+    win = make_window(initial_material=WindowMaterial.ACRYLIC)
+    dlg = SettingsDialog(win.paths.base_dir, win.theme_manager, page=SettingsDialog.PAGE_APPEARANCE, parent=win)
+    assert dlg.switch_transparency.isOn() and not dlg.transparency_slider.isEnabled()
+    assert dlg.card_material.description() == S.settings_material_paused
+    assert dlg.card_transparency.description() == S.settings_transparency_off
+
+    win.theme_manager.set_theme_mode(ThemeMode.HIGH_CONTRAST)
+    assert dlg.card_material.description() == S.settings_material_high_contrast_note
+
+
+def test_says_so_when_windows_refuses(qapp, glass_available, make_window, windows_switch, monkeypatch) -> None:
+    def refuse(_on: bool) -> None:
+        raise PermissionError(13, "存取被拒")
+
+    monkeypatch.setattr(dialogs_misc, "switch_transparency", refuse)
+    win = make_window(initial_material=WindowMaterial.ACRYLIC)
+    dlg = SettingsDialog(win.paths.base_dir, win.theme_manager, page=SettingsDialog.PAGE_APPEARANCE, parent=win)
+    dlg.switch_transparency.setIsOn(True)
+    assert dlg.card_windows_transparency.description() == S.settings_autostart_failed.format(error="存取被拒")
+    assert not dlg.switch_transparency.isOn() and win.backdropEffect() == BackdropEffect.Solid
 
 
 def test_settings_apply_immediately_and_are_saved(qapp, glass_available, make_window) -> None:

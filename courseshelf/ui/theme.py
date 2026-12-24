@@ -24,6 +24,7 @@ from courseshelf.logging_setup import get_logger
 from courseshelf.models import ColorFamily, ThemeMode, WindowMaterial
 from courseshelf.ui import motion
 from courseshelf.ui.cover import set_muted_covers
+from courseshelf.ui.glass_plate import transparency_enabled
 
 # ----------------------------------------------------------------------
 # 主題色系
@@ -506,7 +507,7 @@ class ThemeManager(QObject):
 
     @property
     def material(self) -> WindowMaterial:
-        """使用者選的材質；實際套用的看 `colors.material`，高對比或系統不支援時是實色。"""
+        """使用者選的材質；實際套用的看 `colors.material`，高對比或 Windows 不提供玻璃時是實色。"""
         return self._material
 
     @property
@@ -544,12 +545,21 @@ class ThemeManager(QObject):
         self._colors = _current = self._colors.with_transparency(self._transparency)
         self.glass_changed.emit(self._colors)
 
+    def recheck_material(self) -> None:
+        """使用者開關 Windows 的「透明效果」、進出省電模式或遠端桌面後，在玻璃與實色之間切換。"""
+        if self._available_material() != self._usable_material:
+            self._sync_family_tokens()
+            self._apply()
+
     def _available_material(self) -> WindowMaterial:
-        return self._material if glass_supported() else WindowMaterial.SOLID
+        """透明效果關閉時，Windows 的玻璃是一片不透明的灰色，也沒有大圓角，直接用實色比較好看。"""
+        usable = self._material != WindowMaterial.SOLID and glass_supported() and transparency_enabled()
+        return self._material if usable else WindowMaterial.SOLID
 
     def _sync_family_tokens(self) -> None:
+        self._usable_material = self._available_material()
         reset_theme_tokens()
-        apply_theme_overrides(token_overrides(self._family, self._available_material()))
+        apply_theme_overrides(token_overrides(self._family, self._usable_material))
 
     def _on_system_scheme_changed(self) -> None:
         if self._mode == ThemeMode.SYSTEM and system_theme() != self._colors.theme:
@@ -558,7 +568,7 @@ class ThemeManager(QObject):
     def _apply(self) -> None:
         theme = system_theme() if self._mode == ThemeMode.SYSTEM else _FIXED_THEMES[self._mode]
         global _current
-        self._colors = _current = theme_colors(theme, self._family, self._available_material(), self._transparency)
+        self._colors = _current = theme_colors(theme, self._family, self._usable_material, self._transparency)
         set_muted_covers(self._family != ColorFamily.DEFAULT and theme != Theme.HighContrast)
         with motion.everywhere():
             fluentqt.set_theme(theme)

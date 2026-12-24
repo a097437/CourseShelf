@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 import fluentqt as fluent
-from PySide6.QtCore import QProcess, QSignalBlocker, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QProcess, QSignalBlocker, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -43,6 +43,7 @@ from courseshelf.ui.fluent import (
     line_edit,
 )
 from courseshelf.ui.form_widgets import hbox
+from courseshelf.ui.glass_plate import switch_transparency, transparency_paused, transparency_switched_on
 from courseshelf.ui.icons import make_icon
 from courseshelf.ui.messages import confirm
 from courseshelf.ui.theme import ThemeColors, ThemeManager, Tone, family_accent, glass_supported
@@ -276,6 +277,14 @@ class SettingsDialog(WorkDialog):
             lambda _i: self._theme_manager.set_material(WindowMaterial(self.material_combo.currentData()))
         )
         self.card_material = self._card(page, fluent.Icons.Desktop, S.settings_material_label, "", self.material_combo)
+
+        self.switch_transparency = ToggleSwitch(page)
+        self.switch_transparency.setIsOn(transparency_switched_on())
+        self.switch_transparency.toggled.connect(self._set_windows_transparency)
+        self.card_windows_transparency = self._card(
+            page, fluent.Icons.Grid, S.settings_windows_transparency_label, S.settings_windows_transparency_desc,
+            self.switch_transparency,
+        )
 
         self.transparency_slider = fluent.Slider(Qt.Orientation.Horizontal, page)
         self.transparency_slider.setRange(0, 100)
@@ -578,7 +587,7 @@ class SettingsDialog(WorkDialog):
         self.card_motion.setDescription(S.settings_motion_system_off if off else S.settings_motion_desc)
 
     def _refresh_appearance_rows(self, colors: ThemeColors) -> None:
-        """高對比使用固定配色與實色底，玻璃材質還要看 Windows 版本。"""
+        """高對比使用固定配色與實色底，玻璃材質還要看 Windows 的版本與「透明效果」。"""
         self.family_combo.setEnabled(not colors.is_high_contrast)
         self.card_family.setDescription(S.settings_family_high_contrast_note if colors.is_high_contrast else "")
 
@@ -588,6 +597,8 @@ class SettingsDialog(WorkDialog):
             material_note = S.settings_material_unsupported
         elif colors.is_high_contrast:
             material_note = S.settings_material_high_contrast_note
+        elif not colors.is_glass and self._theme_manager.material != WindowMaterial.SOLID:
+            material_note = S.settings_material_paused if transparency_paused() else S.settings_material_windows_off
         else:
             material_note = S.settings_material_desc
         self.card_material.setDescription(material_note)
@@ -598,6 +609,29 @@ class SettingsDialog(WorkDialog):
             if colors.is_glass
             else S.settings_transparency_off
         )
+        self._sync_windows_transparency()
+
+    def _set_windows_transparency(self, on: bool) -> None:
+        """按下就馬上改 Windows 的「透明效果」，主視窗也跟著在玻璃與實色之間切換；沒有成功時寫出原因。"""
+        note = S.settings_windows_transparency_desc
+        try:
+            switch_transparency(on)
+        except OSError as exc:
+            note = S.settings_autostart_failed.format(error=exc.strerror or exc)
+        self.card_windows_transparency.setDescription(note)
+        self.switch_transparency.setAccessibleDescription(note)
+        self._theme_manager.recheck_material()
+        self._sync_windows_transparency()
+
+    def _sync_windows_transparency(self) -> None:
+        """開關一律顯示 Windows 現在的狀態。"""
+        with QSignalBlocker(self.switch_transparency):
+            self.switch_transparency.setIsOn(transparency_switched_on())
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self._sync_windows_transparency()  # 可能剛從 Windows 的設定回來
 
     def _on_check_now_clicked(self) -> None:
         if self._on_check_update_callback is not None:

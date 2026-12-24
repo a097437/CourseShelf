@@ -74,7 +74,7 @@
 5. **備份完全向下相容**：舊版備份要能合併與還原。
 6. **不可碰使用者的真實資料夾** `%APPDATA%\CourseShelf`。手動啟動程式測試時，用環境變數 `COURSESHELF_DATA_DIR` 指到暫存資料夾。
 7. **不可覆寫使用者的系統剪貼簿**。測試若一定要用，先存起來、結束後還原；截圖腳本不可呼叫會寫入剪貼簿的功能。
-8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。也不可寫入真正的開機啟動清單，`conftest.py` 會自動換成測試專用的位置。也不可打開真正的網站，「找課程」的瀏覽器會自動換成 `tests/fake_browser.py`。
+8. 測試不可動到真正的資源回收筒（`folder_tools.move_to_trash` 要用 monkeypatch 替換），也不可呼叫真的 rclone（用 `tests/fake_rclone.py`）。也不可寫入真正的開機啟動清單與 Windows 的「透明效果」，`conftest.py` 會自動換成測試專用的位置。也不可打開真正的網站，「找課程」的瀏覽器會自動換成 `tests/fake_browser.py`。
 
 9. **刪除課程一律走回收桶**（`MainWindow.move_to_trash`）。`db.delete_course` 是永久刪除，只給 `delete_forever` 使用，它會先詢問並備份。
    - 新增查詢課程的 SQL 時，要排除 `deleted_at` 不是空白的課程；只有孤兒圖片檢查與備份需要包含回收桶。
@@ -114,8 +114,10 @@
 - **主視窗的大圓角**：Windows 內建的圓角固定 8 像素。`RoundCorners` 關掉系統外框與陰影（保留陰影時，角落會露出使用者的系統強調色），再把四角擦成透明。新增會移到最上層的元件時，要呼叫 `corners.stay_above()`。
 - **玻璃的圓角底板**：系統的玻璃一律畫滿方形，`SetWindowRgn` 也裁不動，所以 `GlassPlate` 用 Windows.UI.Composition 畫一片圓角玻璃，放在主視窗正後方。不能畫在主視窗裡，會蓋住 Qt 的內容。
   - 底板靠主視窗的 `WM_WINDOWPOSCHANGED` 馬上跟上位置、大小與前後順序；切換虛擬桌面沒有訊息，另外聽 `EVENT_OBJECT_CLOAKED`。不要改用計時器或 `moveEvent`，拖曳時會慢半拍。
-  - 「透明效果」關閉、省電模式、遠端桌面或建立失敗時，`RoundCorners` 會退回系統的玻璃與小圓角（`plate_supported`、`recheck`）。
-  - 有底板時，系統的玻璃要一直關著，否則圓角外側會露出方形底色。FluentQt 在第一次顯示與螢幕縮放改變後，會用計時器再打開它；`hide_system_glass` 在 Windows 重算外框時（`SWP_FRAMECHANGED`）再關一次。退回系統的玻璃時，要先拿掉底板再呼叫 `reapplySystemBackdrop`。
+  - 「透明效果」關閉、省電模式或遠端桌面時，系統的玻璃是一片不透明的灰色，所以 `ThemeManager` 直接套用實色與大圓角，使用者選的材質仍會記著。能不能用玻璃只在 `_available_material` 判斷；Windows 的設定改變或切回視窗時，由 `recheck_material` 換回來。
+  - 設定的「Windows 透明效果」開關（`switch_transparency`）會改到使用者的 Windows 設定，影響所有視窗，所以只能由使用者按下，不可在選玻璃時自動打開。開關的狀態只看 Windows 的記錄，不存進 `settings.json`。
+  - 只有底板建立失敗時，`RoundCorners` 才會退回系統的玻璃與小圓角。
+  - 用大圓角時（玻璃與實色都是），系統的玻璃要一直關著，否則圓角外側會露出方形底色。FluentQt 在第一次顯示與螢幕縮放改變後，會用計時器再打開它；從玻璃換成實色時，也要過一下才關掉。所以 `hide_system_glass` 在 Windows 重算外框時（`SWP_FRAMECHANGED`）會再關一次。
   - 底板的顏色 `_PLATE_TINT` 不可調得更透明，否則文字對比不夠（`PLATE_OVER` 是實測值）。
   - 改動後要設 `QT_QPA_PLATFORM=windows` 跑 `tests/test_window_corners.py`，離屏模式不會建立真正的底板。
 - **窄視窗的詳細面板**：小於 1100 像素時移進 `DrawerView`。它的 `isOpen()` 要等動畫結束才會變，判斷開關要用 `is_drawer_visible()`。
@@ -146,7 +148,7 @@
 - **不要對 Qt 內部建立的選單呼叫 `QAction.menu()`**（例如選單列的「更多」按鈕）。PySide6 6.9 在暫時物件被回收時，會連帶刪掉真正的選單。
 - **簡體中文的字型**：正黑體的逗號與句號在字的正中間，所以簡體介面改用微軟雅黑（`fluent.apply_language_font`），網站的 `site/style.css` 也要把雅黑排在 `system-ui` 前面。FluentQt 載入主題時會把系統字型排進替代清單，一定要在建立 `ThemeManager` 之前呼叫。
 - **離屏模式的中文會變方框**：FluentQt 自帶的字型不含中文，桌面版靠 Windows 補字。測試與健檢截圖用的離屏模式沒有補字，判斷畫面時要用真正的 Windows 視窗。
-- **玻璃材質**：`ThemeColors.material` 是實際套用的材質，高對比或系統不支援時一定是實色。主視窗底層由 `MainWindow.paintEvent` 疊上 `glass_window`，詳細面板用 `Surface` 再疊上 `glass_surface`；課程卡片與工作視窗維持實色。
+- **玻璃材質**：`ThemeColors.material` 是實際套用的材質，高對比、系統不支援或 Windows 沒有透明效果時一定是實色。主視窗底層由 `MainWindow.paintEvent` 疊上 `glass_window`，詳細面板用 `Surface` 再疊上 `glass_surface`；課程卡片與工作視窗維持實色。
   - 透明程度的上限（`_CLEAREST`）是實測出來的，保證最差的背景下文字仍有 4.5:1。要改就要重新量測，並更新 `tests/test_window_glass.py` 的實測值。
   - FluentQt 的 `ListView` 在半透明視窗上會把自己的範圍清成全透明，`NavList.paintEvent` 會把底色補回去。新增清單放在主視窗時也要這樣處理。
   - 標題列也會把自己擦成全透明，由 `TitleBarUnderlay` 補回底色，否則頂部會變成獨立的一條。
@@ -236,7 +238,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-- 目前共 1102 個測試（離屏模式會另外略過 7 個需要真正視窗的），必須全部通過才能提交。
+- 目前共 1108 個測試（離屏模式會另外略過 7 個需要真正視窗的），必須全部通過才能提交。
 - GitHub Actions 是在**同一個行程**跑完整套測試；`tests/conftest.py` 的 `_destroy_leftover_windows` 會在每個測試後銷毀殘留視窗。拿掉它會讓整套測試累積數百個視窗，最後 Qt 直接中止。它只銷毀沒有上層的視窗，下拉清單交給擁有者處理；先刪掉自動完成的清單，會因為重複刪除而中止。
 - `QTest.keyClicks` 不能模擬中文按鍵，會讓測試直接中止；中文改用 `setText`。
 - 少數功能只能在 Windows 上運作（Windows OCR、磁碟區序號、資源回收筒）。在 Linux 環境跑測試若遇到這類失敗，先確認是不是平台差異，再回報給使用者。
@@ -261,6 +263,20 @@ $env:QT_QPA_PLATFORM = "offscreen"
 ## 交接紀錄
 
 每次交接時**在最上面加一筆**：日期、交接者、完成了什麼、目前狀態、下一步或待決定的事。
+
+### 2026-12-24 · Claude Code → Codex（桌機的玻璃材質變成灰色，v2.2.0）
+
+- **使用者回報**：桌機安裝的程式外觀不對，筆電不會。錯誤紀錄（`courseshelf.log`）沒有錯誤。
+- **桌機的環境**：安裝版 v2.1.1，Windows 11 專業版 26H2（組建 26300.10253），螢幕 2560×1440、縮放 125%，Windows 的「透明效果」是關閉的。縮放比例和筆電相同，所以和縮放無關。
+- **原因**：使用者選的是清透玻璃。透明效果關閉時，程式會退回系統的玻璃，但 Windows 只給一片不透明的灰色和 8 像素的小圓角。
+- **已完成**：這種情況改用實色與大圓角，做法見「玻璃的圓角底板」。應使用者要求，設定的「外觀」頁新增「Windows 透明效果」開關，可以直接打開或關閉。順便修好兩個問題：從玻璃換成實色時，四角閃過方形灰底；改了評分，左側的「平均評分」沒有更新。資料庫結構、備份格式與設定檔都沒有更動。
+- **發布**：使用者已同意推送、合併並發布，結果以 [v2.2.0 發布頁](https://github.com/a097437/CourseShelf/releases/tag/v2.2.0) 為準。
+- **實測**：在桌機上打包成測試版，用真的滑鼠按過設定、看板、找課程、回收桶、健檢、說明與視窗大小。經使用者同意，真的開關過 Windows 的「透明效果」：打開馬上變成玻璃，關掉後自己換回實色；測完已照使用者的意思關回來。
+- **尚未驗證**：省電模式與遠端桌面，以及修正後的程式在筆電上的樣子。
+- **桌機的 F1**：被別的程式（可能是截圖工具 Snow Shot）拿去當快速鍵，所以沒有測到用 F1 打開說明，只測了「？」選單。
+- **打包的位置**：放在路徑很長的資料夾時，打包後的程式會打不開（Windows 說檔名太長），移到短一點的路徑就正常；安裝版不受影響。
+- **測試的注意事項**：`test_unsupported_windows_stays_solid_and_says_why` 只適用離屏模式，設 `QT_QPA_PLATFORM=windows` 時一定會失敗，修改前就是這樣。桌機的測試環境用 Python 3.13.17。
+- **下一步**：沒有進行中的工作。
 
 ### 2026-12-24 · Claude Code → Codex（修正 v2.1.0 的問題，v2.1.1）
 

@@ -10,11 +10,9 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 from functools import lru_cache
-import sys
+import threading
 from typing import NamedTuple
 import winreg
-
-from PySide6.QtGui import QGuiApplication
 
 from courseshelf.logging_setup import get_logger
 from courseshelf.ui.com import P as _P, Com
@@ -35,6 +33,10 @@ _IROUNDED = "8770c822-1d50-4b8b-b013-7c9a0e46935f"
 _IGEOMETRY = "e985217c-6a17-4207-abd8-5fd3dd612a9d"
 _ICLIP = "1ccd2a52-cfc7-4ace-9983-146bb8eb6a3c"
 _IBRUSH = "ab0d7608-30c0-40e9-b568-b60a6bd1fb46"
+
+# Windows「設定 → 個人化 → 色彩」的「透明效果」記在這裡，1 是打開
+PERSONALIZE_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+_TRANSPARENCY = "EnableTransparency"
 
 
 class _Vector2(ctypes.Structure):
@@ -104,28 +106,41 @@ def window_dpi_scale(hwnd: int) -> float:
     return _user32().GetDpiForWindow(hwnd) / 96
 
 
-def _transparency_enabled() -> bool:
+def transparency_enabled() -> bool:
     """關掉「透明效果」、省電模式與遠端桌面時，Windows 不提供模糊畫面，底板會沒有東西可顯示。"""
+    return transparency_switched_on() and not transparency_paused()
+
+
+def transparency_paused() -> bool:
+    """省電模式與遠端桌面時，就算「透明效果」是打開的，Windows 也不會提供。"""
     power = _PowerStatus()
     if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(power)) and power.saver == 1:
-        return False
-    if ctypes.windll.user32.GetSystemMetrics(0x1000):  # SM_REMOTESESSION
-        return False
-    path = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        return True
+    return bool(ctypes.windll.user32.GetSystemMetrics(0x1000))  # SM_REMOTESESSION
+
+
+def transparency_switched_on() -> bool:
     try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
-            return bool(winreg.QueryValueEx(key, "EnableTransparency")[0])
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, PERSONALIZE_KEY) as key:
+            return bool(winreg.QueryValueEx(key, _TRANSPARENCY)[0])
     except OSError:
         return True
 
 
-def plate_supported() -> bool:
-    return (
-        sys.platform == "win32"
-        and sys.getwindowsversion().build >= 22621
-        and QGuiApplication.platformName() == "windows"
-        and _transparency_enabled()
-    )
+def switch_transparency(on: bool) -> None:
+    """替使用者開關 Windows 的「透明效果」，其他視窗與工作列也會跟著變；Windows 不允許時拋出 OSError。"""
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, PERSONALIZE_KEY, 0, winreg.KEY_SET_VALUE) as key:
+        winreg.SetValueEx(key, _TRANSPARENCY, 0, winreg.REG_DWORD, int(on))
+    # 要等每個視窗回應，有程式沒有反應時會等比較久，所以放在背景
+    threading.Thread(target=_announce_colors, daemon=True).start()
+
+
+def _announce_colors() -> None:
+    """告訴正在執行的程式「個人化」的設定改了，和在 Windows 設定裡改的時候一樣。"""
+    send = ctypes.WinDLL("user32").SendMessageTimeoutW
+    send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPCWSTR, wintypes.UINT, wintypes.UINT, _P]
+    everyone, setting_changed, skip_hung = 0xFFFF, 0x001A, 0x0002
+    send(everyone, setting_changed, 0, "ImmersiveColorSet", skip_hung, 200, None)
 
 
 class Place(NamedTuple):

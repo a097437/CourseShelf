@@ -346,7 +346,7 @@ class LibraryActions(_Base):
     def rate_courses(self, course_ids: list[int], rating: int) -> None:
         def _do() -> None:
             self.db.batch_update(course_ids, rating=rating)
-            self.refresh_courses()
+            self.refresh_all()
             self.statusBar().showMessage(S.status_rated, 2500)
 
         run_safely(self, self.paths.log_path, _do)

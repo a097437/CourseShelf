@@ -583,9 +583,11 @@ def test_rating_from_drawer_and_batch(qapp, win, add, db) -> None:
     win.drawer.rating._choose(4)
     qapp.processEvents()
     assert db.get_course(a).rating == 4 and win.drawer.rating.rating() == 4
+    average = win.sidebar.stats_summary.values["rating"]
+    assert average.text() == "★4.0"  # 左側的統計要馬上跟著變
     win.course_model.set_checked_ids([a, b])
     win.batch_bar.rating_requested.emit(2)
-    assert [db.get_course(i).rating for i in (a, b)] == [2, 2]
+    assert [db.get_course(i).rating for i in (a, b)] == [2, 2] and average.text() == "★2.0"
 
 
 # ---- 主視窗：回收桶 ----
